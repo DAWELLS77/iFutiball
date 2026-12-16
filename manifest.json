@@ -1,0 +1,21 @@
+{
+  "id": "./",
+  "name": "iFùtiball League — Espagne",
+  "short_name": "iFùtiball",
+  "lang": "fr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0a1020",
+  "theme_color": "#0a1020",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20512%20512'%3E%3Crect%20width='512'%20height='512'%20rx='96'%20fill='%230a1020'/%3E%3Ccircle%20cx='256'%20cy='256'%20r='154'%20fill='%232979ff'/%3E%3Cpath%20d='M256%20153l98%2071-37%20115H195l-37-115z'%20fill='%23fff'/%3E%3C/svg%3E",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {"src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
+  ]
+}
