@@ -1207,6 +1207,16 @@ const _dv0=decV;decV=function(c){_dv0(c);try{if(!c.coach||!$("#body").firstEleme
   if(o)tz=`<div class="card"><h3>👀 Prochain match</h3><div class="sm"><b>${esc(o.name)}</b> (${f[0]==me?"à domicile":"à l'extérieur"})${rk?" · "+rk+"e":""}</div><div class="sm mu">${d>=8?"Un géant se présente : prépare-toi à souffrir.":d>=3?"Un adversaire redoutable.":d>=-3?"Un duel équilibré : tout peut basculer.":"Un match à ne pas laisser filer."}${fm?" Forme : "+fm:""}</div></div>`}}
  $("#body").firstElementChild.insertAdjacentHTML("afterend",`<div class="card"><div class="row"><b>Niveau ${l} · ${ACH_T[l-1]}</b><span class="mu sm">${xp} XP</span></div><div style="height:8px;border-radius:6px;background:var(--line);margin:8px 0"><div style="height:8px;border-radius:6px;width:${pr}%;background:linear-gradient(90deg,#2f7bff,#5b4dff)"></div></div>${ch?`<div class="sm">🎯 Défi : ${esc(ch[1])} <span class="mu">(+30 XP)</span></div>`:""}<button class="btn s" onclick="goS('ach')">🏆 Succès (${Object.keys(c.ach||{}).length}/${ACH.length})</button></div>`+tz)}catch(e){console.log(e)}};
 SECS.splice(1,0,["ach","Succès & niveau","Succès à débloquer et niveau de carrière."]);
+/* ===== DIFFICULTÉ (par défaut : Difficile) ===== */
+const DIFF={Normal:{h:0,e:1,b:0,x:1},Difficile:{h:2.5,e:.92,b:.5,x:1.25},"Légendaire":{h:5,e:.82,b:1,x:1.6}},DIFF_D=c=>DIFF[c.diff]||DIFF.Difficile;
+const _ad0=SIM_adj;SIM_adj=function(c){return _ad0(c)-DIFF_D(c).h};
+const _sr3=SIM_round;SIM_round=function(c){const me=myT(c),D=DIFF_D(c);let xi=null;try{xi=new Set(SIM_xi(c).map(p=>p.id))}catch(e){}const ok=_sr3(c);
+ if(ok)try{const r=c.results.find(q=>q.round==c.sch.r&&(q.h==me||q.a==me));if(r){const g=r.h==me?r.hg:r.ag,a=r.h==me?r.ag:r.hg;
+  if(D.b){if(xi)c.players.forEach(p=>{if(xi.has(p.id))p.ft=Math.min(100,(p.ft||0)+Math.round(D.b*4))});if(c.fin&&c.fin.s){const l=(1-D.e)*SIM_u(c)*(2+(r.h==me?1:0));c.fin.cash=M1(c.fin.cash-l);c.fin.s.inc-=l}
+   if(g<a){ldg(c,"w:"+sid(),"boardTrust",-(.3+.4*D.b),"Défaite");ldg(c,"w:"+sid(),"fanTrust",-.4*D.b,"Défaite")}else if(g==a&&D.b>=1)ldg(c,"w:"+sid(),"boardTrust",-.3,"Match nul")}
+  if(g>a&&D.x>1)c.xp=(c.xp||0)+Math.round(10*(D.x-1))}}catch(e){console.log(e)}return ok};
+async function DIFF_set(k){const c=S.c;c.diff=k;await save(c);toast("Difficulté : "+k);render()}
+const _dv1=decV;decV=function(c){_dv1(c);try{const f=$("#body").firstElementChild;if(!c.coach||!f)return;const d=c.diff&&DIFF[c.diff]?c.diff:"Difficile";f.insertAdjacentHTML("afterend",`<div class="card"><div class="sm mu" style="margin-bottom:6px">🔥 Difficulté</div>${Object.keys(DIFF).map(k=>`<button class="btn ${k==d?"p":"s"}" onclick="DIFF_set('${k}')">${k}</button>`).join("")}<div class="sm mu" style="margin-top:6px">${d=="Normal"?"Équilibre de base.":d=="Difficile"?"Adversaires plus coriaces, revenus réduits, direction moins patiente, fatigue accrue. XP +25 %.":"Le grand frisson : très peu de marge d'erreur. XP +60 %."}</div></div>`)}catch(e){}};
 (async()=>{
  try{await DB.open();await seedSpain();CHC=await champsList();WC={T:await DB.teams(),GP:await DB.gp(),CH:CHC};await refresh();try{navigator.storage.persist&&navigator.storage.persist()}catch(e){}}catch(e){app.innerHTML=`<div class="card"><h3>Erreur</h3>Le stockage local est indisponible (navigation privée ?). Ouvrez l'application dans un navigateur normal.</div>`;return}
  render();
