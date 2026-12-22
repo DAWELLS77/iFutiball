@@ -19,6 +19,10 @@ import { clubLeagueId, monthOfRound, ROUNDS_PER_MONTH } from "./world.js";
 
 const POS_WEIGHT = { GB: 0, DG: 1, DC: 0.5, DD: 1, MDF: 1.5, MC: 2.5,
   MO: 5, MG: 4, MD: 4, AG: 7, AD: 7, SA: 9, BU: 12 };
+// Passeurs : les milieux et ailiers créent, les buteurs finissent.
+const ASSIST_WEIGHT = { GB: 0, DG: 2, DC: 0.5, DD: 2, MDF: 2, MC: 4,
+  MO: 7, MG: 6, MD: 6, AG: 6, AD: 6, SA: 4, BU: 2.5 };
+export const TOP_LIMIT = 20; // Dawells : seulement les 20 meilleurs
 
 function hashSeed(text) {
   let h = 2166136261;
@@ -58,11 +62,11 @@ function clubOf(clubId) {
   return null;
 }
 
-function pickScorer(mod, clubId, rng) {
+function pickScorer(mod, clubId, rng, weights = POS_WEIGHT, excludeKey = null) {
   const squad = mod.squadOf(clubId) || [];
   const weighted = squad
-    .map((pl) => ({ pl, w: POS_WEIGHT[(mod.POSITIONS[pl.pos] || {}).code] || 0 }))
-    .filter((x) => x.w > 0);
+    .map((pl) => ({ pl, w: weights[(mod.POSITIONS[pl.pos] || {}).code] || 0 }))
+    .filter((x) => x.w > 0 && x.pl.key !== excludeKey);
   if (!weighted.length) return null;
   const total = weighted.reduce((sum, x) => sum + x.w, 0);
   let roll = rng() * total;
@@ -83,17 +87,24 @@ export function computeScorers(career, mod, fromRound, toRound) {
     ? clubLeagueId(world, career.club.clubId) : null;
   if (!leagueId || !mod) return { leagueId, scorers: [] };
   const tally = new Map();
-  const add = (player, clubId, goals) => {
-    if (!player || !goals) return;
+  const add = (player, clubId, goals, assists = 0) => {
+    if (!player || (!goals && !assists)) return;
     const key = player.key || `${clubId}|${player.name.toLowerCase()}`;
     const row = tally.get(key) || {
       key, name: player.name, clubId, leagueId,
       age: player.age || null, shirt: player.shirt || null,
       nat: player.nat || "", pos: player.pos ?? null,
-      portrait: player.portrait ?? null, goals: 0,
+      portrait: player.portrait ?? null, goals: 0, assists: 0,
     };
     row.goals += goals;
+    row.assists += assists;
     tally.set(key, row);
+  };
+  // ~3 buts sur 4 ont un passeur décisif.
+  const addAssist = (clubId, rng, scorerKey) => {
+    if (rng() > 0.75) return;
+    const passer = pickScorer(mod, clubId, rng, ASSIST_WEIGHT, scorerKey);
+    if (passer) add(passer, clubId, 0, 1);
   };
   const myMatches = (career.matches || [])
     .filter((m) => m.played && m.worldSeason === career.season &&
@@ -115,15 +126,20 @@ export function computeScorers(career, mod, fromRound, toRound) {
             const inSquad = (career.squad || []).find((pl) =>
               pl.name.toLowerCase().includes(s.name.toLowerCase()) ||
               s.name.toLowerCase().includes(pl.name.toLowerCase()));
-            add(inSquad || { name: s.name, key: `collection|${s.name.toLowerCase()}` },
-              side.clubId, Math.min(s.goals, remaining));
-            remaining -= Math.min(s.goals, remaining);
+            const counted = Math.min(s.goals, remaining);
+            const scorer = inSquad ||
+              { name: s.name, key: `collection|${s.name.toLowerCase()}` };
+            add(scorer, side.clubId, counted);
+            for (let g = 0; g < counted; g++) addAssist(side.clubId, rng, scorer.key);
+            remaining -= counted;
           }
         }
         for (let g = 0; g < remaining; g++) {
           const scorer = pickScorer(mod, side.clubId, rng);
-          if (scorer) add(scorer, side.clubId, 1);
-          else {
+          if (scorer) {
+            add(scorer, side.clubId, 1);
+            addAssist(side.clubId, rng, scorer.key);
+          } else {
             const found = clubOf(side.clubId);
             add({ name: `Buteur de ${found ? found.club.nom : "l'équipe"}`,
               key: `${side.clubId}|buteur` }, side.clubId, 1);
@@ -132,9 +148,12 @@ export function computeScorers(career, mod, fromRound, toRound) {
       }
     }
   }
-  const scorers = [...tally.values()].sort((a, b) =>
-    b.goals - a.goals || a.name.localeCompare(b.name));
-  return { leagueId, scorers };
+  const all = [...tally.values()];
+  const scorers = [...all].sort((a, b) =>
+    b.goals - a.goals || b.assists - a.assists || a.name.localeCompare(b.name));
+  const assisters = [...all].filter((x) => x.assists > 0).sort((a, b) =>
+    b.assists - a.assists || b.goals - a.goals || a.name.localeCompare(b.name));
+  return { leagueId, scorers, assisters };
 }
 
 function periodPoints(career, leagueId, fromRound, toRound) {
@@ -198,7 +217,8 @@ export function computeMonthlyAward(career, mod, round) {
       gf: bestClubRow.gf,
       ga: bestClubRow.ga,
     } : null,
-    topScorers: season.scorers.slice(0, 10),
+    topScorers: season.scorers.slice(0, TOP_LIMIT),
+    topAssists: season.assisters.slice(0, TOP_LIMIT),
   };
 }
 
@@ -213,10 +233,14 @@ export function ensureMonthlyAwardsData(career, mod) {
   for (let round = ROUNDS_PER_MONTH;
        round <= career.world.round;
        round += ROUNDS_PER_MONTH) {
-    const exists = career.world.monthlyAwards.some((a) =>
+    const idx = career.world.monthlyAwards.findIndex((a) =>
       a.season === career.season && a.round === round);
-    if (!exists) {
+    if (idx === -1) {
       career.world.monthlyAwards.push(computeMonthlyAward(career, mod, round));
+      added++;
+    } else if (!career.world.monthlyAwards[idx].topAssists) {
+      // Cérémonie d'avant les passeurs : on la complète (top 20 + assists).
+      career.world.monthlyAwards[idx] = computeMonthlyAward(career, mod, round);
       added++;
     }
   }

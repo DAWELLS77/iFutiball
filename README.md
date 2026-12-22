@@ -139,3 +139,7 @@ entraîneur du mois), avec historique des lauréats conservé. Les buteurs
 des matchs simulés sont attribués de façon déterministe aux vrais
 joueurs des effectifs, pondérés par poste ; les buts de Dawells viennent
 de ses buteurs saisis quand il les écrit.
+Calendrier façon Schedule eFootball : uniquement son équipe, journée par
+journée, logos et score au centre, saisie depuis le prochain match.
+Classements des buteurs et des passeurs limités au top 20, actualisés
+chaque mois (les passeurs simulés sont attribués aux milieux/ailiers).

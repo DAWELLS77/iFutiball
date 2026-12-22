@@ -1054,46 +1054,71 @@ function viewCreate() {
   });
 }
 
-function matchCard(match) {
+// Calendrier façon eFootball (captures de Dawells) : uniquement son
+// équipe, journée par journée, logos des deux clubs, score au centre,
+// « – » pour les matchs à venir. C'est le repère principal du joueur :
+// calendrier → saisir le score → autres résultats → classement → top 20.
+function scheduleRowHtml(match, journee, isNext) {
+  const home = match.venue !== "exterieur";
+  const oppFound = match.opponentClubId ? clubAnywhere(match.opponentClubId) : null;
+  const myCrest = crestHtml({ ...career.club,
+    seed: career.club.clubId || career.club.name, logoId: career.club.clubId }, 40);
+  const oppCrest = oppFound ? dataCrestHtml(oppFound.club, 40)
+    : crestHtml({ name: match.opponent, color: "#33415e", seed: match.opponent, initials: initialsFromName(match.opponent) }, 40);
+  const left = home
+    ? { nom: career.club.name, crest: myCrest }
+    : { nom: match.opponent, crest: oppCrest };
+  const right = home
+    ? { nom: match.opponent, crest: oppCrest }
+    : { nom: career.club.name, crest: myCrest };
   const score = match.played
-    ? `<div class="match-score">${match.venue === "domicile" ? `${match.scoreFor} – ${match.scoreAgainst}` : `${match.scoreAgainst} – ${match.scoreFor}`}</div>`
-    : "";
-  return `<article class="card match-card" data-match="${match.id}">
-    <div class="match-top">
-      <div class="match-teams">${matchTitle(match)}</div>
-      ${score}${outcomeBadge(match)}
+    ? (home ? `${match.scoreFor} – ${match.scoreAgainst}`
+            : `${match.scoreAgainst} – ${match.scoreFor}`)
+    : "–";
+  return `<article class="card match-card schedule-card${isNext ? " schedule-next" : ""}" data-match="${match.id}">
+    <p class="schedule-day">Journée ${esc(match.matchday || journee)}${isNext ? " · ⭐ prochain match" : ""}${match.competition ? ` · ${esc(match.competition)}` : ""}${match.date ? ` · ${esc(match.date)}` : ""}</p>
+    <div class="schedule-row">
+      <span class="schedule-team">${left.crest}<strong>${esc(left.nom)}</strong></span>
+      <span class="schedule-score">${score}</span>
+      <span class="schedule-team schedule-away"><strong>${esc(right.nom)}</strong>${right.crest}</span>
     </div>
-    <div class="match-meta">${matchMeta(match)}${match.played && match.scorers ? `<br>⚽ ${esc(match.scorers)}` : ""}</div>
+    ${match.played && match.scorers ? `<div class="match-meta">⚽ ${esc(match.scorers)}</div>` : ""}
     ${internationalClashHtml(match)}
     <div class="match-actions">
       ${match.played
         ? `<button class="btn btn-ghost btn-small" data-act="result" type="button">✍️ Modifier le résultat</button>`
-        : `<button class="btn btn-primary btn-small" data-act="result" type="button">✍️ Résultat</button>`}
+        : `<button class="btn ${isNext ? "btn-primary" : "btn-ghost"} btn-small" data-act="result" type="button">🏁 Fin du match : saisir le score</button>`}
       <button class="btn btn-ghost btn-small" data-act="edit" type="button">Modifier</button>
       <button class="btn btn-ghost btn-small" data-act="delete" type="button">Supprimer</button>
     </div>
   </article>`;
 }
 
-let calendarShowAllPlayed = false;
 function viewCalendar() {
   if (!career) { viewNeedCareer("📅 Mon calendrier", "Ton calendrier personnel, tes matchs et tes résultats vivent dans ta carrière. Crée-la pour commencer à jouer."); return; }
-  const { upcoming, played } = sortMatches(career.matches);
-  const shownPlayed = calendarShowAllPlayed ? played : played.slice(0, 40);
+  ensureWorld();
+  // Chronologique, comme le Schedule d'eFootball : journées jouées
+  // puis à venir, uniquement les matchs de son équipe.
+  const chrono = [...career.matches].sort((a, b) =>
+    String(a.date || "9999").localeCompare(String(b.date || "9999")));
+  const next = chrono.find((m) => !m.played) || null;
+  const playedCount = chrono.filter((m) => m.played).length;
   app.innerHTML = `
-    <h1>Mon calendrier</h1>
-    <p class="lead">Ton calendrier, rien que le tien : ajoute tes matchs et saisis les résultats quand ils sont joués.
-    À la fin de ton match seulement, les scores finaux des autres équipes de ton championnat se dévoilent.
-    Tous les ${ROUNDS_PER_MONTH} matchs, un mois passe : buteurs actualisés et cérémonie des récompenses.</p>
+    <h1>📅 Mon calendrier</h1>
+    <p class="lead">Uniquement ton équipe, journée par journée. Joue ton match dans eFootball,
+    puis saisis le score final ici : c'est seulement à ce moment-là que les scores finaux
+    des autres équipes de ton championnat se dévoilent.
+    Tous les ${ROUNDS_PER_MONTH} matchs, un mois passe : top 20 buteurs et passeurs actualisés, cérémonie du mois.</p>
+    <p class="club-meta">${monthProgressHtml()} · ${playedCount} match${playedCount > 1 ? "s" : ""} joué${playedCount > 1 ? "s" : ""}</p>
     <button class="btn btn-primary" id="add-match" type="button">➕ Ajouter un match</button>
-    <h2>À venir (${upcoming.length})</h2>
-    ${upcoming.length ? upcoming.map(matchCard).join("") : `<div class="card empty">Aucun match à venir.<br>Appuie sur « Ajouter un match » pour commencer.</div>`}
-    <h2>Joués (${played.length})</h2>
-    ${played.length ? shownPlayed.map(matchCard).join("") : `<div class="card empty">Aucun résultat pour l'instant.</div>`}
-    ${played.length > shownPlayed.length ? `<button class="btn btn-ghost" id="calendar-more" type="button">Afficher les ${played.length - shownPlayed.length} résultats plus anciens</button>` : ""}`;
+    ${chrono.length ? chrono.map((m, i) =>
+      scheduleRowHtml(m, i + 1, next && m.id === next.id)).join("")
+    : `<div class="card empty">Aucun match pour l'instant.<br>Appuie sur « Ajouter un match » pour commencer ta saison.</div>`}
+    <div class="match-actions">
+      <a class="btn btn-ghost btn-small" href="#/monde">📊 Classement et autres résultats</a>
+      <a class="btn btn-ghost btn-small" href="#/ceremonie">⚽ Top 20 buteurs et passeurs</a>
+    </div>`;
   document.getElementById("add-match").addEventListener("click", () => matchFormSheet(null));
-  const moreBtn = document.getElementById("calendar-more");
-  if (moreBtn) moreBtn.addEventListener("click", () => { calendarShowAllPlayed = true; render(); });
   app.querySelectorAll("[data-match]").forEach((card) => {
     const match = career.matches.find((m) => m.id === card.dataset.match);
     card.querySelector('[data-act="result"]').addEventListener("click", () => resultSheet(match));
@@ -2510,17 +2535,18 @@ function awardPlayerHtml(mod, award, entry, title, icon) {
     </div>
   </section>`;
 }
-function topScorersHtml(award) {
-  if (!award || !award.topScorers.length) return "";
+function topScorersHtml(award, kind) {
+  const entries = award ? (kind === "assists" ? award.topAssists : award.topScorers) : null;
+  if (!entries || !entries.length) return "";
   return `<section class="card club-list">
-    ${award.topScorers.map((sc, i) => {
+    ${entries.map((sc, i) => {
       const found = clubAnywhere(sc.clubId);
       return `<div class="player-row static">
         <span class="standing-rank"><strong>${i + 1}</strong></span>
         ${found ? dataCrestHtml(found.club, 36) : ""}
         <span class="club-info"><strong>${esc(sc.name)}</strong>
         <small>${found ? esc(found.club.nom) : ""}${sc.age ? ` · ${sc.age} ans` : ""}</small></span>
-        <span class="money">${sc.goals} ⚽</span>
+        <span class="money">${kind === "assists" ? `${sc.assists} 🎯` : `${sc.goals} ⚽`}</span>
       </div>`;
     }).join("")}
   </section>`;
@@ -2560,8 +2586,10 @@ async function viewCeremony() {
         ${clubAnywhere(latest.coach.clubId) ? dataCrestHtml(clubAnywhere(latest.coach.clubId).club, 56) : ""}
       </div>
     </section>` : ""}
-    <h2>⚽ Meilleurs buteurs — actualisé à la journée ${latest.round}</h2>
+    <h2>⚽ Top 20 des buteurs — actualisé à la journée ${latest.round}</h2>
     ${topScorersHtml(latest)}
+    <h2>🎯 Top 20 des passeurs — actualisé à la journée ${latest.round}</h2>
+    ${topScorersHtml(latest, "assists")}
     <p class="club-meta">Prochaine actualisation à la journée ${nextCeremonyRound(career.world.round)},
     à la fin de ton ${nextCeremonyRound(career.world.round) - career.world.round}e prochain match.</p>`
     : `<section class="card empty">Pas encore de cérémonie : la première aura lieu à la journée
@@ -2680,10 +2708,12 @@ function viewWorld(param) {
         .filter((a) => a.season === career.season)
         .sort((a, b) => a.round - b.round);
       const latest = awards[awards.length - 1];
-      return `<h2>⚽ Meilleurs buteurs de ton championnat</h2>
+      return `<h2>⚽ Top 20 des buteurs de ton championnat</h2>
       ${latest ? `<p class="club-meta">Actualisé à la journée ${latest.round} (${esc(latest.monthNom)}) ·
         prochaine actualisation à la journée ${nextCeremonyRound(world.round)}.</p>
-        ${topScorersHtml(latest)}`
+        ${topScorersHtml(latest)}
+        <h2>🎯 Top 20 des passeurs</h2>
+        ${topScorersHtml(latest, "assists")}`
       : `<section class="card empty">Premier classement des buteurs à la journée ${ROUNDS_PER_MONTH},
          à la cérémonie du premier mois. Encore ${Math.max(0, ROUNDS_PER_MONTH - world.round)} match(s) à jouer.</section>`}
       <div class="match-actions"><a class="btn btn-ghost btn-small" href="#/ceremonie">🎉 Cérémonie du mois et lauréats</a></div>`;
