@@ -28,12 +28,12 @@
 // aperçu et intégrité, terrain préparé pour les futures versions.
 // v32 : option « Soutenir iFutiball » (comme ezWinner) dans Plus et
 // les Réglages — soutien volontaire, aucun avantage dans le jeu.
-// v33 : joueurs volontaires (parcours de la mort volontaires
+// v34 : joueurs volontaires (parcours de la mort volontaires
 // seulement, route périlleuse authentique ou volontaires, demande
 // de contrat joueur par joueur, refus définitif, négociation après
 // la première saison).
 // Garder CACHE_VERSION en accord avec js/version.js.
-const CACHE_VERSION = "ifutiball-v33";
+const CACHE_VERSION = "ifutiball-v34";
 // Cache données PERSISTANT (étape 7, lenteur A15) : les gros fichiers
 // de données (atlas logos/portraits, base joueurs) vivent ici et ne
 // sont PAS purgés à chaque nouvelle version. Servis en
@@ -83,7 +83,7 @@ const OPTIONAL = [
   "js/screen-divers.js",
   "js/screen-monde.js",
   "js/screen-vestiaire.js",
-  // v33 : joueurs volontaires, logique + écran à la demande.
+  // v34 : joueurs volontaires, logique + écran à la demande.
   "js/volontaires.js",
   "js/screen-volontaires.js",
   // v30 : palmarès personnel, chargé à la demande.
