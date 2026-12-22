@@ -2,6 +2,17 @@
 
 Ta Master League sur mobile, construite étape par étape.
 
+**Identité premium (v25, 2026-12-22)** : logo officiel de Dawells
+(blason bleu nuit/jaune, couronne, entraîneur devant son tableau
+tactique) intégré en icônes PWA, favicon, en-tête, accueil et écran
+de chargement personnalisé. Palette officielle globale : bleu nuit
+#071426 dominant, jaune signature #FFD600 en accent (boutons
+principaux, section active, récompenses), bleu électrique #087BFF en
+secondaire. Design system unique (cartes bleu profond, boutons,
+navigation verticale à indicateur jaune), animations légères
+transform/opacity 120-600 ms, `prefers-reduced-motion` respecté.
+Aucun système de jeu modifié.
+
 **Étape 1** : interface mobile aux couleurs eFootball, création de carrière,
 sauvegarde automatique (IndexedDB + export/import JSON), calendrier personnel
 (ajoute tes matchs, rien que les tiens), saisie facile des résultats et

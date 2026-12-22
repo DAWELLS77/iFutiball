@@ -5,16 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>iFutiball — Master League</title>
   <meta name="description" content="iFutiball, ta Master League sur mobile : carrière, mercato en euros, monde vivant, coupes, Europe et sélections simulées. Sauvegarde automatique.">
-  <meta name="theme-color" content="#05070d">
+  <meta name="theme-color" content="#071426">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="icon" href="icons/logo-small.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#/accueil" aria-label="iFutiball, accueil">
-      <span class="brand-ball" aria-hidden="true"></span>
+      <img class="brand-logo" src="icons/logo-small.svg" alt="" width="42" height="42">
       <span class="brand-name">iFuti<span>ball</span></span>
     </a>
     <span id="save-indicator" class="save-indicator" role="status" aria-live="polite"></span>
@@ -43,10 +44,10 @@
     <!-- v17 : écran de chargement immédiat, remplacé au premier rendu.
          Avant, page blanche tant que les modules n'étaient pas exécutés :
          sur A15 lent, Dawells voyait une app qui « ne se lance pas ». -->
-    <section class="card hero" aria-label="Chargement">
-      <div class="big-ball" aria-hidden="true"></div>
-      <h1>iFutiball</h1>
-      <p class="lead">⏳ Chargement de ta Master League…</p>
+    <section class="card hero loading-card" aria-label="Chargement">
+      <img class="loading-logo" src="icons/logo-small.svg" alt="iFutiball — Football Manager" width="200" height="211">
+      <p class="lead">Chargement de ta Master League…</p>
+      <div class="loading-bar" aria-hidden="true"><span></span></div>
     </section>
   </main>
 

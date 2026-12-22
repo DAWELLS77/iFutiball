@@ -1270,7 +1270,7 @@ export function viewNeedCareer(title, desc) {
   app.innerHTML = `
     <h1>${esc(title)}</h1>
     <section class="card hero">
-      <div class="big-ball" aria-hidden="true"></div>
+      <img class="hero-logo" src="icons/logo.svg" alt="iFutiball — Football Manager" width="240" height="253">
       <h2 style="margin-top:0">Crée d'abord une carrière</h2>
       <p class="lead">${esc(desc)}</p>
       <a class="btn btn-primary" href="#/nouvelle">⚽ Nouvelle carrière</a>
@@ -1284,7 +1284,7 @@ export function viewHome() {
   if (!career) {
     app.innerHTML = `
       <section class="card hero">
-        <div class="big-ball" aria-hidden="true"></div>
+        <img class="hero-logo" src="icons/logo.svg" alt="iFutiball — Football Manager" width="240" height="253">
         <h1>Ta Master League commence ici</h1>
         <p class="lead">Crée ta carrière, ajoute tes matchs, saisis tes résultats.
         Tout est sauvegardé automatiquement sur ton téléphone.</p>
