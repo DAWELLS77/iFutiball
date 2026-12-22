@@ -869,3 +869,56 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   box-shadow: 0 6px 16px rgba(37, 211, 102, .25);
 }
 .support-note { color: var(--muted); font-size: .9rem; line-height: 1.55; margin: 2px 2px 0; }
+
+/* Joueurs volontaires (Dawells, 2026-12-22) : sélection guidée,
+   cartes compactes, aucun effet coûteux, aucun débordement A15. */
+.vol-picker { margin-top: 14px; }
+.vol-summary-head {
+  display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline;
+  justify-content: space-between; margin-bottom: 10px;
+}
+.vol-lines { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+@media (min-width: 640px) { .vol-lines { grid-template-columns: repeat(4, 1fr); } }
+.vol-line {
+  background: var(--fond-2); border: 1px solid var(--line);
+  border-radius: 12px; padding: 10px; color: var(--muted); font-weight: 700;
+}
+.vol-line strong { color: var(--text); font-size: 1.1rem; }
+.vol-line.ok { border-color: rgba(34, 201, 135, .55); }
+.vol-warning {
+  margin: 10px 0 0; padding: 10px 12px; border-radius: 12px;
+  background: rgba(255, 214, 0, .08); border: 1px solid rgba(255, 214, 0, .4);
+  color: var(--text); line-height: 1.45;
+}
+.vol-warning.error {
+  background: rgba(240, 68, 82, .1); border-color: rgba(240, 68, 82, .5);
+}
+.vol-quick { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
+.vol-filters { display: grid; grid-template-columns: 1fr; }
+@media (min-width: 640px) {
+  .vol-filters { grid-template-columns: 1fr 1fr; gap: 0 12px; }
+}
+.vol-results { padding: 6px 12px; }
+.vol-card, .vol-accepted-row {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 10px 2px; min-height: 76px; border-bottom: 1px solid var(--line);
+  content-visibility: auto; contain-intrinsic-size: auto 104px;
+}
+.vol-card:last-child, .vol-accepted-row:last-child { border-bottom: 0; }
+.vol-card .club-info, .vol-accepted-row .club-info { flex: 1; min-width: 0; }
+.vol-card .club-info strong, .vol-accepted-row .club-info strong { overflow-wrap: anywhere; }
+.vol-reasons { color: var(--muted); line-height: 1.4; }
+.vol-status { color: var(--muted); font-weight: 800; text-align: right; line-height: 1.35; }
+.vol-status.ok { color: #22c987; }
+.vol-status.refused { color: #ff8a8a; }
+.vol-accepted-list {
+  background: var(--fond-2); border: 1px solid var(--line);
+  border-radius: 14px; padding: 4px 12px;
+}
+@media (max-width: 520px) {
+  .vol-card { flex-wrap: wrap; contain-intrinsic-size: auto 156px; }
+  .vol-card .club-info { flex: 1 1 150px; }
+  .vol-card .club-actions { flex-direction: row; width: 100%; }
+  .vol-card .club-actions .btn-small { flex: 1 1 auto; }
+  .vol-status { text-align: left; }
+}

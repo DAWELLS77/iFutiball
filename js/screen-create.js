@@ -21,6 +21,8 @@ import {
   render, saveMarket, setCareer, setPendingClub, showToast, starsLabel,
   OWNER_TYPES,
 } from "./app.js";
+import { mountVolunteerPicker } from "./screen-volontaires.js";
+import { validateVolunteerSelection } from "./volontaires.js";
 
 const MANAGER_LIST_CAP = 24;
 let createDraft = null;
@@ -57,6 +59,11 @@ function defaultDraft() {
     clubName: "",
     color: CLUB_COLORS[0],
     scenarioId: "normal",
+    // Joueurs volontaires (Dawells, 2026-12-22) : route périlleuse =
+    // équipe authentique OU équipe avec joueurs volontaires ;
+    // parcours de la mort = volontaires seulement.
+    teamMode: "authentique",
+    volunteers: { accepted: [], removedAccepted: [], askedKeys: [], refused: [] },
     trophyTarget: TROPHY_TARGETS[0].id,
     ownerType: OWNER_TYPES[0].id,
     difficulty: "Pro",
@@ -353,7 +360,15 @@ export function viewCreate() {
     draft.leagueId = pendingClub.leagueId;
     draft.clubId = pendingClub.clubId;
     draft.contractTouched = false;
+    if (draft.volunteers) {
+      draft.volunteers.accepted = [];
+      draft.volunteers.removedAccepted = [];
+    }
   }
+  if (!draft.volunteers) {
+    draft.volunteers = { accepted: [], removedAccepted: [], askedKeys: [], refused: [] };
+  }
+  if (!draft.teamMode) draft.teamMode = "authentique";
   const year = new Date().getFullYear();
   const mappedLeagueIds = [...new Set(allCoaches()
     .map((coach) => coachCurrentClub(coach, LEAGUES))
@@ -493,6 +508,12 @@ export function viewCreate() {
         <label for="f-owner">Qui a racheté le club ?</label>
         <select id="f-owner">${optionList(OWNER_TYPES, draft.ownerType)}</select>
         <div class="hint" id="f-owner-info"></div>
+      </div>
+      <div class="field" id="f-team-field">
+        <label>Ton équipe de départ</label>
+        <div id="f-team-choice"></div>
+        <div class="hint" id="f-team-info"></div>
+        <div id="f-volunteers"></div>
       </div>
 
       <h2 class="create-step">5. Ton contrat</h2>
@@ -694,7 +715,82 @@ export function viewCreate() {
     const owner = findOwnerType(draft.ownerType);
     $("f-owner-info").textContent =
       `${owner.desc || ""} Patience de départ : ${owner.patienceStart} %.`;
+    fillTeamConstruction();
   };
+
+  // Joueurs volontaires : mort = volontaires seulement, périlleuse =
+  // choix explicite, autres scénarios = équipe authentique.
+  let volunteerPickerKey = "";
+  const volunteerMode = () => draft.scenarioId === "mort" ||
+    (draft.scenarioId === "perilleux" && draft.teamMode === "volontaires");
+  const resetVolunteerAccepted = (reason) => {
+    const had = draft.volunteers.accepted.length +
+      draft.volunteers.removedAccepted.length;
+    draft.volunteers.accepted = [];
+    draft.volunteers.removedAccepted = [];
+    volunteerPickerKey = "";
+    if (had && reason) showToast(reason);
+  };
+  function fillTeamConstruction() {
+    const choiceEl = $("f-team-choice");
+    const infoEl = $("f-team-info");
+    const pickerEl = $("f-volunteers");
+    if (!choiceEl || !infoEl || !pickerEl) return;
+    if (draft.scenarioId === "mort") {
+      draft.teamMode = "volontaires";
+      choiceEl.innerHTML = `<div class="segmented two">
+        <button type="button" aria-pressed="true">🙋 ÉQUIPE AVEC JOUEURS VOLONTAIRES</button>
+        <button type="button" aria-pressed="false" disabled>ÉQUIPE AUTHENTIQUE</button>
+      </div>`;
+      infoEl.textContent = "Parcours de la mort : volontaires seulement, pas d'équipe authentique. " +
+        "Tous les joueurs du club sont partis ; tu construis ton équipe avec des joueurs de 2nd classe volontaires, " +
+        "23 maximum, 1 ou 2 gardiens. Aucun prix de transfert.";
+    } else if (draft.scenarioId === "perilleux") {
+      choiceEl.innerHTML = `<div class="segmented two" id="f-team-mode">
+        <button type="button" data-team-mode="authentique" aria-pressed="${draft.teamMode !== "volontaires"}">🏟️ ÉQUIPE AUTHENTIQUE</button>
+        <button type="button" data-team-mode="volontaires" aria-pressed="${draft.teamMode === "volontaires"}">🙋 ÉQUIPE AVEC JOUEURS VOLONTAIRES</button>
+      </div>`;
+      infoEl.textContent = draft.teamMode === "volontaires"
+        ? "Route périlleuse avec volontaires : tu ne gardes pas l'équipe authentique en crise, " +
+          "tu construis ton groupe avec des joueurs de 2nd classe volontaires, 23 maximum, 1 ou 2 gardiens, sans prix de transfert."
+        : "Route périlleuse authentique : comportement actuel conservé, effectif du club en crise, cadres en vente, budget réduit.";
+      choiceEl.querySelectorAll("[data-team-mode]").forEach((b) =>
+        b.addEventListener("click", () => {
+          if (draft.teamMode === b.dataset.teamMode) return;
+          draft.teamMode = b.dataset.teamMode;
+          if (draft.teamMode !== "volontaires") {
+            resetVolunteerAccepted("Équipe authentique choisie : le groupe de volontaires est mis de côté");
+          }
+          fillTeamConstruction();
+        }));
+    } else {
+      draft.teamMode = "authentique";
+      choiceEl.innerHTML = `<div class="segmented two">
+        <button type="button" aria-pressed="true">🏟️ ÉQUIPE AUTHENTIQUE</button>
+        <button type="button" aria-pressed="false" disabled>🙋 JOUEURS VOLONTAIRES</button>
+      </div>`;
+      infoEl.textContent = "Les joueurs volontaires sont réservés au parcours de la mort et à la route périlleuse.";
+    }
+    if (!volunteerMode()) {
+      pickerEl.innerHTML = "";
+      volunteerPickerKey = "";
+      return;
+    }
+    const { club, league, clubId } = contractClubLeague();
+    const key = `${draft.scenarioId}|${clubId || club.nom}|${league.id || ""}`;
+    if (volunteerPickerKey === key && pickerEl.children.length) return;
+    volunteerPickerKey = key;
+    mountVolunteerPicker(pickerEl, {
+      scenarioId: draft.scenarioId,
+      state: draft.volunteers,
+      joinedSeason: 1,
+      canRemoveAccepted: true,
+      getTarget: () => {
+        const target = contractClubLeague();
+        return { club: target.club, league: target.league };
+      },
+    });
+  }
 
   const contractClubLeague = () => {
     if (draft.mode === "efootball") {
@@ -752,6 +848,7 @@ export function viewCreate() {
     fillPathInfo();
     preview();
     fillContract();
+    fillTeamConstruction();
   };
 
   // Initialisation depuis le brouillon (survit aux re-rendus atlas).
@@ -805,16 +902,21 @@ export function viewCreate() {
         x.setAttribute("aria-pressed", String(x === b)));
       $("panel-efootball").hidden = draft.mode !== "efootball";
       $("panel-libre").hidden = draft.mode !== "libre";
+      resetVolunteerAccepted("Club changé : les volontaires avaient accepté pour l'ancien projet, il faut redemander aux autres");
       preview();
       fillContract();
+      fillTeamConstruction();
     }));
   $("f-league").addEventListener("change", (e) => {
     draft.leagueId = e.target.value;
     draft.clubId = null;
-    fillClubs(); preview(); fillContract();
+    resetVolunteerAccepted("Club changé : les volontaires avaient accepté pour l'ancien projet, il faut redemander aux autres");
+    fillClubs(); preview(); fillContract(); fillTeamConstruction();
   });
   $("f-club-select").addEventListener("change", (e) => {
-    draft.clubId = e.target.value; preview(); fillContract();
+    draft.clubId = e.target.value;
+    resetVolunteerAccepted("Club changé : les volontaires avaient accepté pour l'ancien projet, il faut redemander aux autres");
+    preview(); fillContract(); fillTeamConstruction();
   });
   $("f-club").addEventListener("input", (e) => {
     draft.clubName = e.target.value; preview();
@@ -833,7 +935,12 @@ export function viewCreate() {
       preview();
     }));
   $("f-scenario").addEventListener("change", (e) => {
-    draft.scenarioId = e.target.value; fillScenario(); fillContract();
+    draft.scenarioId = e.target.value;
+    if (draft.scenarioId === "perilleux" && draft.teamMode !== "volontaires") {
+      draft.teamMode = "authentique";
+    }
+    resetVolunteerAccepted("Scénario changé : les volontaires avaient accepté pour l'ancien projet, il faut redemander aux autres");
+    fillScenario(); fillContract();
   });
   $("f-trophy").addEventListener("change", (e) => {
     draft.trophyTarget = e.target.value;
@@ -879,8 +986,7 @@ export function viewCreate() {
     render();
   });
 
-  $("create-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
+  const attemptCreate = async () => {
     const coach = selectedCoach();
     const profile = selectedProfile();
     const { club: contractClub, league: contractLeague, clubId: contractClubId } =
@@ -930,6 +1036,13 @@ export function viewCreate() {
       contract: { ...demands, signedSeason: 1, prestige: verdict.prestige,
         reputation: profile.reputation },
       ownerType: draft.ownerType,
+      teamConstruction: {
+        mode: volunteerMode() ? "volontaires" : "authentique",
+        askedKeys: draft.volunteers.askedKeys,
+        acceptedKeys: draft.volunteers.accepted.map((r) => r.key),
+        refused: draft.volunteers.refused,
+      },
+      initialSquad: volunteerMode() ? draft.volunteers.accepted : [],
     };
     if (draft.mode === "efootball") {
       const found = currentDataClub();
@@ -950,7 +1063,41 @@ export function viewCreate() {
     ensureWorld();
     await ensureSquad();
     await persist();
-    showToast(`📝 ${coach.nom} signe avec ${career.club.name} ! Donne ton vrai 23 et tes dossards dans le Vestiaire avant de jouer.`);
+    showToast(volunteerMode()
+      ? `📝 ${coach.nom} signe avec ${career.club.name} ! ${career.squad.length} volontaires construisent l'équipe. Donne ton vrai 23 et tes dossards dans le Vestiaire avant de jouer.`
+      : `📝 ${coach.nom} signe avec ${career.club.name} ! Donne ton vrai 23 et tes dossards dans le Vestiaire avant de jouer.`);
     location.hash = "#/vestiaire";
+  };
+
+  $("create-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (volunteerMode()) {
+      const validation = validateVolunteerSelection(draft.volunteers.accepted);
+      if (!validation.canStart) {
+        showToast(`🙋 ${validation.errors[0]}`);
+        const picker = $("f-volunteers");
+        if (picker) picker.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+      if (validation.warnings.length) {
+        openSheet("🙋 Base de volontaires incomplète", `
+          <p class="lead">Tu peux démarrer avec ${validation.count} volontaires, mais la base n'est pas encore saine :</p>
+          ${validation.warnings.map((w) => `<p style="margin:6px 0">⚠️ ${esc(w)}</p>`).join("")}
+          <p class="club-meta">Tu pourras compléter le groupe dans le mercato. Le vrai 23 restera à valider dans le Vestiaire.</p>
+          <button class="btn btn-primary" id="vol-start-anyway" type="button">Démarrer quand même</button>
+          <button class="btn btn-ghost" id="vol-start-back" type="button">Retour à la sélection</button>`);
+        $("vol-start-anyway").addEventListener("click", async () => {
+          closeSheet();
+          await attemptCreate();
+        });
+        $("vol-start-back").addEventListener("click", () => {
+          closeSheet();
+          const picker = $("f-volunteers");
+          if (picker) picker.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+        return;
+      }
+    }
+    await attemptCreate();
   });
 }

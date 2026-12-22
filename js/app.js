@@ -997,29 +997,44 @@ export function ensureBudget() {
 export async function ensureSquad() {
   if (!career || career.mercato.squadInitialized) return;
   const { club, league } = myClubInfo();
+  // Joueurs volontaires (Dawells, 2026-12-22) : l'équipe construite
+  // à la création est l'effectif de départ. L'équipe authentique
+  // n'est lue que pour garder les anciens du parcours de la mort
+  // (prêts de 10 matchs), jamais pour écraser les volontaires.
+  const volunteerMode = career.teamConstruction &&
+    career.teamConstruction.mode === "volontaires";
+  const chosenVolunteers = volunteerMode
+    ? career.squad.filter((pl) => pl.source === "volontaire") : [];
+  let authenticSquad = [];
   if (club.id && PLAYER_LEAGUE_IDS.includes(league.id)) {
     const mod = await ensurePlayers();
     if (mod) {
-      career.squad = mod.squadOf(club.id).map((pl) => ({
+      authenticSquad = mod.squadOf(club.id).map((pl) => ({
         ...pl, leagueId: league.id, clubId: club.id, source: "base", transferListed: false,
       }));
     }
   }
+  career.squad = volunteerMode ? chosenVolunteers : authenticSquad;
   // Étape 10, parcours de la mort dur : tous les joueurs quittent le
   // club. On garde la liste des anciens (prêts de 10 matchs possibles),
-  // l'effectif repart de zéro, budget 0, GP de collection pour les
-  // joueurs de base, reconstruction au mercato.
+  // budget 0, GP de collection pour les joueurs de base. Depuis les
+  // joueurs volontaires, l'effectif repart avec les volontaires
+  // choisis à la création (volontaires seulement, pas d'authentique).
   if (career.scenarioId === "mort") {
     if (!career.mort) career.mort = { active: true, departed: [], loansUsed: 0, gateTotalEUR: 0, promises: [] };
-    if (!career.mort.departed.length) career.mort.departed = career.squad.map((pl) => ({ ...pl }));
-    career.squad = [];
+    if (!career.mort.departed.length) {
+      career.mort.departed = authenticSquad.map((pl) => ({ ...pl }));
+    }
+    if (!volunteerMode) career.squad = [];
     career.mercato.budgetEUR = 0;
     if (!Number.isFinite(career.mercato.gpBalance) || career.mercato.gpBalance <= 0) {
       career.mercato.gpBalance = 300000;
     }
   }
-  // Scénario périlleux : vestiaire en crise, cadres en vente.
-  if (career.scenarioId === "perilleux") {
+  // Scénario périlleux, équipe authentique : vestiaire en crise,
+  // cadres en vente. Équipe avec joueurs volontaires : pas de cadres
+  // authentiques en vente, les volontaires viennent de signer.
+  if (career.scenarioId === "perilleux" && !volunteerMode) {
     [...career.squad].sort((a, b) => (a.shirt || 99) - (b.shirt || 99))
       .slice(0, 5).forEach((pl) => { pl.transferListed = true; });
   }

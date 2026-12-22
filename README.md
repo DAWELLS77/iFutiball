@@ -2,6 +2,23 @@
 
 Ta Master League sur mobile, construite étape par étape.
 
+**Joueurs volontaires (v33, 2026-12-22)** : parcours de la mort =
+volontaires seulement ; route périlleuse = choix explicite entre
+ÉQUIPE AUTHENTIQUE et ÉQUIPE AVEC JOUEURS VOLONTAIRES. Construction
+d'équipe sans prix de transfert avec des joueurs de 2nd classe de la
+base (6 711 éligibles sur 7 385 : valeur sous 40 M€ avec profil de
+situation, jeune de grand club encore 2nd classe type Baldé,
+vétéran, championnat secondaire/D2 ; jamais les grands grands type
+Mbappé ou Bellingham). Écran de sélection avec recherche, filtres
+poste/âge/club/valeur/profil, cartes avec portrait et raison
+d'éligibilité, 23 maximum, 1 ou 2 gardiens, compteurs par ligne et
+avertissements de base saine. Chaque joueur reçoit une seule demande
+avec contrat (salaire promis, années, promesse de temps de jeu/rôle)
+et accepte ou refuse selon sa situation ; un refus est définitif en
+volontaire pour cette carrière, le joueur ne reste accessible que sur
+le marché des transferts. Après la première saison, chaque volontaire
+négocie pour rester : acceptation, contre-proposition ou départ libre.
+
 **Mise à jour + données partageables (v31, 2026-12-22)** : bouton
 « Vérifier et mettre à jour » dans les Réglages (version et cache
 affichés, vérification forcée quand une version ne veut pas

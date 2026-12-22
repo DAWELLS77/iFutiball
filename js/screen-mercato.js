@@ -1,6 +1,8 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
-import { clubBudgetEUR, playerValueEUR, askingPriceEUR, collectionFeeEUR, affordableStaffTargets, isStar, windowId, evaluateOffer, analyzeSquad, directionPriority, applyEventChoice, MAX_NEGOTIATION_ROUNDS, playerMatchesCoachProfile, styleRecruitmentBonus, mortPool, gpCostForCollection, addTarget, app, career, closeSheet, clubAnywhere, confirmSheet, crestHtml, currentLeagueOfClub, currentWindow, currentWindowId, dataCrestHtml, ensureBudget, ensurePlayers, ensurePortraitAtlas, ensureSquad, ensureWindowContent, esc, evaluateMissions, expirePromises, findClub, formatEUR, inMySquad, isTarget, moneyHtml, myClubInfo, openSheet, persist, playedThisSeason, playersModule, render, roleBadgesHtml, seasonLabel, sheet, sheetBody, showToast, signPlayer, snapshotOf, viewNeedCareer } from "./app.js";
+import { clubBudgetEUR, playerValueEUR, askingPriceEUR, collectionFeeEUR, affordableStaffTargets, isStar, windowId, evaluateOffer, analyzeSquad, directionPriority, applyEventChoice, MAX_NEGOTIATION_ROUNDS, playerMatchesCoachProfile, styleRecruitmentBonus, mortPool, gpCostForCollection, addTarget, app, career, closeSheet, clubAnywhere, confirmSheet, crestHtml, currentLeagueOfClub, currentWindow, currentWindowId, dataCrestHtml, ensureBudget, ensurePlayers, ensurePortraitAtlas, ensureSquad, ensureWindowContent, esc, evaluateMissions, expirePromises, findClub, formatEUR, inMySquad, isTarget, moneyHtml, myClubInfo, openSheet, persist, playedThisSeason, playersModule, render, roleBadgesHtml, seasonLabel, sheet, sheetBody, showToast, signPlayer, snapshotOf, suggestedShirt, viewNeedCareer } from "./app.js";
 import { bindPlayersRetry, playerAvatarHtml, playerMetaText, playerSheet, playersLoadingHtml, positionChipsHtml } from "./screen-players.js";
+import { mountVolunteerPicker, openVolunteerRenewalSheet } from "./screen-volontaires.js";
+import { volunteerRenewalDue, volunteerRoleLabel } from "./volontaires.js";
 
 export const mercatoFilter = { q: "", pos: "" };
 // État propre à l'ouverture : quitter le mercato efface la recherche,
@@ -79,6 +81,16 @@ export async function viewMercato() {
     ensurePortraitAtlas(leagueId);
   }
   const pendingEvents = m.events.filter((e) => e.status === "pending");
+  // Joueurs volontaires : groupe construit à la création, refus
+  // définitifs, négociation après la première saison pour rester.
+  const volunteerMode = career.teamConstruction &&
+    career.teamConstruction.mode === "volontaires";
+  const squadVolunteers = career.squad.filter((pl) =>
+    pl.source === "volontaire" && pl.volunteer);
+  const renewalDue = squadVolunteers.filter((pl) =>
+    volunteerRenewalDue(pl, career.season));
+  const canComplementVolunteers = volunteerMode && career.season === 1 &&
+    squadVolunteers.length < 23;
   const pendingOffers = m.offers.filter((o) => o.status === "pending");
   app.innerHTML = `
     <h1>🔁 Mercato</h1>
@@ -129,6 +141,27 @@ export async function viewMercato() {
           </span>
         </div>`;
       }).join("")}
+    </section>` : ""}
+
+    ${volunteerMode ? `<h2>🙋 Joueurs volontaires</h2>
+    <section class="card">
+      <p class="lead" style="margin-top:0">Équipe construite avec des joueurs de 2nd classe volontaires,
+      sans prix de transfert : <strong>${squadVolunteers.length}/23</strong> dans ton effectif.
+      ${career.scenarioId === "mort" ? "Parcours de la mort : volontaires seulement." : "Route périlleuse : équipe avec joueurs volontaires."}
+      ${career.teamConstruction.refused.length ? `<br>${career.teamConstruction.refused.length} joueur(s) ont refusé définitivement en volontaire : ils ne sont accessibles que sur le marché des transferts ci-dessous.` : ""}</p>
+      ${renewalDue.length ? `<h3>📝 Négociation après la première saison</h3>
+      <p class="club-meta">Ils ont donné leur première saison dans l'esprit volontaire. Négocie maintenant pour les garder :
+      acceptation, contre-proposition, ou départ libre sans indemnité.</p>
+      <div class="vol-accepted-list">${renewalDue.map((pl) => `
+        <div class="vol-accepted-row">
+          ${playerAvatarHtml(pl, myClub, pl.leagueId, 46)}
+          <span class="club-info"><strong>${esc(pl.name)}</strong>
+          <small>${esc(mod.POSITIONS[pl.pos].code)} · ${pl.age || "?"} ans · venu de ${esc(pl.volunteer.fromClubName || "")} · contrat de départ ${esc(formatEUR(pl.volunteer.contract?.salaryEUR || 0))}/an · ${esc(volunteerRoleLabel(pl.volunteer.contract?.role))} · moral ${Math.round(pl.morale ?? 55)} %</small></span>
+          <span class="club-actions"><button class="btn btn-primary btn-small" type="button" data-vol-renew="${esc(pl.key)}">📝 Négocier pour rester</button></span>
+        </div>`).join("")}</div>` : ""}
+      ${canComplementVolunteers ? `<div id="vol-career-picker"></div>`
+        : squadVolunteers.length >= 23 ? `<p class="club-meta">Groupe complet : 23 volontaires. Après la première saison, chacun négociera pour rester.</p>`
+        : `<p class="club-meta">La construction volontaire se fait à la création et peut se compléter pendant la première saison. Ensuite, recrutement normal au mercato.</p>`}
     </section>` : ""}
 
     ${career.scenarioId === "mort" ? `<h2>💀 Reconstruction du club détruit</h2>
@@ -245,6 +278,90 @@ export async function viewMercato() {
     mercatoFilter.pos = e.target.value; renderMarket();
   });
   bindMercatoActions(mod, [...m.targets, ...suggested.map((e) => snapshotOf(e))]);
+  // Joueurs volontaires dans le mercato : compléter le groupe en
+  // première saison, et négocier les prolongations après la
+  // première saison. Aucun prix de transfert à l'arrivée.
+  if (volunteerMode) {
+    const syncVolunteerState = (state) => {
+      career.teamConstruction.askedKeys = [...new Set(state.askedKeys)];
+      career.teamConstruction.refused = state.refused;
+      career.teamConstruction.acceptedKeys = [...new Set([
+        ...career.teamConstruction.acceptedKeys,
+        ...career.squad.filter((pl) => pl.source === "volontaire")
+          .map((pl) => pl.key)])];
+    };
+    const pickerEl = document.getElementById("vol-career-picker");
+    if (pickerEl && canComplementVolunteers) {
+      mountVolunteerPicker(pickerEl, {
+        scenarioId: career.scenarioId,
+        state: {
+          accepted: [...squadVolunteers],
+          removedAccepted: [],
+          askedKeys: [...career.teamConstruction.askedKeys],
+          refused: [...career.teamConstruction.refused],
+        },
+        joinedSeason: career.season,
+        canRemoveAccepted: false,
+        existingSquadKeys: new Set(career.squad.map((pl) => pl.key)),
+        getTarget: () => ({ club: myClub, league: myLeague }),
+        onAccepted: async (record, state) => {
+          if (!inMySquad(record.key)) {
+            if (record.shirt && career.squad.some((pl) => pl.shirt === record.shirt)) {
+              record.shirt = suggestedShirt(record,
+                new Set(career.squad.map((pl) => pl.shirt).filter(Boolean)));
+            }
+            career.squad.push(record);
+          }
+          syncVolunteerState(state);
+          await persist();
+        },
+        onRefused: async (_entry, _verdict, state) => {
+          syncVolunteerState(state);
+          await persist();
+        },
+        onChange: (state) => { syncVolunteerState(state); persist(); },
+      });
+    }
+    app.querySelectorAll("[data-vol-renew]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const player = career.squad.find((pl) => pl.key === b.dataset.volRenew);
+        if (!player) return;
+        openVolunteerRenewalSheet(player, {
+          scenarioId: career.scenarioId,
+          club: myClub,
+          league: myLeague,
+          budgetEUR: m.budgetEUR || 0,
+          confidence: evaluateMissions(career).confidence,
+          fans: m.fans,
+          onAccept: async (contract) => {
+            m.budgetEUR = (m.budgetEUR || 0) - contract.salaryEUR;
+            player.volunteer.contract = contract;
+            player.volunteer.salaryEUR = contract.salaryEUR;
+            player.volunteer.rolePromise = contract.role;
+            player.volunteer.renewalStatus = "a-negocier"; // prochain cycle à la fin du contrat
+            player.volunteer.renewedSeason = career.season;
+            player.volunteer.renewalDueSeason = career.season + contract.years;
+            player.salaryFree = false;
+            player.morale = Math.min(95, (player.morale || 55) + 10);
+            await persist();
+            showToast(`✅ ${player.name} prolonge : ${formatEUR(contract.salaryEUR)}/an, première année débitée du budget`);
+            render();
+          },
+          onDepart: async (reason) => {
+            career.squad = career.squad.filter((pl) => pl.key !== player.key);
+            career.vestiaire.vrai23 = (career.vestiaire.vrai23 || [])
+              .filter((key) => key !== player.key);
+            career.teamConstruction.departedVolunteers = [
+              ...(career.teamConstruction.departedVolunteers || []),
+              { key: player.key, name: player.name,
+                season: career.season, reason }];
+            await persist();
+            showToast(`🚪 ${player.name} part libre, sans indemnité. Il redevient un joueur du marché.`);
+            render();
+          },
+        });
+      }));
+  }
   document.getElementById("add-collection").addEventListener("click", () => collectionFormSheet(mod));
   // Étape 10 : reconstruction parcours de la mort.
   const mortPoolEl = document.getElementById("mort-pool");
@@ -643,7 +760,7 @@ export async function viewMySquad() {
           <div class="player-row static">
             ${playerAvatarHtml(player, myClub, player.leagueId, 52)}
             <span class="club-info"><strong>${player.shirt ? `<span class="shirt-no">${player.shirt}</span> ` : ""}${esc(player.name)}${player.transferListed ? " 🏷️" : ""}</strong>
-            <small>${player.source === "collection" ? "🃏 Ta collection" : player.source === "recrue" ? "↙️ Recrue" : player.source === "pret-ancien" ? `↩️ Ancien prêté (${player.loanMatchesLeft ?? 10} matchs)` : player.salaryFree ? "🙋 Salaire gratuit et promesse" : esc(myClub.nom)} · moral ${Math.round(player.morale ?? 55)} %${roleBadgesHtml(player)}${playerMetaText(player) ? ` · ${esc(playerMetaText(player))}` : ""}${player.fatigue ? ` · 🌍 fatigue sélection ${player.fatigue} %` : ""}${player.injuredUntilRound && career.world && player.injuredUntilRound > career.world.round ? " · 🚑 blessé (sélection)" : ""}${player.unavailableReason ? ` · 🚫 indisponible (${esc(player.unavailableReason)}, jusqu'au ${esc(player.unavailableUntilDate)})` : ""}${player.moodValue ? ` · 💭 humeur ${esc(player.moodLabel || "")}` : ""}<br>
+            <small>${player.source === "collection" ? "🃏 Ta collection" : player.source === "recrue" ? "↙️ Recrue" : player.source === "pret-ancien" ? `↩️ Ancien prêté (${player.loanMatchesLeft ?? 10} matchs)` : player.source === "volontaire" ? `🙋 Volontaire venu de ${esc(player.volunteer?.fromClubName || "la base")} · négociation saison ${player.volunteer?.renewalDueSeason || 2}` : player.salaryFree ? "🙋 Salaire gratuit et promesse" : esc(myClub.nom)} · moral ${Math.round(player.morale ?? 55)} %${roleBadgesHtml(player)}${playerMetaText(player) ? ` · ${esc(playerMetaText(player))}` : ""}${player.fatigue ? ` · 🌍 fatigue sélection ${player.fatigue} %` : ""}${player.injuredUntilRound && career.world && player.injuredUntilRound > career.world.round ? " · 🚑 blessé (sélection)" : ""}${player.unavailableReason ? ` · 🚫 indisponible (${esc(player.unavailableReason)}, jusqu'au ${esc(player.unavailableUntilDate)})` : ""}${player.moodValue ? ` · 💭 humeur ${esc(player.moodLabel || "")}` : ""}<br>
             Valeur ${esc(formatEUR(playerValueEUR(player, myClub, myLeague)))} · ${(career.vestiaire.vrai23 || []).includes(player.key) ? "👕 vrai 23" : "hors vrai 23"}</small></span>
             <span class="pos-chips">${positionChipsHtml(mod, player)}</span>
             <span class="club-actions">

@@ -130,7 +130,47 @@ export function initialsFromName(name) {
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
-export function createCareer({ manager, clubName, color, difficulty, seasonStartYear, leagueId, clubId, pathId, coachId, formation, playstyle, scenarioId, trophyTarget, coachStyle, contract, ownerType, managerProfile }) {
+// Joueurs volontaires (Dawells, 2026-12-22) : construction d'équipe
+// pour le parcours de la mort (volontaires seulement) et la route
+// périlleuse (équipe authentique OU équipe avec joueurs volontaires).
+// L'état garde les demandes déjà faites : un refus est définitif en
+// volontaire pour cette carrière, le joueur ne reste accessible que
+// sur le marché des transferts.
+export function defaultTeamConstruction(scenarioId, input = null) {
+  const scenario = findScenario(scenarioId).id;
+  const raw = input && typeof input === "object" ? input : {};
+  const mode = scenario === "mort" ? "volontaires"
+    : scenario === "perilleux" && raw.mode === "volontaires" ? "volontaires"
+    : "authentique";
+  const cleanKeys = (value) => Array.isArray(value)
+    ? [...new Set(value.filter((k) => typeof k === "string" && k))].slice(0, 400)
+    : [];
+  return {
+    mode,
+    scenarioId: scenario,
+    askedKeys: cleanKeys(raw.askedKeys),
+    acceptedKeys: cleanKeys(raw.acceptedKeys),
+    refused: Array.isArray(raw.refused)
+      ? raw.refused.filter((r) => r && typeof r.key === "string")
+          .map((r) => ({ key: r.key,
+            name: typeof r.name === "string" ? r.name : "",
+            reasons: Array.isArray(r.reasons)
+              ? r.reasons.filter((x) => typeof x === "string").slice(0, 8) : [],
+            season: Number.isInteger(r.season) ? r.season : 1 }))
+          .slice(0, 400)
+      : [],
+    departedVolunteers: Array.isArray(raw.departedVolunteers)
+      ? raw.departedVolunteers.filter((r) => r && typeof r.key === "string")
+          .map((r) => ({ key: r.key,
+            name: typeof r.name === "string" ? r.name : "",
+            season: Number.isInteger(r.season) ? r.season : 1,
+            reason: typeof r.reason === "string" ? r.reason : "" }))
+          .slice(0, 100)
+      : [],
+  };
+}
+
+export function createCareer({ manager, clubName, color, difficulty, seasonStartYear, leagueId, clubId, pathId, coachId, formation, playstyle, scenarioId, trophyTarget, coachStyle, contract, ownerType, managerProfile, teamConstruction, initialSquad }) {
   const now = new Date().toISOString();
   // Manager réel incarné (Dawells, 2026-12-22) : si un manager de la
   // base est choisi, la carrière porte SON nom, sa formation et son
@@ -153,6 +193,21 @@ export function createCareer({ manager, clubName, color, difficulty, seasonStart
     : null;
   const baseTerrain = profile ? profile.baseTerrain : (coachStyle && coachStyle.terrain);
   const baseHors = profile ? profile.baseHorsTerrain : (coachStyle && coachStyle.horsTerrain);
+  const construction = defaultTeamConstruction(scenarioId, teamConstruction);
+  const volunteerSquad = construction.mode === "volontaires" &&
+      Array.isArray(initialSquad)
+    ? initialSquad.filter((p) => p && typeof p.name === "string" &&
+        Number.isInteger(p.pos)).slice(0, 23)
+        .map((p) => JSON.parse(JSON.stringify(p)))
+    : [];
+  if (volunteerSquad.length) {
+    construction.acceptedKeys = [...new Set([
+      ...construction.acceptedKeys,
+      ...volunteerSquad.map((p) => p.key).filter(Boolean)])];
+    construction.askedKeys = [...new Set([
+      ...construction.askedKeys, ...construction.acceptedKeys,
+      ...construction.refused.map((r) => r.key)])];
+  }
   return {
     schemaVersion: SCHEMA_VERSION,
     id: uid(),
@@ -203,7 +258,10 @@ export function createCareer({ manager, clubName, color, difficulty, seasonStart
     // Étape 7 : effectif de la carrière (initialisé depuis la base
     // joueurs si club européen, sinon construit au mercato / collection)
     // et état mercato (budget en euros, fans, cibles, transferts).
-    squad: [],
+    // Joueurs volontaires : l'effectif de départ est celui construit
+    // à la création, sans prix de transfert.
+    squad: volunteerSquad,
+    teamConstruction: construction,
     mercato: { ...defaultMercato(),
       fans: findScenario(scenarioId).fans,
       confidenceDelta: findScenario(scenarioId).confidenceDelta },
@@ -454,6 +512,7 @@ export function normalizeCareer(raw) {
     managerProfile: raw.managerProfile,
     contract: raw.contract,
     ownerType: raw.owners && raw.owners.type,
+    teamConstruction: raw.teamConstruction,
   });
   career.id = typeof raw.id === "string" ? raw.id : career.id;
   career.createdAt = raw.createdAt || career.createdAt;
@@ -519,8 +578,48 @@ export function normalizeCareer(raw) {
           loanMatchesLeft: Number.isInteger(p.loanMatchesLeft) ? p.loanMatchesLeft : null,
           promisedShirt: Number.isInteger(p.promisedShirt) ? p.promisedShirt : null,
           salaryFree: Boolean(p.salaryFree),
+          // Joueurs volontaires : contrat, club d'origine et
+          // négociation après la première saison, relus tels quels.
+          volunteer: p.volunteer && typeof p.volunteer === "object" ? {
+            fromClubId: typeof p.volunteer.fromClubId === "string" ? p.volunteer.fromClubId : null,
+            fromClubName: typeof p.volunteer.fromClubName === "string" ? p.volunteer.fromClubName : "",
+            fromLeagueId: typeof p.volunteer.fromLeagueId === "string" ? p.volunteer.fromLeagueId : null,
+            fromLeagueName: typeof p.volunteer.fromLeagueName === "string" ? p.volunteer.fromLeagueName : "",
+            valueEUR: Number.isFinite(p.volunteer.valueEUR) ? p.volunteer.valueEUR : null,
+            reasons: Array.isArray(p.volunteer.reasons)
+              ? p.volunteer.reasons.filter((x) => typeof x === "string").slice(0, 8) : [],
+            contract: p.volunteer.contract && typeof p.volunteer.contract === "object"
+              ? { salaryEUR: Number.isFinite(p.volunteer.contract.salaryEUR) ? p.volunteer.contract.salaryEUR : 0,
+                  years: Number.isInteger(p.volunteer.contract.years) ? p.volunteer.contract.years : 1,
+                  role: typeof p.volunteer.contract.role === "string" ? p.volunteer.contract.role : "rotation",
+                  renegotiationAfterSeason: 1 }
+              : null,
+            joinedSeason: Number.isInteger(p.volunteer.joinedSeason) ? p.volunteer.joinedSeason : 1,
+            renewalDueSeason: Number.isInteger(p.volunteer.renewalDueSeason) ? p.volunteer.renewalDueSeason : 2,
+            renewalStatus: ["a-negocier", "renouvele", "parti"].includes(p.volunteer.renewalStatus)
+              ? p.volunteer.renewalStatus : "a-negocier",
+            salaryEUR: Number.isFinite(p.volunteer.salaryEUR) ? p.volunteer.salaryEUR : null,
+            rolePromise: typeof p.volunteer.rolePromise === "string" ? p.volunteer.rolePromise : null,
+            renewedSeason: Number.isInteger(p.volunteer.renewedSeason) ? p.volunteer.renewedSeason : null,
+          } : null,
         }))
     : [];
+  // Joueurs volontaires : l'effectif fait foi pour les acceptés,
+  // les refus restent définitifs en volontaire pour cette carrière.
+  career.teamConstruction = defaultTeamConstruction(
+    career.scenarioId, raw.teamConstruction);
+  const squadVolunteerKeys = career.squad
+    .filter((p) => p.source === "volontaire" && p.volunteer)
+    .map((p) => p.key);
+  if (squadVolunteerKeys.length) {
+    career.teamConstruction.mode = "volontaires";
+    career.teamConstruction.acceptedKeys = [...new Set([
+      ...career.teamConstruction.acceptedKeys, ...squadVolunteerKeys])];
+    career.teamConstruction.askedKeys = [...new Set([
+      ...career.teamConstruction.askedKeys,
+      ...career.teamConstruction.acceptedKeys,
+      ...career.teamConstruction.refused.map((r) => r.key)])];
+  }
   // Mercato (étape 7) : migration douce, les anciennes carrières
   // reçoivent l'état par défaut, budget attribué par app.js selon le club.
   career.mercato = { ...defaultMercato(),

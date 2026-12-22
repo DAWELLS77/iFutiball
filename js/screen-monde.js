@@ -606,6 +606,21 @@ export async function viewSeasonReview() {
           ${dataCrestHtml(clubAnywhere(id).club, 32)}<span>${esc(clubNameById(id))}</span>
         </label>`).join("")}` : ""}
     </section>`).join("")}
+    ${career.teamConstruction && career.teamConstruction.mode === "volontaires" &&
+      career.squad.some((pl) => pl.source === "volontaire" && pl.volunteer &&
+        pl.volunteer.renewalStatus === "a-negocier" &&
+        (pl.volunteer.renewalDueSeason || 2) <= career.season + 1) ? `
+    <section class="card">
+      <h2 style="margin-top:0">🙋 Volontaires : négociation pour rester</h2>
+      <p class="lead" style="margin-top:0">Après cette première saison, tes volontaires négocient pour rester :
+      ${career.squad.filter((pl) => pl.source === "volontaire" && pl.volunteer &&
+        pl.volunteer.renewalStatus === "a-negocier" &&
+        (pl.volunteer.renewalDueSeason || 2) <= career.season + 1)
+        .map((pl) => esc(pl.name)).join(", ")}.
+      Valide la nouvelle saison pour recevoir l'enveloppe, puis négocie chacun dans le mercato :
+      acceptation, contre-proposition, ou départ libre sans indemnité.</p>
+      <a class="btn btn-ghost btn-small" href="#/mercato">🔁 Voir le mercato</a>
+    </section>` : ""}
     <a class="btn btn-primary" href="#/ballon-or">🏆 Assister à la cérémonie du Ballon d'Or</a>
     <button class="btn btn-primary" id="validate-season" type="button">✅ Valider et commencer la nouvelle saison</button>
     <a class="btn btn-ghost" href="#/mercato">🔁 Retour au mercato</a>
