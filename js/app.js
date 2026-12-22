@@ -1309,7 +1309,7 @@ export function viewNeedCareer(title, desc) {
   app.innerHTML = `
     <h1>${esc(title)}</h1>
     <section class="card hero">
-      <img class="hero-logo" src="icons/logo.svg" alt="iFutiball — Football Manager" width="240" height="253">
+      <img class="hero-logo" src="icons/logo-or.svg" alt="iFutiball — Football Manager" width="240" height="264">
       <h2 style="margin-top:0">Crée d'abord une carrière</h2>
       <p class="lead">${esc(desc)}</p>
       <a class="btn btn-primary" href="#/nouvelle">⚽ Nouvelle carrière</a>
@@ -1371,7 +1371,7 @@ export function viewHome() {
   if (!career) {
     app.innerHTML = `
       <section class="card hero">
-        <img class="hero-logo" src="icons/logo.svg" alt="iFutiball — Football Manager" width="240" height="253">
+        <img class="hero-logo" src="icons/logo-or.svg" alt="iFutiball — Football Manager" width="240" height="264">
         <h1>Ta Master League commence ici</h1>
         <p class="lead">Crée ta carrière, ajoute tes matchs, saisis tes résultats.
         Tout est sauvegardé automatiquement sur ton téléphone.</p>
@@ -1547,7 +1547,7 @@ export function openComingSoon(section, item) {
   closeNavPanel();
   openSheet(`${item.icon || "✨"} ${item.label}`, `
     <div class="soon-card">
-      <img class="soon-logo" src="icons/logo-small.svg" alt="" width="84" height="88">
+      <img class="soon-logo" src="icons/logo-or-small.svg" alt="" width="84" height="93">
       <span class="soon-badge">Bientôt disponible</span>
       <p class="lead" style="margin:12px 0 6px">Cette fonctionnalité arrive prochainement dans iFutiball.</p>
       <p class="club-meta" style="margin:0">${esc(item.desc || "")}${section ? `<br>Rubrique ${esc(section.label)} — elle reste visible ici en attendant son arrivée.` : ""}</p>

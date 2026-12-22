@@ -2,6 +2,13 @@
 
 Ta Master League sur mobile, construite étape par étape.
 
+**Nouveau logo + nom droit (v28, 2026-12-22)** : nouveau blason
+bleu nuit/or de Dawells (couronne dorée, entraîneur, tableau
+tactique, ballon doré) intégré partout (en-tête, accueil,
+chargement, favicon, icônes PWA, feuille Bientôt disponible) ;
+le nom iFutiball en haut de l'app est écrit droit, plus en
+italique couché. Aucun système de jeu modifié.
+
 **Refonte FM (v27, 2026-12-22)** : navigation horizontale façon
 Football Manager (Accueil, Équipe, Compétitions, Mercato, Monde,
 Récompenses, Actualités, Plus) remplaçant le menu vertical, tableau
