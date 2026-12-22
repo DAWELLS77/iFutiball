@@ -1689,6 +1689,7 @@ export const routes = {
   stats: { load: () => import("./screen-divers.js"), fn: "viewStats" },
   palmares: { load: () => import("./screen-palmares.js"), fn: "viewPalmares" },
   reglages: { load: () => import("./screen-divers.js"), fn: "viewSettings" },
+  soutenir: { load: () => import("./screen-divers.js"), fn: "viewSoutenir" },
 };
 
 /* ---------- Navigation horizontale FM + Bientôt disponible ----------

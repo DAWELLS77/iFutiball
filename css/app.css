@@ -846,3 +846,26 @@ img { max-width: 100%; }
   font-variant-numeric: tabular-nums; user-select: none;
 }
 button:disabled { opacity: .45; cursor: not-allowed; }
+
+/* Soutenir iFutiball (v32, modèle ezWinner) : cartes compactes,
+   bleu nuit/jaune doré, aucun effet coûteux (fluidité A15). */
+.support-head { text-align: center; margin-bottom: 6px; }
+.support-logo { width: 84px; height: 93px; object-fit: contain; }
+.support-eyebrow {
+  margin: 8px 0 2px; color: var(--jaune); font-weight: 800;
+  font-size: .82rem; letter-spacing: .14em; text-transform: uppercase;
+}
+.support-head h1 { margin: 2px 0 6px; }
+.support-intro { color: var(--blanc); line-height: 1.6; margin: 0 2px 16px; }
+.support-card { border-color: rgba(255, 214, 0, .28); }
+.support-card h2 { margin-top: 0; }
+.support-card p { color: var(--muted); line-height: 1.55; margin: 0 0 10px; }
+.support-num {
+  display: block; color: var(--jaune); font-size: 1.5rem; font-weight: 900;
+  letter-spacing: .4px; font-variant-numeric: tabular-nums; margin: 2px 0 14px;
+}
+.support-wa {
+  background: linear-gradient(180deg, #2ee06f, #1eb856); color: #06280f;
+  box-shadow: 0 6px 16px rgba(37, 211, 102, .25);
+}
+.support-note { color: var(--muted); font-size: .9rem; line-height: 1.55; margin: 2px 2px 0; }

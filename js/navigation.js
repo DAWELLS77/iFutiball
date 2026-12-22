@@ -95,6 +95,7 @@ export const NAV_SECTIONS = [
       { label: "Réglages", icon: "⚙️", route: "reglages", desc: "Exporter, importer, supprimer" },
       { label: "Informations sur la carrière", icon: "📋", route: "accueil", desc: "Résumé de ta carrière" },
       { label: "Palmarès personnel de l'entraîneur", icon: "🏛️", route: "palmares", desc: "Tes titres, saison après saison" },
+      { label: "Soutenir iFutiball", icon: "⭐", route: "soutenir", desc: "Garder le jeu gratuit et le faire grandir" },
       { label: "Paramètres avancés", icon: "🛠️", soon: true, desc: "Réglages fins du jeu" },
     ],
   },
@@ -134,7 +135,7 @@ const ROUTE_SECTION = {
   mercato: "mercato", monde: "monde",
   ceremonie: "recompenses", "ballon-or": "recompenses",
   presse: "actualites", missions: "actualites", reglages: "plus",
-  palmares: "plus",
+  palmares: "plus", soutenir: "plus",
 };
 export function navSectionForRoute(route, param) {
   if (route === "monde" && param === "selections") return "monde";

@@ -191,6 +191,13 @@ export function viewSettings() {
       <a class="btn btn-ghost" href="#/manager-personnalise">⭐ Gérer / créer</a>
     </section>
     <section class="card settings-row">
+      <strong>⭐ Soutenir iFutiball</strong>
+      <small>Le jeu est gratuit pour tout le monde. Un soutien volontaire
+      aide à le garder gratuit et à continuer à l'améliorer, sans aucun
+      avantage dans le jeu.</small>
+      <a class="btn btn-ghost" href="#/soutenir">⭐ Soutenir iFutiball</a>
+    </section>
+    <section class="card settings-row">
       <strong>Connexion Google</strong>
       <small>Bientôt : synchroniser ta carrière entre tes appareils. Pour l'instant, tout reste sur ton téléphone.</small>
       <button class="btn btn-ghost" type="button" disabled>Bientôt disponible</button>
@@ -267,4 +274,53 @@ export function viewSettings() {
       showToast("Carrière supprimée");
     }
   ));
+}
+
+// Soutenir iFutiball (Dawells, 2026-12-22) : même modèle que la
+// section « Soutenir ezWinner » — ton professionnel, pas charité ;
+// soutien volontaire, jeu gratuit et égal pour tous, aucun premium,
+// aucun avantage sportif, aucune influence sur les résultats, les
+// récompenses ou le mercato. WhatsApp d'abord, Natcash ensuite,
+// mêmes numéros publics que dans ezWinner, aucun lien Natcash inventé.
+export function viewSoutenir() {
+  app.innerHTML = `
+    <div class="support-head">
+      <img class="support-logo" src="icons/logo-or-small.svg" alt="" width="84" height="93">
+      <p class="support-eyebrow">iFutiball reste gratuit</p>
+      <h1>⭐ Soutenir iFutiball</h1>
+      <p class="lead">Un jeu de management indépendant, sans publicité,
+      construit pour les fans de Master League.</p>
+    </div>
+    <p class="support-intro"><b>iFutiball est gratuit, sans publicité</b>,
+    développé et maintenu bénévolement. Si le jeu te fait vibrer, tu peux
+    le soutenir volontairement : ta contribution aide à couvrir les coûts
+    et le temps de développement, pour <b>garder iFutiball gratuit</b> et
+    continuer à l'améliorer. Merci pour ta confiance.</p>
+    <section class="card support-card">
+      <h2>💬 Soutenir via WhatsApp</h2>
+      <p>Écris-nous directement sur WhatsApp pour soutenir iFutiball et échanger avec l'équipe.</p>
+      <span class="support-num">+509 37 90 88 78</span>
+      <a class="btn support-wa" href="https://wa.me/50937908878?text=Bonjour%2C%20je%20soutiens%20iFutiball" target="_blank" rel="noopener">Ouvrir WhatsApp</a>
+    </section>
+    <section class="card support-card">
+      <h2>📱 Soutenir via Natcash</h2>
+      <p>Envoie ton soutien par transfert Natcash vers ce numéro, du montant de ton choix.</p>
+      <span class="support-num">+509 41 58 33 97</span>
+      <button class="btn btn-primary" id="soutenir-natcash-copy" type="button">Copier le numéro</button>
+    </section>
+    <p class="support-note">Le soutien est entièrement volontaire et ne
+    change rien à l'accès : toutes les fonctionnalités restent gratuites
+    pour tout le monde, sans accès premium. Il ne donne aucun avantage
+    sportif et n'influence ni les résultats, ni les récompenses, ni le
+    mercato : chaque manager joue à égalité.</p>`;
+  const copyBtn = document.getElementById("soutenir-natcash-copy");
+  copyBtn.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText("41583397");
+      copyBtn.textContent = "Copié ✓";
+    } catch (e) {
+      copyBtn.textContent = "41583397";
+    }
+    setTimeout(() => { copyBtn.textContent = "Copier le numéro"; }, 2000);
+  });
 }
