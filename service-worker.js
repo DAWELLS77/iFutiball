@@ -22,7 +22,12 @@
 // v30 : palmarès personnel du manager (ligues moteur eFootball,
 // coupes/Europe simulation, distinctions, frise, records) — l'ancien
 // item « Bientôt disponible » de la rubrique Plus devient un écran.
-const CACHE_VERSION = "ifutiball-v30";
+// v31 : bouton « Mettre à jour » dans les Réglages (vérification
+// forcée quand une version ne veut pas apparaître, sans jamais
+// effacer les données), export/import partageable versionné avec
+// aperçu et intégrité, terrain préparé pour les futures versions.
+// Garder CACHE_VERSION en accord avec js/version.js.
+const CACHE_VERSION = "ifutiball-v31";
 // Cache données PERSISTANT (étape 7, lenteur A15) : les gros fichiers
 // de données (atlas logos/portraits, base joueurs) vivent ici et ne
 // sont PAS purgés à chaque nouvelle version. Servis en
@@ -44,6 +49,9 @@ const OPTIONAL = [
   // Refonte FM : rubriques horizontales + Bientôt disponible.
   "js/navigation.js",
   "js/deletion-code.js",
+  "js/version.js",
+  "js/data-transfer.js",
+  "js/app-update.js",
   "js/model.js",
   "js/store.js",
   "js/data-leagues.js",
@@ -110,6 +118,11 @@ self.addEventListener("install", (event) => {
       }));
     })
   );
+});
+
+// Bouton « Mettre à jour » : activation immédiate sur demande.
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
