@@ -1,0 +1,384 @@
+// iFutiball — module d'écran chargé à la demande (v17 découpage).
+import { monthProgressHtml, adjustWorldUserResult, ROUNDS_PER_MONTH, setSelectedLeagueId, LEAGUES, PLAYER_LEAGUE_IDS, app, applyMatchEffects, career, closeSheet, clubAnywhere, clubSubLabel, compLogoHtml, compTitleHtml, confirmSheet, createMatch, crestHtml, currentLeagueOfClub, dataCrestHtml, dossardsReady, effectiveLeague, ensureSquad, ensureWorld, esc, findClub, findLeague, honoursHtml, initialsFromName, internationalClashHtml, leaguesByDivision, leaguesQuery, matchMeta, matchTitle, openSheet, persist, render, searchClubs, selectedLeagueId, setLeaguesQuery, setPendingClub, sheetBody, showToast, starsLabel, totalClubs, userResultOf, viewNeedCareer } from "./app.js";
+
+export function scheduleRowHtml(match, journee, isNext) {
+  const home = match.venue !== "exterieur";
+  const oppFound = match.opponentClubId ? clubAnywhere(match.opponentClubId) : null;
+  const myCrest = crestHtml({ ...career.club,
+    seed: career.club.clubId || career.club.name, logoId: career.club.clubId }, 40);
+  const oppCrest = oppFound ? dataCrestHtml(oppFound.club, 40)
+    : crestHtml({ name: match.opponent, color: "#33415e", seed: match.opponent, initials: initialsFromName(match.opponent) }, 40);
+  const left = home
+    ? { nom: career.club.name, crest: myCrest }
+    : { nom: match.opponent, crest: oppCrest };
+  const right = home
+    ? { nom: match.opponent, crest: oppCrest }
+    : { nom: career.club.name, crest: myCrest };
+  const score = match.played
+    ? (home ? `${match.scoreFor} – ${match.scoreAgainst}`
+            : `${match.scoreAgainst} – ${match.scoreFor}`)
+    : "–";
+  return `<article class="card match-card schedule-card${isNext ? " schedule-next" : ""}" data-match="${match.id}">
+    <p class="schedule-day">Journée ${esc(match.matchday || journee)}${isNext ? " · ⭐ prochain match" : ""}${match.competition ? ` · ${esc(match.competition)}` : ""}${match.date ? ` · ${esc(match.date)}` : ""}</p>
+    <div class="schedule-row">
+      <span class="schedule-team">${left.crest}<strong>${esc(left.nom)}</strong></span>
+      <span class="schedule-score">${score}</span>
+      <span class="schedule-team schedule-away"><strong>${esc(right.nom)}</strong>${right.crest}</span>
+    </div>
+    ${match.played && match.scorers ? `<div class="match-meta">⚽ ${esc(match.scorers)}</div>` : ""}
+    ${match.played && match.opponentScorers ? `<div class="match-meta">⚽ Adverses : ${esc(match.opponentScorers)}</div>` : ""}
+    ${internationalClashHtml(match)}
+    <div class="match-actions">
+      ${match.played
+        ? `<button class="btn btn-ghost btn-small" data-act="result" type="button">✍️ Modifier le résultat</button>`
+        : `<button class="btn ${isNext ? "btn-primary" : "btn-ghost"} btn-small" data-act="result" type="button">🏁 Fin du match : saisir le score</button>`}
+      <button class="btn btn-ghost btn-small" data-act="edit" type="button">Modifier</button>
+      <button class="btn btn-ghost btn-small" data-act="delete" type="button">Supprimer</button>
+    </div>
+  </article>`;
+}
+
+export function viewCalendar() {
+  if (!career) { viewNeedCareer("📅 Mon calendrier", "Ton calendrier personnel, tes matchs et tes résultats vivent dans ta carrière. Crée-la pour commencer à jouer."); return; }
+  ensureWorld();
+  // Chronologique, comme le Schedule d'eFootball : journées jouées
+  // puis à venir, uniquement les matchs de son équipe.
+  const chrono = [...career.matches].sort((a, b) =>
+    String(a.date || "9999").localeCompare(String(b.date || "9999")));
+  const next = chrono.find((m) => !m.played) || null;
+  const playedCount = chrono.filter((m) => m.played).length;
+  app.innerHTML = `
+    <h1>📅 Mon calendrier</h1>
+    <p class="lead">Uniquement ton équipe, journée par journée. Joue ton match dans eFootball,
+    puis saisis le score final ici : c'est seulement à ce moment-là que les scores finaux
+    des autres équipes de ton championnat se dévoilent.
+    Tous les ${ROUNDS_PER_MONTH} matchs, un mois passe : top 20 buteurs et passeurs actualisés, cérémonie du mois.</p>
+    <p class="club-meta">${monthProgressHtml()} · ${playedCount} match${playedCount > 1 ? "s" : ""} joué${playedCount > 1 ? "s" : ""}</p>
+    ${career.fired ? `<section class="card"><strong>🚪 Tu as été licencié par les propriétaires.</strong>
+      <p class="club-meta" style="margin:6px 0">Tu ne peux plus jouer de matchs avec ce club. Cherche un nouveau club et négocie ton contrat dans le Vestiaire.</p>
+      <a class="btn btn-primary btn-small" href="#/vestiaire">🧳 Marché des entraîneurs</a></section>` : ""}
+    ${!dossardsReady() ? `<section class="card"><strong>👕 Vrai 23 et dossards à donner avant de jouer.</strong>
+      <p class="club-meta" style="margin:6px 0">Choisis tes 23, attribue chaque dossard (les joueurs suggèrent leur numéro préféré), ton capitaine, ton préféré et tes tireurs.</p>
+      <a class="btn btn-primary btn-small" href="#/vestiaire">🗳️ Aller au Vestiaire</a></section>` : ""}
+    <button class="btn btn-primary" id="add-match" type="button">➕ Ajouter un match</button>
+    ${chrono.length ? chrono.map((m, i) =>
+      scheduleRowHtml(m, i + 1, next && m.id === next.id)).join("")
+    : `<div class="card empty">Aucun match pour l'instant.<br>Appuie sur « Ajouter un match » pour commencer ta saison.</div>`}
+    <div class="match-actions">
+      <a class="btn btn-ghost btn-small" href="#/monde">📊 Classement et autres résultats</a>
+      <a class="btn btn-ghost btn-small" href="#/ceremonie">⚽ Top 20 buteurs et passeurs</a>
+    </div>`;
+  document.getElementById("add-match").addEventListener("click", () => matchFormSheet(null));
+  app.querySelectorAll("[data-match]").forEach((card) => {
+    const match = career.matches.find((m) => m.id === card.dataset.match);
+    card.querySelector('[data-act="result"]').addEventListener("click", () => resultSheet(match));
+    card.querySelector('[data-act="edit"]').addEventListener("click", () => matchFormSheet(match));
+    card.querySelector('[data-act="delete"]').addEventListener("click", () => confirmSheet(
+      "Supprimer ce match ?",
+      `${matchTitle(match).replace(/<[^>]+>/g, "")} sera retiré de ton calendrier.`,
+      async () => {
+        if (match.worldApplied && match.worldSeason === career.season) {
+          ensureWorld();
+          adjustWorldUserResult(career, LEAGUES, {
+            opponentClubId: match.worldOpponentClubId, venue: match.worldVenue,
+            scoreFor: match.worldScoreFor, scoreAgainst: match.worldScoreAgainst,
+          }, null);
+        }
+        career.matches = career.matches.filter((m) => m.id !== match.id);
+        await persist(); closeSheet(); render(); showToast("Match supprimé");
+      }
+    ));
+  });
+}
+
+export function matchFormSheet(existing, preset) {
+  const m = existing || createMatch(preset || {});
+  let venue = m.venue;
+  openSheet(existing ? "Modifier le match" : "Ajouter un match", `
+    <form id="match-form">
+      <div class="field">
+        <label for="m-opponent">Adversaire</label>
+        <input id="m-opponent" type="text" value="${esc(m.opponent)}" placeholder="Ex. Manchester B, Man Blue, Real Madrid…" required autocomplete="off">
+        <div class="hint">Tape un nom pour choisir dans les clubs eFootball, ou écris librement.</div>
+        <div id="m-opponent-results" class="club-results"></div>
+      </div>
+      <div class="field">
+        <label>Lieu</label>
+        <div class="segmented two" id="m-venue">
+          <button type="button" data-venue="domicile" aria-pressed="${venue === "domicile"}">🏠 Domicile</button>
+          <button type="button" data-venue="exterieur" aria-pressed="${venue === "exterieur"}">✈️ Extérieur</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="m-matchday">Journée (optionnel)</label>
+        <input id="m-matchday" type="text" inputmode="numeric" value="${esc(m.matchday)}" placeholder="Ex. 3">
+      </div>
+      <div class="field">
+        <label for="m-date">Date (optionnel)</label>
+        <input id="m-date" type="date" value="${esc(m.date)}">
+      </div>
+      <div class="field">
+        <label for="m-competition">Compétition (optionnel)</label>
+        <input id="m-competition" type="text" value="${esc(m.competition)}" placeholder="Ex. Championnat">
+      </div>
+      <button class="btn btn-primary" type="submit">${existing ? "Enregistrer" : "Ajouter au calendrier"}</button>
+      <button class="btn btn-ghost" type="button" id="m-cancel">Annuler</button>
+    </form>`);
+  sheetBody.querySelectorAll("[data-venue]").forEach((b) =>
+    b.addEventListener("click", () => {
+      venue = b.dataset.venue;
+      sheetBody.querySelectorAll("[data-venue]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    }));
+  let opponentLeagueId = m.opponentLeagueId || null;
+  let opponentClubId = m.opponentClubId || null;
+  const opponentInput = document.getElementById("m-opponent");
+  const resultsBox = document.getElementById("m-opponent-results");
+  opponentInput.addEventListener("input", () => {
+    opponentLeagueId = null; opponentClubId = null;
+    const found = searchClubs(opponentInput.value, 8);
+    resultsBox.innerHTML = found.map(({ league, club }) => `
+      <button type="button" class="club-row" data-league="${league.id}" data-club="${club.id}">
+        ${dataCrestHtml(club, 40)}
+        <span class="club-info"><strong>${esc(club.nom)}</strong><small>${esc(clubSubLabel(league, club))}</small></span>
+        <span class="stars">${starsLabel(club.force)}</span>
+      </button>`).join("");
+    resultsBox.querySelectorAll("[data-club]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const picked = findClub(b.dataset.league, b.dataset.club);
+        if (!picked) return;
+        opponentInput.value = picked.club.nom;
+        opponentLeagueId = picked.league.id;
+        opponentClubId = picked.club.id;
+        const comp = document.getElementById("m-competition");
+        if (!comp.value.trim()) comp.value = picked.league.nom;
+        resultsBox.innerHTML = "";
+      }));
+  });
+  document.getElementById("m-cancel").addEventListener("click", closeSheet);
+  document.getElementById("match-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const values = {
+      opponent: document.getElementById("m-opponent").value,
+      venue,
+      matchday: document.getElementById("m-matchday").value,
+      date: document.getElementById("m-date").value,
+      competition: document.getElementById("m-competition").value,
+      opponentLeagueId, opponentClubId,
+    };
+    if (existing) Object.assign(existing, createMatch(values), {
+      id: existing.id, played: existing.played,
+      scoreFor: existing.scoreFor, scoreAgainst: existing.scoreAgainst,
+      scorers: existing.scorers,
+      opponentScorers: existing.opponentScorers || "",
+      worldApplied: existing.worldApplied, worldSeason: existing.worldSeason,
+      worldRound: existing.worldRound, worldScoreFor: existing.worldScoreFor,
+      worldScoreAgainst: existing.worldScoreAgainst,
+      worldOpponentClubId: existing.worldOpponentClubId,
+      worldVenue: existing.worldVenue,
+    });
+    else career.matches.push(createMatch(values));
+    await persist(); closeSheet(); render();
+    showToast(existing ? "Match modifié ✓" : "Match ajouté ✓");
+  });
+}
+
+export function resultSheet(match) {
+  let scoreFor = match.scoreFor ?? 0;
+  let scoreAgainst = match.scoreAgainst ?? 0;
+  const side = (label, key) => `
+    <div class="score-side">
+      <div class="team">${esc(label)}</div>
+      <div class="stepper">
+        <button type="button" class="minus" data-step="${key}:-1" aria-label="Retirer un but à ${esc(label)}">−</button>
+        <output id="score-${key}">${key === "for" ? scoreFor : scoreAgainst}</output>
+        <button type="button" data-step="${key}:1" aria-label="Ajouter un but à ${esc(label)}">+</button>
+      </div>
+    </div>`;
+  openSheet(match.played ? "Modifier le résultat" : "Résultat du match", `
+    <p class="lead">${matchMeta(match)}</p>
+    ${match.played ? "" : internationalClashHtml(match)}
+    <div class="score-entry">
+      ${side(career.club.name, "for")}
+      <div class="score-dash">–</div>
+      ${side(match.opponent, "against")}
+    </div>
+    <div class="field">
+      <label for="r-scorers">Tes buteurs (optionnel)</label>
+      <input id="r-scorers" type="text" value="${esc(match.scorers)}" placeholder="Ex. Pépé 23', 67'">
+    </div>
+    <div class="field">
+      <label for="r-opp-scorers">Buteurs adverses (optionnel)</label>
+      <input id="r-opp-scorers" type="text" value="${esc(match.opponentScorers || "")}" placeholder="Ex. le jeune qui a marqué contre nous">
+      <div class="hint">Si un joueur adverse a marqué contre toi, écris-le : son compteur au classement des buteurs s'actualise tout de suite, avant la cérémonie mensuelle.</div>
+    </div>
+    <button class="btn btn-primary" id="r-save" type="button">✅ Valider le résultat</button>
+    ${match.played ? `<button class="btn btn-ghost" id="r-unplay" type="button">Remettre en « à venir »</button>` : ""}
+    <button class="btn btn-ghost" id="r-cancel" type="button">Annuler</button>`);
+  sheetBody.querySelectorAll("[data-step]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const [key, delta] = b.dataset.step.split(":");
+      if (key === "for") scoreFor = Math.max(0, Math.min(30, scoreFor + Number(delta)));
+      else scoreAgainst = Math.max(0, Math.min(30, scoreAgainst + Number(delta)));
+      document.getElementById("score-for").textContent = scoreFor;
+      document.getElementById("score-against").textContent = scoreAgainst;
+    }));
+  document.getElementById("r-cancel").addEventListener("click", closeSheet);
+  document.getElementById("r-save").addEventListener("click", async () => {
+    // Étape 10 : pas de match avant le vrai 23 et ses dossards,
+    // et plus de match après un licenciement.
+    if (!match.played && career.fired) {
+      showToast("🚪 Tu as été licencié : cherche un nouveau club dans le Vestiaire.");
+      return;
+    }
+    if (!match.played && !dossardsReady()) {
+      closeSheet();
+      showToast("👕 Donne d'abord ton vrai 23 et ses dossards dans le Vestiaire.");
+      location.hash = "#/vestiaire";
+      return;
+    }
+    const wasApplied = match.worldApplied && match.worldSeason === career.season;
+    const oldResult = wasApplied ? {
+      opponentClubId: match.worldOpponentClubId, venue: match.worldVenue,
+      scoreFor: match.worldScoreFor, scoreAgainst: match.worldScoreAgainst,
+    } : null;
+    match.played = true;
+    match.scoreFor = scoreFor;
+    match.scoreAgainst = scoreAgainst;
+    match.scorers = document.getElementById("r-scorers").value.trim();
+    match.opponentScorers = document.getElementById("r-opp-scorers").value.trim();
+    await ensureSquad();
+    ensureWorld();
+    if (wasApplied && (oldResult.scoreFor !== scoreFor || oldResult.scoreAgainst !== scoreAgainst)) {
+      adjustWorldUserResult(career, LEAGUES, oldResult, userResultOf(match));
+      match.worldScoreFor = scoreFor;
+      match.worldScoreAgainst = scoreAgainst;
+    }
+    const effectMessages = wasApplied ? [] : await applyMatchEffects(match);
+    await persist();
+    render();
+    if (wasApplied) {
+      closeSheet();
+      showToast("Résultat corrigé ✓");
+    } else {
+      // Étape 9 : fin de match — c'est maintenant, et seulement
+      // maintenant, que les autres scores finaux se dévoilent.
+      await (await import("./screen-monde.js")).endMatchSheet(match, effectMessages);
+    }
+  });
+  const unplay = document.getElementById("r-unplay");
+  if (unplay) unplay.addEventListener("click", async () => {
+    if (match.worldApplied && match.worldSeason === career.season) {
+      ensureWorld();
+      adjustWorldUserResult(career, LEAGUES, {
+        opponentClubId: match.worldOpponentClubId, venue: match.worldVenue,
+        scoreFor: match.worldScoreFor, scoreAgainst: match.worldScoreAgainst,
+      }, null);
+      match.worldApplied = false;
+    }
+    match.played = false; match.scoreFor = null; match.scoreAgainst = null;
+    await persist(); closeSheet(); render(); showToast("Match remis en « à venir »");
+  });
+}
+
+export function clubRowHtml(league, club) {
+  const isMine = career && career.club.clubId === club.id;
+  const action = isMine
+    ? `<span class="badge badge-V" aria-label="Ton club">★</span>`
+    : career
+      ? `<button type="button" class="btn btn-ghost btn-small" data-add-match="${league.id}:${club.id}">➕ Match</button>`
+      : `<button type="button" class="btn btn-ghost btn-small" data-pick-club="${league.id}:${club.id}">Choisir</button>`;
+  const squadBtn = PLAYER_LEAGUE_IDS.includes(league.id)
+    ? `<button type="button" class="btn btn-ghost btn-small" data-squad="${league.id}:${club.id}">👟 Effectif</button>`
+    : "";
+  return `<div class="club-row static">
+    ${dataCrestHtml(club, 48)}
+    <span class="club-info"><strong>${esc(club.nom)}</strong>
+    <small>${esc(clubSubLabel(league, club))}</small>
+    ${honoursHtml(league, club, 32)}</span>
+    <span class="stars" title="Force estimée">${starsLabel(club.force)}</span>
+    <span class="club-actions">${action}${squadBtn}</span>
+  </div>`;
+}
+
+export function bindClubActions() {
+  app.querySelectorAll("[data-add-match]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const [leagueId, clubId] = b.dataset.addMatch.split(":");
+      // Étape 9 : club promu/relégué — la ligue affichée n'est plus sa
+      // ligue d'origine dans la base statique, findClub échouait en silence.
+      const found = clubAnywhere(clubId) || findClub(leagueId, clubId);
+      if (!found) { showToast("Club introuvable"); return; }
+      const league = currentLeagueOfClub(clubId) || found.league;
+      matchFormSheet(null, { opponent: found.club.nom, competition: league.nom,
+        opponentLeagueId: league.id, opponentClubId: clubId });
+    }));
+  app.querySelectorAll("[data-squad]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const [leagueId, clubId] = b.dataset.squad.split(":");
+      location.hash = `#/effectif?${leagueId}:${clubId}`;
+    }));
+  app.querySelectorAll("[data-pick-club]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const [leagueId, clubId] = b.dataset.pickClub.split(":");
+      setPendingClub({ leagueId, clubId });
+      location.hash = "#/nouvelle";
+    }));
+}
+
+export let leaguesDebounce = null;
+export function viewLeagues() {
+  if (career) ensureWorld();
+  const league = selectedLeagueId ? effectiveLeague(findLeague(selectedLeagueId)) : null;
+  if (league && !leaguesQuery) {
+    app.innerHTML = `
+      <button class="btn btn-ghost btn-small" id="leagues-back" type="button">← Toutes les ligues</button>
+      <h1>${compTitleHtml(league.id, league.nom + (league.division === 2 ? " · D2" : ""), 56)}</h1>
+      <p class="lead">${esc(league.pays)}${league.division === 2 ? " · deuxième division" : ""} · ${league.clubs.length} clubs · noms tels qu'affichés dans eFootball.
+      La force en étoiles est une estimation pour le futur moteur, pas une note officielle Konami.</p>
+      <section class="card club-list">${league.clubs.map((c) => clubRowHtml(league, c)).join("")}</section>`;
+    document.getElementById("leagues-back").addEventListener("click", () => { setSelectedLeagueId(null); render(); window.scrollTo(0, 0); });
+    bindClubActions();
+    return;
+  }
+  app.innerHTML = `
+    <h1>Ligues eFootball</h1>
+    <p class="lead">${LEAGUES.length} ligues · ${totalClubs()} clubs, avec les noms du jeu${career ? " et les compositions actuelles de ta carrière (montées/descentes comprises)" : ""} :
+    Manchester City devient « Manchester B », le Real Madrid « Madrid Chamartin B »…
+    ${career ? "Appuie sur ➕ Match pour ajouter un club à ton calendrier." : "Appuie sur « Choisir » pour commencer ta carrière avec un club."}
+    <br><small>Logos des clubs et des compétitions : football-logos.cc / TheSportsDB · jeu fan gratuit et non commercial, non affilié à Konami, aux clubs ni aux fédérations.</small></p>
+    <div class="field">
+      <label for="leagues-search">Rechercher un club</label>
+      <input id="leagues-search" type="search" value="${esc(leaguesQuery)}" placeholder="Ex. Man Blue, Real Madrid, Miami, Flamengo…" autocomplete="off">
+    </div>
+    <div id="leagues-body"></div>`;
+  const body = document.getElementById("leagues-body");
+  // Mise à jour partielle : la frappe ne re-rend que les résultats,
+  // le champ de recherche (et le clavier du téléphone) reste en place.
+  const renderBody = () => {
+    const results = leaguesQuery ? searchClubs(leaguesQuery, 30) : [];
+    body.innerHTML = leaguesQuery
+      ? (results.length
+          ? `<section class="card club-list">${results.map(({ league: l, club }) => clubRowHtml(currentLeagueOfClub(club.id) || l, club)).join("")}</section>`
+          : `<div class="card empty">Aucun club trouvé pour « ${esc(leaguesQuery)} ».</div>`)
+      : [1, 2].map((div) => leaguesByDivision(div).length ? `
+        <h2 class="division-title">${div === 1 ? "🏆 Premières divisions" : "🥈 Deuxièmes divisions"}</h2>
+        ${leaguesByDivision(div).map((l) => `
+        <button type="button" class="card league-card" data-league="${l.id}">
+          ${compLogoHtml(l.id, l.nom, 52)}
+          <strong>${esc(l.nom)}${div === 2 ? " · D2" : ""}</strong>
+          <small>${esc(l.pays)} · ${l.clubs.length} clubs</small>
+          <span class="league-top">${l.clubs.slice(0, 3).map((c) => esc(c.nom)).join(" · ")}…</span>
+        </button>`).join("")}` : "").join("");
+    body.querySelectorAll("[data-league]").forEach((b) =>
+      b.addEventListener("click", () => { setSelectedLeagueId(b.dataset.league); setLeaguesQuery(""); render(); window.scrollTo(0, 0); }));
+    bindClubActions();
+  };
+  renderBody();
+  document.getElementById("leagues-search").addEventListener("input", (e) => {
+    setLeaguesQuery(e.target.value);
+    clearTimeout(leaguesDebounce);
+    leaguesDebounce = setTimeout(renderBody, 120);
+  });
+}
+
+/* ---------- Joueurs (étape 6, Europe) ---------- */
