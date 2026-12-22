@@ -308,6 +308,14 @@ export async function viewVestiaire() {
         return;
       }
       // Nouveau club : l'histoire de carrière continue, nouvelle équipe.
+      // Palmarès personnel : fermer le club précédent, ouvrir le nouveau.
+      if (!Array.isArray(career.clubHistory)) career.clubHistory = [];
+      const previousClub = career.clubHistory[career.clubHistory.length - 1];
+      if (previousClub && previousClub.toSeason === null) {
+        previousClub.toSeason = career.season;
+      }
+      career.clubHistory.push({ clubId: club.id, clubName: club.nom,
+        leagueId: league.id, fromSeason: career.season, toSeason: null });
       career.club = { name: club.nom, initials: initialsFromName(club.nom),
         color: club.couleur, leagueId: league.id, clubId: club.id };
       career.scenarioId = scenarioId;

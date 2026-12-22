@@ -1,5 +1,5 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
-import { monthProgressHtml, seasonEnvelopeEUR, prepareSeasonReview, applySeasonReview, standings, clubLeagueId, userLeaguePosition, NATIONAL_TEAMS, LEAGUE_PAIRS, teamMorale, monthOfRound, nextCeremonyRound, ROUNDS_PER_MONTH, ensureMonthlyAwardsData, computeScorers, ownerObjectives, applyCoachVote, COMP_LOGO_COVERAGE, LEAGUES, app, career, closeSheet, clubAnywhere, coachAvatarHtml, compLogoHtml, compTitleHtml, initPresseLogos, presseLogoHtml, currentLeagueOfClub, currentWindow, dataCrestHtml, ensureAnnualAwards, ensureBudget, ensurePlayers, ensurePortraitAtlas, ensureSquad, ensureWorld, esc, evaluateMissions, findCoach, findLeague, findScenario, formatEUR, leaguesByDivision, matchOutcome, myClubInfo, openSheet, persist, playedThisSeason, playedTotal, render, renewMissions, seasonLabel, showToast, viewNeedCareer, worldSummaryHtml, ensureCamps, buildConference, applyConferenceAnswers, blockProgress, seasonMatchesChronological, sheetBody } from "./app.js";
+import { monthProgressHtml, seasonEnvelopeEUR, prepareSeasonReview, applySeasonReview, archiveAccomplishedMissions, standings, clubLeagueId, userLeaguePosition, NATIONAL_TEAMS, LEAGUE_PAIRS, teamMorale, monthOfRound, nextCeremonyRound, ROUNDS_PER_MONTH, ensureMonthlyAwardsData, computeScorers, ownerObjectives, applyCoachVote, COMP_LOGO_COVERAGE, LEAGUES, app, career, closeSheet, clubAnywhere, coachAvatarHtml, compLogoHtml, compTitleHtml, initPresseLogos, presseLogoHtml, currentLeagueOfClub, currentWindow, dataCrestHtml, ensureAnnualAwards, ensureBudget, ensurePlayers, ensurePortraitAtlas, ensureSquad, ensureWorld, esc, evaluateMissions, findCoach, findLeague, findScenario, formatEUR, leaguesByDivision, matchOutcome, myClubInfo, openSheet, persist, playedThisSeason, playedTotal, render, renewMissions, seasonLabel, showToast, viewNeedCareer, worldSummaryHtml, ensureCamps, buildConference, applyConferenceAnswers, blockProgress, seasonMatchesChronological, sheetBody } from "./app.js";
 import { playerAvatarHtml } from "./screen-players.js";
 
 /* ---------- Monde vivant (étape 8) ---------- */
@@ -631,6 +631,9 @@ export async function viewSeasonReview() {
     // Étape 12 : figer la cérémonie annuelle avant que le monde ne
     // soit régénéré pour la nouvelle saison (historique conservé).
     try { await ensureAnnualAwards(); } catch { /* ne bloque jamais le bilan */ }
+    // Palmarès personnel : archiver les missions accomplies de la
+    // saison avant le renouvellement (sinon elles sont perdues).
+    archiveAccomplishedMissions(career);
     const confidence = evaluateMissions(career).confidence;
     const { club: myClub, league: myLeague } = myClubInfo();
     const envelope = seasonEnvelopeEUR(myClub, myLeague, confidence,

@@ -1247,16 +1247,67 @@ export function prepareSeasonReview(career, leagues) {
   });
   const myLeagueId = career.club.clubId
     ? clubLeagueId(world, career.club.clubId) : null;
+  // Palmarès personnel (Dawells, 2026-12-22) : instantané exact de
+  // ton club cette saison (attribution juste même après un changement
+  // de club), finalistes des coupes/Europe (finales perdues), et tes
+  // stats eFootball de la saison depuis les résultats saisis.
+  const finalistOfComp = (comp) => {
+    if (!comp.winner || !Array.isArray(comp.rounds)) return null;
+    for (let i = comp.rounds.length - 1; i >= 0; i--) {
+      const final = (comp.rounds[i].matches || []).find((m) =>
+        m.winner === comp.winner && m.home && m.away);
+      if (final) return final.home === comp.winner ? final.away : final.home;
+    }
+    return null;
+  };
+  const myRow = myLeagueId
+    ? standings(world, leagues, myLeagueId)
+        .find((r) => r.clubId === career.club.clubId) || null
+    : null;
+  const mySeasonMatches = (career.matches || []).filter((m) =>
+    m.played && m.scoreFor != null && m.scoreAgainst != null &&
+    (m.worldSeason === world.season || m.season === world.season));
+  const mySeasonStats = mySeasonMatches.length ? {
+    season: world.season,
+    played: mySeasonMatches.length,
+    wins: mySeasonMatches.filter((m) => m.scoreFor > m.scoreAgainst).length,
+    draws: mySeasonMatches.filter((m) => m.scoreFor === m.scoreAgainst).length,
+    losses: mySeasonMatches.filter((m) => m.scoreFor < m.scoreAgainst).length,
+    gf: mySeasonMatches.reduce((sum, m) => sum + m.scoreFor, 0),
+    ga: mySeasonMatches.reduce((sum, m) => sum + m.scoreAgainst, 0),
+    cleanSheets: mySeasonMatches.filter((m) => m.scoreAgainst === 0).length,
+  } : null;
+  if (mySeasonStats) {
+    mySeasonStats.points = mySeasonStats.wins * 3 + mySeasonStats.draws;
+  }
   const review = {
     season: world.season,
     champions,
     pairs,
+    manager: career.manager,
+    coachId: career.coachId || null,
+    myClub: {
+      clubId: career.club.clubId || null,
+      clubName: career.club.name,
+      leagueId: myLeagueId,
+      rank: myRow ? myRow.rank : null,
+      points: myRow ? myRow.points : null,
+      wins: myRow ? myRow.wins : null,
+      draws: myRow ? myRow.draws : null,
+      losses: myRow ? myRow.losses : null,
+      gf: myRow ? myRow.gf : null,
+      ga: myRow ? myRow.ga : null,
+    },
+    mySeasonStats,
     cupWinners: world.competitions.filter((c) => c.type === "coupe")
-      .map((c) => ({ id: c.id, nom: c.nom, winner: c.winner })),
+      .map((c) => ({ id: c.id, nom: c.nom, winner: c.winner,
+        finalist: finalistOfComp(c) })),
     europeWinners: world.competitions.filter((c) => c.type === "europe")
-      .map((c) => ({ id: c.id, nom: c.nom, winner: c.winner })),
+      .map((c) => ({ id: c.id, nom: c.nom, winner: c.winner,
+        finalist: finalistOfComp(c) })),
     internationalWinners: (world.internationalCompetitions || [])
-      .map((c) => ({ id: c.id, slug: c.slug, nom: c.nom, winner: c.winner })),
+      .map((c) => ({ id: c.id, slug: c.slug, nom: c.nom, winner: c.winner,
+        finalist: finalistOfComp(c) })),
     selectionReturns: (world.selections || [])
       .filter((r) => r.season === world.season && r.eventType === "tournoi"),
     myLeagueId,
@@ -1313,6 +1364,11 @@ export function applySeasonReview(career, leagues, promotedOverride = null) {
       d1: m.d1, d2: m.d2, promoted: m.promoted, relegated: m.relegated })),
     myRank: review.myRank,
     trophyAchieved: review.trophyAchieved,
+    // Palmarès personnel : instantané du manager et de son club.
+    manager: review.manager || career.manager,
+    coachId: review.coachId || career.coachId || null,
+    myClub: review.myClub || null,
+    mySeasonStats: review.mySeasonStats || null,
   }].slice(-20);
   const selections = world.selections || [];
   const nationalForm = world.nationalForm || {};

@@ -1495,6 +1495,7 @@ export function viewHome() {
       <a class="btn btn-ghost btn-small" href="#/monde">🌍 Monde</a>
       <a class="btn btn-ghost btn-small" href="#/presse">📰 Actualités</a>
       <a class="btn btn-ghost btn-small" href="#/ceremonie">🎉 Récompenses</a>
+      <a class="btn btn-ghost btn-small" href="#/palmares">🏛️ Palmarès</a>
     </nav>`;
   const btn = document.getElementById("home-result");
   if (btn) btn.addEventListener("click", async () => {
@@ -1632,6 +1633,7 @@ export const routes = {
   entraineurs: { load: () => import("./screen-divers.js"), fn: "viewCoaches" },
   missions: { load: () => import("./screen-divers.js"), fn: "viewMissions" },
   stats: { load: () => import("./screen-divers.js"), fn: "viewStats" },
+  palmares: { load: () => import("./screen-palmares.js"), fn: "viewPalmares" },
   reglages: { load: () => import("./screen-divers.js"), fn: "viewSettings" },
 };
 
@@ -1883,7 +1885,7 @@ window.addEventListener("hashchange", render);
 // ancien SW qui sert encore un vieux js/app.js depuis son cache.
 
 // Ré-exports pour les modules d'écran (socle partagé).
-export { CLUB_COLORS, CLUB_SUGGESTIONS, DIFFICULTIES, createCareer, createMatch, computeStats, matchOutcome, nextMatch, seasonLabel, sortMatches, initialsFromName, evaluateMissions, missionLabel, renewMissions, SCENARIOS, TROPHY_TARGETS, findScenario } from "./model.js";
+export { CLUB_COLORS, CLUB_SUGGESTIONS, DIFFICULTIES, createCareer, createMatch, computeStats, matchOutcome, nextMatch, seasonLabel, sortMatches, initialsFromName, evaluateMissions, missionLabel, renewMissions, archiveAccomplishedMissions, SCENARIOS, TROPHY_TARGETS, findScenario } from "./model.js";
 export { PATHS, COACHES, PLAYSTYLES, MANAGER_FORMATIONS, MANAGER_PHILOSOPHIES, findPath, playstyleLabel, coachProfile, coachCurrentClub, coachReputation, reputationLabel, coachPhilosophy, coachBaseStyles } from "./data-coaches.js";
 export { loadCareer, saveCareer, deleteCareer, exportCareerJson, parseImportedCareer, loadCustomPortraits, saveCustomPortrait, deleteCustomPortrait, replaceCustomPortraits, parseImportedPortraits, loadCustomManagers, saveCustomManagers, parseImportedCustomManagers } from "./store.js";
 export { LEAGUES, findLeague, findClub, searchClubs, starsLabel, totalClubs, leaguesByDivision } from "./data-leagues.js";

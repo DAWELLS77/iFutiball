@@ -2,6 +2,20 @@
 
 Ta Master League sur mobile, construite étape par étape.
 
+**Palmarès personnel du manager (v30, 2026-12-22)** : écran dédié
+(Plus → Palmarès personnel de l'entraîneur, aussi dans Récompenses et
+en accès rapide du tableau de bord), remplaçant l'ancien item
+« Bientôt disponible » — le badge disparaît automatiquement. Ligues
+gagnées avec le moteur eFootball clairement séparées des coupes et
+de l'Europe gagnées en simulation iFutiball, finales perdues,
+distinctions personnelles (entraîneur du mois/de l'année, missions
+accomplies archivées, objectifs de bloc), joueurs distingués, joueurs
+champions avec leur sélection, records personnels depuis les
+résultats saisis, frise de carrière saison par saison et clubs
+dirigés. Chaque bilan historise désormais instantané du club,
+classement, points, stats eFootball et finalistes : attribution
+exacte même après un changement de club.
+
 **Manager incarné + manager personnalisé (v29, 2026-12-22)** : à la
 création, on ne tape plus un nom. On choisit un des 64 managers réels
 de la base ou on crée son manager personnalisé avec les mêmes options

@@ -72,6 +72,7 @@ export const NAV_SECTIONS = [
       { label: "Joueur, buteur, jeune & entraîneur du mois", icon: "🏅", route: "ceremonie", desc: "Top 20 buteurs et passeurs vivants" },
       { label: "Ballon d'Or", icon: "🏆", route: "ballon-or", desc: "Grande cérémonie de fin de saison" },
       { label: "Récompenses de fin de saison", icon: "🎖️", route: "ballon-or", desc: "Équipe, coach et joueurs de l'année" },
+      { label: "Palmarès personnel", icon: "🏛️", route: "palmares", desc: "Tes ligues eFootball, coupes simulées et distinctions" },
       { label: "Bilan de saison", icon: "🏁", route: "bilan-saison", desc: "Le palmarès de la saison" },
     ],
   },
@@ -93,7 +94,7 @@ export const NAV_SECTIONS = [
       { label: "Statistiques", icon: "📊", route: "stats", desc: "Ton bilan chiffré" },
       { label: "Réglages", icon: "⚙️", route: "reglages", desc: "Exporter, importer, supprimer" },
       { label: "Informations sur la carrière", icon: "📋", route: "accueil", desc: "Résumé de ta carrière" },
-      { label: "Palmarès personnel de l'entraîneur", icon: "🏛️", soon: true, desc: "Tes titres, saison après saison" },
+      { label: "Palmarès personnel de l'entraîneur", icon: "🏛️", route: "palmares", desc: "Tes titres, saison après saison" },
       { label: "Paramètres avancés", icon: "🛠️", soon: true, desc: "Réglages fins du jeu" },
     ],
   },
@@ -133,6 +134,7 @@ const ROUTE_SECTION = {
   mercato: "mercato", monde: "monde",
   ceremonie: "recompenses", "ballon-or": "recompenses",
   presse: "actualites", missions: "actualites", reglages: "plus",
+  palmares: "plus",
 };
 export function navSectionForRoute(route, param) {
   if (route === "monde" && param === "selections") return "monde";

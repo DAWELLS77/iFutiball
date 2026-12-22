@@ -191,6 +191,14 @@ export function createCareer({ manager, clubName, color, difficulty, seasonStart
       ? trophyTarget : "championnat",
     // Missions de la direction pour la saison en cours.
     missions: generateMissions(pathId, difficulty, 1, scenarioId, trophyTarget),
+    // Palmarès personnel (Dawells, 2026-12-22) : missions accomplies
+    // archivées avant chaque renouvellement, et clubs dirigés avec
+    // leurs saisons. Avant, les missions remplacées étaient perdues.
+    missionsHistory: [],
+    clubHistory: [{ clubId: typeof clubId === "string" && clubId ? clubId : null,
+      clubName: String(clubName || "").trim() || "Mon Club",
+      leagueId: typeof leagueId === "string" && leagueId ? leagueId : null,
+      fromSeason: 1, toSeason: null }],
     matches: [],
     // Étape 7 : effectif de la carrière (initialisé depuis la base
     // joueurs si club européen, sinon construit au mercato / collection)
@@ -383,9 +391,37 @@ export function evaluateMissions(career) {
   return { missions, done, failed, total: missions.length, confidence, played: stats.played };
 }
 
+// Palmarès personnel : archive les missions accomplies avant qu'elles
+// ne soient remplacées, pour que les distinctions restent visibles
+// saison après saison. Dédupliqué par saison + identifiant de mission.
+export function archiveAccomplishedMissions(career) {
+  if (!career || !Array.isArray(career.missions)) return 0;
+  if (!Array.isArray(career.missionsHistory)) career.missionsHistory = [];
+  const ev = evaluateMissions(career);
+  let added = 0;
+  for (const m of ev.missions) {
+    if (m.status !== "accomplie") continue;
+    const season = m.season || career.season || 1;
+    if (career.missionsHistory.some((h) =>
+        h.season === season && h.id === m.id)) continue;
+    career.missionsHistory.push({
+      id: m.id, type: m.type, label: m.label, season,
+      target: m.target, progress: m.progress,
+      clubId: career.club ? career.club.clubId : null,
+      clubName: career.club ? career.club.name : "",
+    });
+    added++;
+  }
+  if (career.missionsHistory.length > 80) {
+    career.missionsHistory = career.missionsHistory.slice(-80);
+  }
+  return added;
+}
+
 // Nouvelle série de missions (nouvelle saison de missions) : la direction
 // redonne des objectifs adaptés au parcours et à la difficulté.
 export function renewMissions(career) {
+  archiveAccomplishedMissions(career);
   const nextSeason = Math.max(1, ...((career.missions || []).map((m) => m.season || 1))) + 1;
   // Nouvelle série = nouveau compteur : on repart des matchs déjà joués.
   if (career.mercato) {
@@ -641,5 +677,35 @@ export function normalizeCareer(raw) {
       }));
     if (kept.length) career.missions = kept;
   }
+  // Palmarès personnel : historique des missions accomplies et des
+  // clubs dirigés, relus si cohérents. Anciennes carrières sans ces
+  // champs : on démarre l'historique des clubs au club actuel, sans
+  // inventer les saisons passées (fromSeason inconnu = null).
+  career.missionsHistory = Array.isArray(raw.missionsHistory)
+    ? raw.missionsHistory
+        .filter((m) => m && typeof m.label === "string" &&
+          Number.isInteger(m.season))
+        .map((m) => ({
+          id: typeof m.id === "string" ? m.id : `s${m.season}-${m.type || "mission"}`,
+          type: typeof m.type === "string" ? m.type : "mission",
+          label: m.label, season: m.season,
+          target: Number.isInteger(m.target) ? m.target : null,
+          progress: Number.isInteger(m.progress) ? m.progress : null,
+          clubId: typeof m.clubId === "string" ? m.clubId : null,
+          clubName: typeof m.clubName === "string" ? m.clubName : "",
+        })).slice(-80)
+    : [];
+  career.clubHistory = Array.isArray(raw.clubHistory) && raw.clubHistory.length
+    ? raw.clubHistory
+        .filter((c) => c && typeof c.clubName === "string")
+        .map((c) => ({
+          clubId: typeof c.clubId === "string" ? c.clubId : null,
+          clubName: c.clubName,
+          leagueId: typeof c.leagueId === "string" ? c.leagueId : null,
+          fromSeason: Number.isInteger(c.fromSeason) ? c.fromSeason : null,
+          toSeason: Number.isInteger(c.toSeason) ? c.toSeason : null,
+        })).slice(-20)
+    : [{ clubId: career.club.clubId, clubName: career.club.name,
+        leagueId: career.club.leagueId, fromSeason: null, toSeason: null }];
   return career;
 }
