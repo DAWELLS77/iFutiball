@@ -15,7 +15,7 @@
 // - skipWaiting + clients.claim : le nouveau SW prend le contrôle dès
 //   l'installation ; le script inline de index.html écoute
 //   controllerchange et recharge une fois (voir index.html).
-const CACHE_VERSION = "ifutiball-v19";
+const CACHE_VERSION = "ifutiball-v20";
 // Cache données PERSISTANT (étape 7, lenteur A15) : les gros fichiers
 // de données (atlas logos/portraits, base joueurs) vivent ici et ne
 // sont PAS purgés à chaque nouvelle version. Servis en
