@@ -3,7 +3,9 @@
 // Les étapes suivantes (joueurs, effectif, moteur de match) s'ajouteront ici
 // sans casser les sauvegardes : schemaVersion + migrations.
 
-export const SCHEMA_VERSION = 3;
+import { defaultMercato } from "./mercato.js";
+
+export const SCHEMA_VERSION = 4;
 
 // Étape 3 : parcours de l'entraîneur (choisi à la création de carrière).
 // Le génie absolu reçoit les missions les plus dures, l'ancien du staff
@@ -111,8 +113,11 @@ export function createCareer({ manager, clubName, color, difficulty, seasonStart
     // Missions de la direction pour la saison en cours.
     missions: generateMissions(pathId, difficulty, 1),
     matches: [],
-    // Réservé aux étapes suivantes (base joueurs, effectif, finances…) :
+    // Étape 7 : effectif de la carrière (initialisé depuis la base
+    // joueurs si club européen, sinon construit au mercato / collection)
+    // et état mercato (GP bleus, fans, cibles, transferts, scénarios).
     squad: [],
+    mercato: defaultMercato(),
   };
 }
 
@@ -240,7 +245,8 @@ export function evaluateMissions(career) {
   });
   const done = missions.filter((m) => m.status === "accomplie").length;
   const failed = missions.filter((m) => m.status === "echouee").length;
-  const confidence = Math.max(0, Math.min(100, 50 + done * 12 - failed * 10));
+  const confidence = Math.max(0, Math.min(100, 50 + done * 12 - failed * 10 +
+    ((career.mercato && career.mercato.confidenceDelta) || 0)));
   return { missions, done, failed, total: missions.length, confidence, played: stats.played };
 }
 
@@ -289,7 +295,36 @@ export function normalizeCareer(raw) {
           scorers: typeof m.scorers === "string" ? m.scorers : "",
         }))
     : [];
-  career.squad = Array.isArray(raw.squad) ? raw.squad : [];
+  career.squad = Array.isArray(raw.squad)
+    ? raw.squad.filter((p) => p && typeof p.name === "string" && Number.isInteger(p.pos))
+        .map((p) => ({
+          key: typeof p.key === "string" ? p.key : `collection|${p.name.toLowerCase()}`,
+          name: p.name, pos: p.pos,
+          alt: Array.isArray(p.alt) ? p.alt.filter(Number.isInteger) : [],
+          age: Number.isInteger(p.age) ? p.age : null,
+          shirt: Number.isInteger(p.shirt) ? p.shirt : null,
+          nat: typeof p.nat === "string" ? p.nat : "",
+          portrait: Number.isInteger(p.portrait) ? p.portrait : null,
+          leagueId: typeof p.leagueId === "string" ? p.leagueId : null,
+          clubId: typeof p.clubId === "string" ? p.clubId : null,
+          source: typeof p.source === "string" ? p.source : "base",
+          transferListed: Boolean(p.transferListed),
+        }))
+    : [];
+  // Mercato (étape 7) : migration douce, les anciennes carrières
+  // reçoivent l'état par défaut, budget attribué par app.js selon le club.
+  career.mercato = { ...defaultMercato(),
+    ...(raw.mercato && typeof raw.mercato === "object" ? raw.mercato : {}) };
+  if (!Number.isFinite(career.mercato.gp)) career.mercato.gp = null;
+  career.mercato.fans = Number.isFinite(career.mercato.fans)
+    ? Math.max(0, Math.min(100, career.mercato.fans)) : 55;
+  for (const k of ["targets", "transfers", "offers", "events",
+                   "generatedWindows", "unavailableKeys"]) {
+    if (!Array.isArray(career.mercato[k])) career.mercato[k] = [];
+  }
+  if (!career.mercato.negotiations || typeof career.mercato.negotiations !== "object") {
+    career.mercato.negotiations = {};
+  }
   // Missions : relues si valides, sinon régénérées (carrières étapes 1-2
   // sans missions : la direction leur en donne à la première ouverture).
   const validTypes = new Set(MISSION_TEMPLATES.map((t) => t.type));

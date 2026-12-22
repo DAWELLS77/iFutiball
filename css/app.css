@@ -139,7 +139,7 @@ h2 { font-size: 1.2rem; margin: 22px 0 10px; }
 .field { margin-bottom: 16px; }
 .field label { display: block; font-weight: 700; margin-bottom: 7px; }
 .field .hint { color: var(--muted); font-size: .85rem; margin-top: 5px; }
-input[type="text"], input[type="date"], select, textarea {
+input[type="text"], input[type="date"], input[type="number"], select, textarea {
   width: 100%; padding: 14px; border-radius: 12px; min-height: 52px;
   background: #0a1130; color: var(--text); border: 1px solid var(--line);
   font: inherit; font-size: 1rem;
@@ -281,3 +281,14 @@ button.club-row { cursor: pointer; }
   border: 1px solid rgba(0, 194, 255, .4);
 }
 .pos-main { background: var(--blue); color: #fff; border-color: var(--blue); }
+
+/* Étape 7 : mercato GP, fans, scénarios */
+.gp { color: var(--cyan); font-weight: 900; white-space: nowrap; }
+.fans-bar { background: linear-gradient(90deg, #0066ff, #00c2ff); }
+.player-row.static { cursor: default; }
+.event-card { border-color: rgba(255, 179, 0, .55); }
+.nego-message {
+  margin: 12px 0 0; padding: 12px; border-radius: 12px;
+  background: rgba(0, 102, 255, .16); border: 1px solid rgba(0, 194, 255, .45);
+  line-height: 1.45;
+}

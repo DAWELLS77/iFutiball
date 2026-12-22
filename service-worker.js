@@ -10,14 +10,14 @@
 // - skipWaiting + clients.claim : le nouveau SW prend le contrôle dès
 //   l'installation ; le script inline de index.html écoute
 //   controllerchange et recharge une fois (voir index.html).
-const CACHE_VERSION = "ifutiball-v9";
+const CACHE_VERSION = "ifutiball-v10";
 
 // Critiques : si l'un échoue, l'installation du SW est abandonnée proprement.
 const CRITICAL = ["./", "index.html", "manifest.webmanifest"];
 // Optionnels : échec toléré un par un. La base joueurs et ses atlas de
 // portraits (étape 6) ne sont PAS précachés : chargés paresseusement à
-// la première ouverture des écrans Joueurs/Effectif, puis mis en cache
-// par le handler network-first ci-dessous.
+// la première ouverture des écrans Joueurs/Effectif/Mercato, puis mis
+// en cache par le handler network-first ci-dessous.
 const OPTIONAL = [
   "css/app.css",
   "js/app.js",
@@ -27,6 +27,7 @@ const OPTIONAL = [
   "js/data-coaches.js",
   "js/data-logos.js",
   "js/data-coach-portraits.js",
+  "js/mercato.js",
   "icons/icon-192.png",
   "icons/icon-512.png",
   "icons/icon-maskable-512.png",

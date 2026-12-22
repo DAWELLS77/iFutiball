@@ -13,6 +13,10 @@ import { loadCareer, saveCareer, deleteCareer, exportCareerJson, parseImportedCa
 import { LEAGUES, findLeague, findClub, searchClubs, starsLabel, totalClubs, leaguesByDivision } from "./data-leagues.js";
 import { LOGO_ATLAS, LOGO_INDEX, LOGO_COLS, LOGO_ROWS } from "./data-logos.js";
 import { PORTRAIT_ATLAS, PORTRAIT_INDEX, PORTRAIT_COLS, PORTRAIT_ROWS } from "./data-coach-portraits.js";
+import { formatGP, clubBudgetGP, startingBudgetGP, seasonEnvelopeGP,
+  playerValueGP, askingPriceGP, isStar, windowState, windowId,
+  evaluateOffer, analyzeSquad, directionPriority, generateIncomingOffers,
+  generateEvents, applyEventChoice, MAX_NEGOTIATION_ROUNDS } from "./mercato.js";
 
 // Atlas des logos officiels : décodé en Blob URL (URL courte), jamais en
 // variable CSS ni en data URL géante — une valeur CSS de ~2,5 M de
@@ -94,10 +98,7 @@ async function ensurePlayers() {
 function ensurePortraitAtlas(leagueId, onReady) {
   if (!PLAYER_LEAGUE_IDS.includes(leagueId)) return;
   const existing = portraitAtlases.get(leagueId);
-  if (existing) {
-    if (existing.ready && onReady) onReady();
-    return;
-  }
+  if (existing) return; // déjà chargé ou en cours : pas de re-rendu en boucle
   const entry = { url: null, cols: 0, rows: 0, ready: false };
   portraitAtlases.set(leagueId, entry);
   import(`./data-portraits-${leagueId}.js`).then((mod) => {
@@ -271,6 +272,164 @@ function closeSheet() {
 }
 sheetBackdrop.addEventListener("click", closeSheet);
 
+
+/* ---------- Mercato (étape 7) ---------- */
+// GP bleus façon eFootball, budgets par club, fenêtres mi-saison et
+// fin de saison, négociation dure, staff, propriétaire et fans.
+function gpHtml(n) {
+  return `<span class="gp">🔵 ${esc(formatGP(n))}</span>`;
+}
+function myClubInfo() {
+  if (!career) return { club: null, league: null };
+  if (career.club.leagueId && career.club.clubId) {
+    const found = findClub(career.club.leagueId, career.club.clubId);
+    if (found) return found;
+  }
+  // Club libre : force moyenne supposée pour budgets et prix.
+  return { club: { id: null, nom: career.club.name, couleur: career.club.color, force: 2.5 },
+           league: { id: null, nom: "Club libre", division: 1 } };
+}
+function playedTotal() {
+  return career ? career.matches.filter((m) => m.played).length : 0;
+}
+function playedThisSeason() {
+  if (!career) return 0;
+  return Math.max(0, playedTotal() - (career.mercato.seasonStartPlayed || 0));
+}
+function currentWindow() {
+  return windowState(playedThisSeason());
+}
+function currentWindowId() {
+  return windowId(career.season, currentWindow().phase);
+}
+// Budget attribué selon le club (migration douce des anciennes
+// carrières : gp null -> enveloppe de départ de leur club).
+function ensureBudget() {
+  if (!career || career.mercato.gp !== null) return false;
+  const { club, league } = myClubInfo();
+  career.mercato.gp = startingBudgetGP(club, league, career.pathId, career.difficulty);
+  return true;
+}
+// Effectif initial : celui du club dans la base joueurs si club
+// européen, sinon vide (à construire au mercato / collection).
+async function ensureSquad() {
+  if (!career || career.mercato.squadInitialized) return;
+  const { club, league } = myClubInfo();
+  if (club.id && PLAYER_LEAGUE_IDS.includes(league.id)) {
+    const mod = await ensurePlayers();
+    if (mod) {
+      career.squad = mod.squadOf(club.id).map((pl) => ({
+        ...pl, leagueId: league.id, clubId: club.id, source: "base", transferListed: false,
+      }));
+    }
+  }
+  career.mercato.squadInitialized = true;
+  await persist();
+}
+function snapshotOf(entry) {
+  const { player, club, league } = entry;
+  return { ...player, alt: [...player.alt], leagueId: league.id, clubId: club.id,
+           source: "base", transferListed: false };
+}
+function inMySquad(key) {
+  return career.squad.some((p) => p.key === key);
+}
+function isTarget(key) {
+  return career.mercato.targets.some((t) => t.key === key);
+}
+async function addTarget(entry) {
+  if (inMySquad(entry.player.key)) { showToast("Il est déjà dans ton effectif"); return; }
+  if (isTarget(entry.player.key)) { showToast("Déjà dans tes cibles 🎯"); return; }
+  career.mercato.targets.push(snapshotOf(entry));
+  await persist();
+  showToast(`🎯 ${entry.player.name} ajouté à tes cibles`);
+  render();
+}
+// Signature d'une recrue : GP débités, effectif, historique, fans,
+// missions propriétaire/fans honorées si le poste correspond.
+async function signPlayer(record, feeGP, fromClubName) {
+  const m = career.mercato;
+  m.gp -= feeGP;
+  career.squad.push({ ...record, source: record.source === "collection" ? "collection" : "recrue",
+    transferListed: false });
+  m.targets = m.targets.filter((t) => t.key !== record.key);
+  m.transfers.unshift({
+    id: `tr-${Date.now()}`, season: career.season, window: currentWindow().phase,
+    type: record.source === "collection" ? "collection" : "achat",
+    playerName: record.name, fromClub: fromClubName, toClub: career.club.name,
+    feeGP, date: new Date().toISOString(),
+  });
+  const seller = record.clubId ? findClub(record.leagueId, record.clubId) : null;
+  if (seller && isStar(record, seller.club)) m.fans = Math.min(100, m.fans + 6);
+  if (m.ownerTargetPos !== null && record.pos === m.ownerTargetPos) {
+    m.confidenceDelta += 6; m.fans = Math.min(100, m.fans + 4); m.ownerTargetPos = null;
+    showToast("👔 Le propriétaire est ravi : recrue au poste demandé !");
+  }
+  if (m.fanPromisePos !== null && record.pos === m.fanPromisePos) {
+    m.fans = Math.min(100, m.fans + 8); m.fanPromisePos = null;
+    showToast("📣 Promesse tenue : les fans exultent !");
+  }
+  await persist();
+}
+// Promesses non tenues quand la fenêtre se referme : pénalités, une fois.
+async function expirePromises() {
+  const m = career.mercato;
+  if (currentWindow().open) return false;
+  let changed = false;
+  if (m.fanPromisePos !== null) {
+    m.fans = Math.max(0, m.fans - 8); m.fanPromisePos = null; changed = true;
+    showToast("📣 Les fans n'ont pas eu leur recrue promise…");
+  }
+  if (m.ownerTargetPos !== null) {
+    m.confidenceDelta -= 8; m.ownerTargetPos = null; changed = true;
+    showToast("👔 Le propriétaire n'a pas eu sa recrue. Il est furieux.");
+  }
+  if (changed) await persist();
+  return changed;
+}
+// Génération des scénarios et offres reçues, une fois par fenêtre
+// (plus un scénario hors fenêtre à partir de 5 matchs joués).
+async function ensureWindowContent() {
+  const m = career.mercato;
+  const win = currentWindow();
+  const wid = win.open ? currentWindowId() : `s${career.season}-hors`;
+  if (m.generatedWindows.includes(wid)) return;
+  if (!win.open && playedThisSeason() < 5) return;
+  const mod = playersModule;
+  const needs = mod ? analyzeSquad(career.squad, mod.POSITIONS) : [];
+  const { club, league } = myClubInfo();
+  m.events.push(...generateEvents({
+    seed: `${career.id}-${wid}`, phase: win.phase, squad: career.squad,
+    myClub: club, positions: mod ? mod.POSITIONS : [], staffNeeds: needs,
+    count: win.open ? 2 : 1,
+  }));
+  if (win.open) {
+    const allClubs = LEAGUES.flatMap((l) => l.clubs.map((c) => ({ club: c, league: l })));
+    m.offers.push(...generateIncomingOffers({
+      squad: career.squad, myClub: club, myLeague: league, allClubs,
+      positions: mod ? mod.POSITIONS : [], seed: `${career.id}-${wid}`,
+    }));
+  }
+  m.generatedWindows.push(wid);
+  await persist();
+}
+function mercatoSummaryHtml() {
+  if (!career) return "";
+  ensureBudget();
+  const win = currentWindow();
+  return `<section class="card">
+    <h2 style="margin-top:0">🔁 Mercato</h2>
+    <p style="margin:0">Budget : ${gpHtml(career.mercato.gp)} ·
+    Fans : <strong>${career.mercato.fans} %</strong></p>
+    <div class="confidence"><div class="confidence-bar fans-bar" style="width:${career.mercato.fans}%"></div></div>
+    <p class="club-meta" style="margin:8px 0 0">${win.open ? "🟢" : "🔒"} ${esc(win.label)} — ${esc(win.detail)}</p>
+    <div class="match-actions">
+      <a class="btn btn-ghost btn-small" href="#/mercato">Ouvrir le mercato</a>
+      <a class="btn btn-ghost btn-small" href="#/mon-effectif">👥 Mon effectif (${career.squad.length})</a>
+    </div>
+  </section>`;
+}
+
 /* ---------- Écrans ---------- */
 function viewHome() {
   if (!career) {
@@ -317,7 +476,9 @@ function viewHome() {
          <div class="match-actions"><a class="btn btn-primary" href="#/calendrier">📅 Ajouter un match</a></div>`}
     </section>
     ${missionsSummaryHtml()}
+    ${mercatoSummaryHtml()}
     <a class="btn btn-primary" href="#/calendrier">▶️ Continuer</a>
+    <a class="btn btn-ghost" href="#/mercato">🔁 Mercato</a>
     <a class="btn btn-ghost" href="#/missions">🎯 Missions de la direction</a>
     <a class="btn btn-ghost" href="#/entraineurs">🧠 Entraîneurs eFootball</a>
     <a class="btn btn-ghost" href="#/ligues">🏆 Ligues eFootball</a>
@@ -529,6 +690,7 @@ function viewCreate() {
       career = createCareer({ ...base, clubName: clubInput.value, color });
     }
     pendingClub = null;
+    ensureBudget();
     await persist();
     showToast(`Carrière créée : ${career.club.name} ⚽`);
     location.hash = "#/calendrier";
@@ -892,6 +1054,15 @@ function playerSheet(mod, entry) {
       · <strong>Dossard :</strong> ${player.shirt ? `n°${player.shirt}` : "non renseigné"}
       · <strong>Nationalité :</strong> ${player.nat ? esc(player.nat) : "non renseignée"}</p>
     </section>
+    <section class="card" style="margin-top:14px">
+      <p style="margin:0">💰 Valeur estimée : ${gpHtml(playerValueGP(player, club, league))}
+      · prix demandé par ${esc(club.nom)} : <strong>${esc(formatGP(askingPriceGP(player, club, league)))}</strong></p>
+      <p class="club-meta" style="margin:6px 0 0">Budget mercato de ${esc(club.nom)} : ${esc(formatGP(clubBudgetGP(club, league)))} (estimation selon la force et la division du club).</p>
+      ${career && !inMySquad(player.key) ? `<div class="match-actions">
+        <button class="btn btn-ghost btn-small" id="p-target" type="button">${isTarget(player.key) ? "🎯 Dans tes cibles" : "🎯 Ajouter aux cibles mercato"}</button>
+        <a class="btn btn-ghost btn-small" href="#/mercato">🔁 Aller au mercato</a>
+      </div>` : ""}
+    </section>
     <div class="match-actions" style="flex-direction:column;align-items:stretch">
       <button class="btn btn-primary" id="p-custom" type="button">📷 ${hasCustom ? "Changer le portrait" : "Mettre un portrait"}</button>
       ${hasCustom ? `<button class="btn btn-ghost" id="p-custom-remove" type="button">↩️ Retirer mon portrait (revenir à celui du jeu)</button>` : ""}
@@ -900,6 +1071,12 @@ function playerSheet(mod, entry) {
     <p class="club-meta">Ton portrait reste sur ton téléphone, aucun envoi serveur.
     Il est inclus dans l'export de carrière.</p>`);
   document.getElementById("p-close").addEventListener("click", closeSheet);
+  const targetBtn = document.getElementById("p-target");
+  if (targetBtn) targetBtn.addEventListener("click", async () => {
+    ensureBudget();
+    await addTarget(entry);
+    closeSheet();
+  });
   document.getElementById("p-custom").addEventListener("click", () => pickCustomPortrait(mod, entry));
   const remove = document.getElementById("p-custom-remove");
   if (remove) remove.addEventListener("click", async () => {
@@ -1064,7 +1241,8 @@ function viewSquad(param) {
       ${dataCrestHtml(club, 64)}
       <div><h1 style="margin:0">${esc(club.nom)}</h1>
       <div class="club-meta">${esc(clubSubLabel(league, club))}<br>
-      Effectif 2026/27 · ${squad.length} joueurs · poste, sous-postes, âge, dossard</div></div>
+      Effectif 2026/27 · ${squad.length} joueurs · poste, sous-postes, âge, dossard<br>
+      Budget mercato estimé : ${esc(formatGP(clubBudgetGP(club, league)))}</div></div>
     </div>
     ${squad.length ? lines.map((line) => {
       const players = squad.filter((pl) => mod.POSITIONS[pl.pos].line === line);
@@ -1079,6 +1257,515 @@ function viewSquad(param) {
     location.hash = "#/ligues";
   });
   bindPlayerRows(mod, squad.map((player) => ({ player, club, league })));
+}
+
+/* ---------- Mercato (étape 7) : écran, négociation, effectif ---------- */
+const mercatoFilter = { q: "", pos: "" };
+
+function recordEntry(record) {
+  // Retrouve club/ligue d'origine d'un snapshot (cible, effectif).
+  const found = record.clubId ? findClub(record.leagueId, record.clubId) : null;
+  if (found) return { player: record, club: found.club, league: found.league };
+  const mine = myClubInfo();
+  return { player: record, club: mine.club, league: mine.league };
+}
+
+function mercatoRowHtml(mod, record, actionsHtml) {
+  const { club, league } = recordEntry(record);
+  const value = record.source === "collection"
+    ? Math.round(playerValueGP(record, myClubInfo().club, myClubInfo().league) * 0.2 / 1000) * 1000
+    : playerValueGP(record, club, league);
+  const asking = record.source === "collection" ? value : askingPriceGP(record, club, league);
+  return `<div class="player-row static">
+    ${playerAvatarHtml(record, club, record.leagueId, 52)}
+    <span class="club-info"><strong>${record.shirt ? `<span class="shirt-no">${record.shirt}</span> ` : ""}${esc(record.name)}</strong>
+    <small>${record.source === "collection" ? "🃏 Ta collection" : `${esc(club.nom)} · ${esc(league.nom)}`}${playerMetaText(record) ? ` · ${esc(playerMetaText(record))}` : ""}<br>
+    Valeur ${esc(formatGP(value))} · demandé <strong>${esc(formatGP(asking))}</strong></small></span>
+    <span class="pos-chips">${positionChipsHtml(mod, record)}</span>
+    <span class="club-actions">${actionsHtml}</span>
+  </div>`;
+}
+
+async function viewMercato() {
+  if (!career) { location.hash = "#/accueil"; return; }
+  ensureBudget();
+  if (!playersModule) {
+    app.innerHTML = `<h1>🔁 Mercato</h1><section class="card empty">${playersLoadError
+      ? "La base joueurs n'a pas pu se charger. Vérifie ta connexion et rouvre cet écran."
+      : "⏳ Chargement du mercato…"}</section>`;
+    ensurePlayers().then(() => { if (location.hash.startsWith("#/mercato")) render(); });
+    return;
+  }
+  const mod = playersModule;
+  await ensureSquad();
+  await expirePromises();
+  await ensureWindowContent();
+  if (location.hash && !location.hash.startsWith("#/mercato")) return;
+  const m = career.mercato;
+  const win = currentWindow();
+  const { club: myClub, league: myLeague } = myClubInfo();
+  const needs = analyzeSquad(career.squad, mod.POSITIONS);
+  const dirPos = directionPriority(evaluateMissions(career));
+  // Cibles suggérées par le staff : poste à renforcer, abordables.
+  const suggested = [];
+  for (const need of needs.slice(0, 2)) {
+    const { entries } = mod.searchPlayers({ position: need.pos, limit: 400 });
+    const affordable = entries
+      .filter((e) => e.club.id !== myClub.id && !inMySquad(e.player.key) &&
+        !m.unavailableKeys.includes(e.player.key) &&
+        playerValueGP(e.player, e.club, e.league) <= m.gp)
+      .sort((a, b) => playerValueGP(b.player, b.club, b.league) -
+                      playerValueGP(a.player, a.club, a.league))
+      .slice(0, 3);
+    suggested.push(...affordable);
+  }
+  for (const leagueId of new Set([...career.squad, ...m.targets].map((p) => p.leagueId).filter(Boolean))) {
+    ensurePortraitAtlas(leagueId, () => { if (location.hash.startsWith("#/mercato")) render(); });
+  }
+  const pendingEvents = m.events.filter((e) => e.status === "pending");
+  const pendingOffers = m.offers.filter((o) => o.status === "pending");
+  app.innerHTML = `
+    <h1>🔁 Mercato</h1>
+    <section class="card">
+      <div class="club-head">
+        ${crestHtml({ ...career.club, seed: career.club.clubId || career.club.name, logoId: career.club.clubId }, 56)}
+        <div>
+          <strong style="font-size:1.15rem">${esc(career.club.name)}</strong>
+          <div class="club-meta">Budget : ${gpHtml(m.gp)}<br>
+          Budget de référence du club : ${esc(formatGP(clubBudgetGP(myClub, myLeague)))} ·
+          Effectif : ${career.squad.length} joueurs</div>
+        </div>
+      </div>
+      <p style="margin:12px 0 0">${win.open ? "🟢" : "🔒"} <strong>${esc(win.label)}</strong><br>
+      <span class="club-meta">${esc(win.detail)} Saison ${esc(seasonLabel(career))} ·
+      ${playedThisSeason()}/${20} matchs joués cette saison.</span></p>
+      <p style="margin:10px 0 0">📣 Humeur des fans : <strong>${m.fans} %</strong></p>
+      <div class="confidence"><div class="confidence-bar fans-bar" style="width:${m.fans}%"></div></div>
+      ${m.ownerTargetPos !== null ? `<p class="club-meta" style="margin:8px 0 0">👔 Mission du propriétaire : recruter un ${esc(mod.POSITIONS[m.ownerTargetPos].label.toLowerCase())} avant la fin de la fenêtre.</p>` : ""}
+      ${m.fanPromisePos !== null ? `<p class="club-meta" style="margin:8px 0 0">📣 Promesse aux fans : recruter un ${esc(mod.POSITIONS[m.fanPromisePos].label.toLowerCase())} avant la fin de la fenêtre.</p>` : ""}
+      ${win.phase === "fin" ? `<div class="match-actions">
+        <button class="btn btn-primary btn-small" id="close-season" type="button">🏁 Clôturer la saison et passer à la suivante</button></div>` : ""}
+    </section>
+
+    ${pendingEvents.length ? `<h2>🎭 Scénarios : propriétaire, fans, rumeurs</h2>
+    ${pendingEvents.map((ev) => `<section class="card event-card">
+      <strong>${esc(ev.title)}</strong>
+      <p class="lead" style="margin:8px 0">${esc(ev.text)}</p>
+      <div class="match-actions" style="flex-direction:column;align-items:stretch">
+        ${ev.choices.map((c) => `<button class="btn btn-ghost btn-small" type="button"
+          data-event="${esc(ev.id)}" data-choice="${esc(c.id)}">${esc(c.label)}</button>`).join("")}
+      </div>
+    </section>`).join("")}` : ""}
+
+    ${pendingOffers.length ? `<h2>📨 Offres reçues pour tes joueurs</h2>
+    <section class="card club-list">
+      ${pendingOffers.map((o) => {
+        const player = career.squad.find((p) => p.key === o.playerKey);
+        return `<div class="player-row static">
+          ${player ? playerAvatarHtml(player, myClub, player.leagueId, 52) : ""}
+          <span class="club-info"><strong>${esc(o.playerName)}</strong>
+          <small>${esc(o.buyerClubName)} propose ${gpHtml(o.feeGP)}${m.protectedPlayerKey === o.playerKey ? "<br>👔 Vente interdite par le propriétaire" : ""}</small></span>
+          <span class="club-actions">
+            <button class="btn btn-primary btn-small" type="button" data-offer-accept="${esc(o.id)}">Vendre</button>
+            <button class="btn btn-ghost btn-small" type="button" data-offer-refuse="${esc(o.id)}">Refuser</button>
+          </span>
+        </div>`;
+      }).join("")}
+    </section>` : ""}
+
+    <h2>🧑‍🏫 Le staff technique te parle</h2>
+    <section class="card">
+      ${dirPos !== null ? `<p style="margin:0 0 8px">🎯 <strong>Priorité de la direction</strong> (missions en retard) :
+        recruter un ${esc(mod.POSITIONS[dirPos].label.toLowerCase())} (${esc(mod.POSITIONS[dirPos].code)}).</p>` : ""}
+      ${needs.length ? needs.map((n) => `<p style="margin:0 0 8px">${"⭐".repeat(n.urgency)}
+        <strong>${esc(mod.POSITIONS[n.pos].code)} — ${esc(mod.POSITIONS[n.pos].label)}</strong><br>
+        <span class="club-meta">${esc(n.reason)}</span></p>`).join("")
+        : `<p style="margin:0">Le staff est satisfait : aucun trou évident dans l'effectif.</p>`}
+      ${suggested.length ? `<p class="club-meta" style="margin:10px 0 4px">Cibles suggérées par le staff (abordables avec ton budget) :</p>` : ""}
+    </section>
+    ${suggested.length ? `<section class="card club-list">
+      ${suggested.map((e) => mercatoRowHtml(mod, snapshotOf(e), `
+        <button class="btn btn-ghost btn-small" type="button" data-target="${esc(e.player.key)}">${isTarget(e.player.key) ? "🎯 Cible ✓" : "🎯 Cibler"}</button>
+        ${win.open ? `<button class="btn btn-primary btn-small" type="button" data-negotiate="${esc(e.player.key)}">Négocier</button>` : ""}`)).join("")}
+    </section>` : ""}
+
+    <h2>🎯 Mes cibles (${m.targets.length})</h2>
+    ${m.targets.length ? `<section class="card club-list">
+      ${m.targets.map((t) => mercatoRowHtml(mod, t, `
+        ${win.open ? (t.source === "collection"
+          ? `<button class="btn btn-primary btn-small" type="button" data-sign-collection="${esc(t.key)}">Signer</button>`
+          : `<button class="btn btn-primary btn-small" type="button" data-negotiate="${esc(t.key)}">Négocier</button>`)
+          : `<span class="club-meta">🔒 fenêtre fermée</span>`}
+        <button class="btn btn-ghost btn-small" type="button" data-untarget="${esc(t.key)}">Retirer</button>`)).join("")}
+    </section>` : `<section class="card empty">Aucune cible préparée. Cherche un joueur ci-dessous${win.open ? "" : " — même fenêtre fermée, tu peux préparer tes cibles"}.</section>`}
+
+    <h2>🃏 Puiser dans ta collection</h2>
+    <section class="card">
+      <p class="lead" style="margin:0 0 10px">Ajoute un joueur de tes cartes eFootball : tu le possèdes déjà,
+      sa signature ne coûte que 20 % de sa valeur en GP pendant une fenêtre ouverte.</p>
+      <button class="btn btn-ghost" id="add-collection" type="button">➕ Ajouter un joueur de ma collection</button>
+    </section>
+
+    <h2>🔎 Marché des transferts</h2>
+    <div class="field">
+      <label for="mercato-q">Rechercher un joueur à recruter</label>
+      <input id="mercato-q" type="search" value="${esc(mercatoFilter.q)}" placeholder="Ex. Mbappé, Haaland…" autocomplete="off">
+    </div>
+    <div class="field"><label for="mercato-pos">Poste</label>
+      <select id="mercato-pos">
+        <option value="">Tous les postes</option>
+        ${mod.POSITIONS.map((p, i) => `<option value="${i}"${String(i) === mercatoFilter.pos ? " selected" : ""}>${esc(p.code)} — ${esc(p.label)}</option>`).join("")}
+      </select></div>
+    <div id="mercato-results"></div>
+
+    <h2>🧾 Historique des transferts</h2>
+    ${m.transfers.length ? `<section class="card club-list">
+      ${m.transfers.map((t) => `<div class="player-row static">
+        <span class="club-info"><strong>${t.type === "vente" ? "↗️" : "↙️"} ${esc(t.playerName)}</strong>
+        <small>${esc(t.fromClub)} → ${esc(t.toClub)} · saison ${esc(seasonLabel({ ...career, season: t.season }))} · fenêtre ${t.window === "mi" ? "mi-saison" : "fin de saison"}</small></span>
+        <span class="gp">${esc(formatGP(t.feeGP))}</span>
+      </div>`).join("")}
+    </section>` : `<section class="card empty">Aucun transfert pour l'instant. Le premier s'écrira pendant une fenêtre ouverte.</section>`}
+    <p class="lead"><small>Prix et budgets : estimations maison en GP selon la force du club, la division,
+    l'âge, le poste et le dossard du joueur. Aucune note de jeu utilisée.</small></p>`;
+
+  // Recherche marché
+  const resultsEl = document.getElementById("mercato-results");
+  const renderMarket = () => {
+    const { total, entries } = mod.searchPlayers({
+      query: mercatoFilter.q,
+      position: mercatoFilter.pos === "" ? null : Number(mercatoFilter.pos),
+      limit: 60,
+    });
+    const visible = entries.filter((e) => e.club.id !== myClub.id && !inMySquad(e.player.key));
+    resultsEl.innerHTML = visible.length
+      ? `<p class="club-meta">${total.toLocaleString("fr-FR")} joueurs sur le marché · ${visible.length} affichés</p>
+         <section class="card club-list">${visible.map((e) => mercatoRowHtml(mod, snapshotOf(e), `
+           <button class="btn btn-ghost btn-small" type="button" data-target="${esc(e.player.key)}">${isTarget(e.player.key) ? "🎯 Cible ✓" : "🎯 Cibler"}</button>
+           ${win.open ? `<button class="btn btn-primary btn-small" type="button" data-negotiate="${esc(e.player.key)}">Négocier</button>` : ""}`)).join("")}</section>`
+      : `<section class="card empty">Aucun joueur trouvé. Essaie un nom ou un poste.</section>`;
+    bindMercatoActions(mod, visible.map((e) => snapshotOf(e)));
+  };
+  renderMarket();
+  document.getElementById("mercato-q").addEventListener("input", (e) => {
+    mercatoFilter.q = e.target.value; renderMarket();
+  });
+  document.getElementById("mercato-pos").addEventListener("change", (e) => {
+    mercatoFilter.pos = e.target.value; renderMarket();
+  });
+  bindMercatoActions(mod, [...m.targets, ...suggested.map((e) => snapshotOf(e))]);
+  document.getElementById("add-collection").addEventListener("click", () => collectionFormSheet(mod));
+
+  app.querySelectorAll("[data-event]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const ev = m.events.find((e) => e.id === b.dataset.event);
+      if (!ev || ev.status !== "pending") return;
+      const summary = applyEventChoice(m, ev, b.dataset.choice);
+      await persist();
+      showToast(summary || "Décision enregistrée");
+      render();
+    }));
+  app.querySelectorAll("[data-offer-accept]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const offer = m.offers.find((o) => o.id === b.dataset.offerAccept);
+      if (!offer || offer.status !== "pending") return;
+      if (m.protectedPlayerKey === offer.playerKey) {
+        showToast("👔 Le propriétaire interdit cette vente !");
+        return;
+      }
+      const player = career.squad.find((p) => p.key === offer.playerKey);
+      if (!player) { offer.status = "refused"; await persist(); render(); return; }
+      const wasStar = isStar(player, myClub);
+      m.gp += offer.feeGP;
+      career.squad = career.squad.filter((p) => p.key !== player.key);
+      m.unavailableKeys.push(player.key);
+      m.transfers.unshift({
+        id: `tr-${Date.now()}`, season: career.season, window: win.phase,
+        type: "vente", playerName: player.name, fromClub: career.club.name,
+        toClub: offer.buyerClubName, feeGP: offer.feeGP, date: new Date().toISOString(),
+      });
+      offer.status = "accepted";
+      m.offers = m.offers.filter((o) => o.playerKey !== player.key || o === offer);
+      m.fans = Math.max(0, m.fans - (wasStar ? 8 : 2));
+      await persist();
+      showToast(wasStar
+        ? `💸 ${player.name} vendu ${formatGP(offer.feeGP)}… les fans sont furieux 📣`
+        : `💸 ${player.name} vendu ${formatGP(offer.feeGP)}`);
+      render();
+    }));
+  app.querySelectorAll("[data-offer-refuse]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const offer = m.offers.find((o) => o.id === b.dataset.offerRefuse);
+      if (!offer) return;
+      offer.status = "refused";
+      m.fans = Math.min(100, m.fans + 2);
+      await persist();
+      showToast("Offre refusée. Les fans approuvent 📣");
+      render();
+    }));
+  const closeBtn = document.getElementById("close-season");
+  if (closeBtn) closeBtn.addEventListener("click", () => confirmSheet(
+    "Clôturer la saison ?",
+    `La saison ${seasonLabel(career)} se termine : nouvelle enveloppe GP de la direction, missions renouvelées, joueurs +1 an, fenêtre de fin de saison fermée. Tes matchs et résultats restent dans l'historique.`,
+    async () => {
+      const confidence = evaluateMissions(career).confidence;
+      const envelope = seasonEnvelopeGP(myClub, myLeague, confidence);
+      m.gp += envelope;
+      career.season += 1;
+      m.seasonStartPlayed = playedTotal();
+      career.squad.forEach((p) => { if (p.age) p.age += 1; p.transferListed = false; });
+      m.negotiations = {};
+      m.offers = m.offers.filter((o) => o.status !== "pending");
+      m.events = m.events.filter((e) => e.status !== "pending");
+      m.unavailableKeys = [];
+      m.protectedPlayerKey = null;
+      m.fans = Math.round(m.fans + (55 - m.fans) * 0.3);
+      renewMissions(career);
+      await persist();
+      closeSheet();
+      showToast(`🏁 Nouvelle saison ! Enveloppe reçue : ${formatGP(envelope)}`);
+      render();
+    }
+  ));
+}
+
+function bindMercatoActions(mod, records) {
+  const byKey = new Map(records.map((r) => [r.key, r]));
+  app.querySelectorAll("[data-target]").forEach((b) => {
+    if (b.dataset.bound) return;
+    b.dataset.bound = "1";
+    b.addEventListener("click", async () => {
+      const record = byKey.get(b.dataset.target);
+      if (!record) return;
+      await addTarget(recordEntry(record));
+    });
+  });
+  app.querySelectorAll("[data-untarget]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      career.mercato.targets = career.mercato.targets.filter((t) => t.key !== b.dataset.untarget);
+      await persist(); render();
+    }));
+  app.querySelectorAll("[data-negotiate]").forEach((b) => {
+    if (b.dataset.bound) return;
+    b.dataset.bound = "1";
+    b.addEventListener("click", () => {
+      const record = byKey.get(b.dataset.negotiate);
+      if (record) negotiationSheet(mod, record);
+    });
+  });
+  app.querySelectorAll("[data-sign-collection]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const record = career.mercato.targets.find((t) => t.key === b.dataset.signCollection);
+      if (!record) return;
+      const fee = Math.round(playerValueGP(record, myClubInfo().club, myClubInfo().league) * 0.2 / 1000) * 1000;
+      if (career.mercato.gp < fee) {
+        showToast(`Pas assez de GP : il faut ${formatGP(fee)} de frais de signature`);
+        return;
+      }
+      await signPlayer(record, fee, "Ta collection 🃏");
+      showToast(`🃏 ${record.name} rejoint ton effectif depuis ta collection !`);
+      render();
+    }));
+}
+
+function negotiationSheet(mod, record) {
+  const { club: sellerClub, league: sellerLeague } = recordEntry(record);
+  const { club: myClub, league: myLeague } = myClubInfo();
+  const m = career.mercato;
+  const win = currentWindow();
+  const wid = currentWindowId();
+  const nego = m.negotiations[record.key] || { attempts: 0, blockedWindow: null, windowId: wid };
+  if (nego.windowId !== wid) { nego.attempts = 0; nego.windowId = wid; }
+  m.negotiations[record.key] = nego;
+  const asking = askingPriceGP(record, sellerClub, sellerLeague);
+  const value = playerValueGP(record, sellerClub, sellerLeague);
+  let message = "";
+  const draw = () => {
+    const blocked = nego.blockedWindow === wid;
+    openSheet(`Négocier : ${record.name}`, `
+      <div class="club-head">
+        ${playerAvatarHtml(record, sellerClub, record.leagueId, 72)}
+        <div><strong style="font-size:1.15rem">${esc(record.name)}</strong>
+        <div class="club-meta">${esc(sellerClub.nom)} · ${esc(sellerLeague.nom)}${playerMetaText(record) ? `<br>${esc(playerMetaText(record))}` : ""}<br>
+        ${positionChipsHtml(mod, record)}</div></div>
+        ${dataCrestHtml(sellerClub, 52)}
+      </div>
+      <section class="card" style="margin-top:14px">
+        <p style="margin:0">Valeur estimée : ${gpHtml(value)}<br>
+        ${esc(sellerClub.nom)} demande : <strong>${esc(formatGP(asking))}</strong>${isStar(record, sellerClub) ? " ⭐ (star du club : ça va être dur)" : ""}<br>
+        Ton budget : ${gpHtml(m.gp)} · Allers-retours restants : ${Math.max(0, MAX_NEGOTIATION_ROUNDS - nego.attempts)}</p>
+        ${message ? `<p class="nego-message">${esc(message)}</p>` : ""}
+      </section>
+      ${blocked ? `<p class="lead">🚪 ${esc(sellerClub.nom)} ne négocie plus pour ce joueur pendant cette fenêtre.</p>
+        <button class="btn btn-ghost" id="n-close" type="button">Fermer</button>`
+      : `<div class="field">
+          <label for="n-offer">Ton offre en GP</label>
+          <input id="n-offer" type="number" inputmode="numeric" min="0" step="1000"
+            value="${Math.min(m.gp, Math.round(asking * 0.85 / 1000) * 1000)}">
+          <div class="chips">
+            ${[0.7, 0.85, 1].map((f) => `<button type="button" class="chip" data-offer-frac="${f}">${Math.round(f * 100)} % du prix demandé</button>`).join("")}
+          </div>
+        </div>
+        <button class="btn btn-primary" id="n-send" type="button">📨 Envoyer l'offre</button>
+        <button class="btn btn-ghost" id="n-close" type="button">Plus tard</button>`}`);
+    document.getElementById("n-close").addEventListener("click", closeSheet);
+    sheetBody.querySelectorAll("[data-offer-frac]").forEach((b) =>
+      b.addEventListener("click", () => {
+        document.getElementById("n-offer").value =
+          Math.min(m.gp, Math.round(asking * Number(b.dataset.offerFrac) / 1000) * 1000);
+      }));
+    const send = document.getElementById("n-send");
+    if (send) send.addEventListener("click", async () => {
+      const offer = Math.round(Number(document.getElementById("n-offer").value) || 0);
+      if (offer <= 0) { showToast("Entre une offre en GP"); return; }
+      if (offer > m.gp) { showToast(`Pas assez de GP : ton budget est de ${formatGP(m.gp)}`); return; }
+      const verdict = evaluateOffer({
+        offerGP: offer, player: record, sellerClub, sellerLeague,
+        buyerClub: myClub, buyerLeague: myLeague,
+        attempts: nego.attempts, phase: win.phase,
+      });
+      nego.attempts += 1;
+      if (verdict.outcome === "accepte") {
+        await signPlayer(record, offer, sellerClub.nom);
+        closeSheet();
+        showToast(`✅ ${record.name} signe chez toi pour ${formatGP(offer)} !`);
+        render();
+        return;
+      }
+      if (verdict.outcome === "rupture" || verdict.outcome === "joueur-refuse") {
+        nego.blockedWindow = wid;
+      }
+      message = verdict.message;
+      await persist();
+      draw();
+      if (verdict.outcome === "contre" && verdict.counterGP <= m.gp) {
+        const acceptBtn = document.createElement("button");
+        acceptBtn.className = "btn btn-primary";
+        acceptBtn.type = "button";
+        acceptBtn.textContent = `✅ Accepter leur contre-proposition : ${formatGP(verdict.counterGP)}`;
+        acceptBtn.addEventListener("click", async () => {
+          await signPlayer(record, verdict.counterGP, sellerClub.nom);
+          closeSheet();
+          showToast(`✅ ${record.name} signe chez toi pour ${formatGP(verdict.counterGP)} !`);
+          render();
+        });
+        sheetBody.insertBefore(acceptBtn, document.getElementById("n-close"));
+      }
+    });
+  };
+  draw();
+}
+
+function collectionFormSheet(mod) {
+  openSheet("🃏 Ajouter un joueur de ma collection", `
+    <form id="collection-form">
+      <div class="field"><label for="c-name">Nom du joueur (ta carte)</label>
+        <input id="c-name" type="text" placeholder="Ex. ma pépite inutilisée" required></div>
+      <div class="field"><label for="c-pos">Poste principal</label>
+        <select id="c-pos">${mod.POSITIONS.map((p, i) =>
+          `<option value="${i}">${esc(p.code)} — ${esc(p.label)}</option>`).join("")}</select></div>
+      <div class="field"><label for="c-alt">Sous-poste possible (optionnel)</label>
+        <select id="c-alt"><option value="">Aucun</option>
+          ${mod.POSITIONS.map((p, i) =>
+            `<option value="${i}">${esc(p.code)} — ${esc(p.label)}</option>`).join("")}</select></div>
+      <div class="field"><label for="c-age">Âge (optionnel)</label>
+        <input id="c-age" type="number" inputmode="numeric" min="15" max="45" placeholder="Ex. 21"></div>
+      <div class="field"><label for="c-shirt">Dossard souhaité (optionnel)</label>
+        <input id="c-shirt" type="number" inputmode="numeric" min="1" max="99" placeholder="Ex. 10"></div>
+      <div class="field"><label for="c-nat">Nationalité (optionnel)</label>
+        <input id="c-nat" type="text" placeholder="Ex. Haïti"></div>
+      <button class="btn btn-primary" type="submit">🎯 Ajouter à mes cibles</button>
+      <button class="btn btn-ghost" type="button" id="c-cancel">Annuler</button>
+      <p class="club-meta">Tu pourras lui mettre ton propre portrait depuis sa fiche,
+      et le signer pendant une fenêtre ouverte pour 20 % de sa valeur en GP.</p>
+    </form>`);
+  document.getElementById("c-cancel").addEventListener("click", closeSheet);
+  document.getElementById("collection-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = document.getElementById("c-name").value.trim();
+    if (!name) return;
+    const alt = document.getElementById("c-alt").value;
+    const record = {
+      key: `collection|${name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")}`,
+      name,
+      pos: Number(document.getElementById("c-pos").value),
+      alt: alt === "" ? [] : [Number(alt)],
+      age: Number(document.getElementById("c-age").value) || null,
+      shirt: Number(document.getElementById("c-shirt").value) || null,
+      nat: document.getElementById("c-nat").value.trim(),
+      portrait: null, leagueId: null, clubId: null,
+      source: "collection", transferListed: false,
+    };
+    if (inMySquad(record.key) || isTarget(record.key)) {
+      showToast("Ce joueur est déjà dans ton effectif ou tes cibles");
+      return;
+    }
+    career.mercato.targets.push(record);
+    await persist();
+    closeSheet();
+    showToast(`🃏 ${name} ajouté à tes cibles depuis ta collection`);
+    render();
+  });
+}
+
+async function viewMySquad() {
+  if (!career) { location.hash = "#/accueil"; return; }
+  ensureBudget();
+  if (!playersModule) {
+    app.innerHTML = `<h1>👥 Mon effectif</h1><section class="card empty">⏳ Chargement…</section>`;
+    ensurePlayers().then(() => { if (location.hash.startsWith("#/mon-effectif")) render(); });
+    return;
+  }
+  const mod = playersModule;
+  await ensureSquad();
+  if (location.hash && !location.hash.startsWith("#/mon-effectif")) return;
+  const { club: myClub, league: myLeague } = myClubInfo();
+  const win = currentWindow();
+  const lines = ["Gardiens", "Défense", "Milieu", "Attaque"];
+  for (const leagueId of new Set(career.squad.map((p) => p.leagueId).filter(Boolean))) {
+    ensurePortraitAtlas(leagueId, () => { if (location.hash.startsWith("#/mon-effectif")) render(); });
+  }
+  app.innerHTML = `
+    <h1>👥 Mon effectif</h1>
+    <p class="lead">${esc(career.club.name)} · ${career.squad.length} joueurs ·
+    Budget mercato : ${gpHtml(career.mercato.gp)}<br>
+    ${win.open ? "🟢 " + esc(win.label) : "🔒 " + esc(win.label) + " — " + esc(win.detail)}</p>
+    ${career.squad.length ? lines.map((line) => {
+      const players = career.squad.filter((pl) => mod.POSITIONS[pl.pos].line === line);
+      if (!players.length) return "";
+      return `<h2 class="division-title">${line} <small>(${players.length})</small></h2>
+        <section class="card club-list">${players.map((player) => `
+          <div class="player-row static">
+            ${playerAvatarHtml(player, myClub, player.leagueId, 52)}
+            <span class="club-info"><strong>${player.shirt ? `<span class="shirt-no">${player.shirt}</span> ` : ""}${esc(player.name)}${player.transferListed ? " 🏷️" : ""}</strong>
+            <small>${player.source === "collection" ? "🃏 Ta collection" : player.source === "recrue" ? "↙️ Recrue" : esc(myClub.nom)}${playerMetaText(player) ? ` · ${esc(playerMetaText(player))}` : ""}<br>
+            Valeur ${esc(formatGP(playerValueGP(player, myClub, myLeague)))}</small></span>
+            <span class="pos-chips">${positionChipsHtml(mod, player)}</span>
+            <span class="club-actions">
+              <button class="btn btn-ghost btn-small" type="button" data-myplayer="${esc(player.key)}">Fiche</button>
+              <button class="btn btn-ghost btn-small" type="button" data-list="${esc(player.key)}">${player.transferListed ? "Retirer de la liste" : "🏷️ À vendre"}</button>
+            </span>
+          </div>`).join("")}</section>`;
+    }).join("") : `<section class="card empty">Effectif vide pour l'instant.<br>
+      ${myClub.id ? "" : "Ton club n'est pas dans la base joueurs européenne : "}
+      Recrute au mercato ou puise dans ta collection 🃏</section>`}
+    <a class="btn btn-primary" href="#/mercato">🔁 Aller au mercato</a>`;
+  app.querySelectorAll("[data-myplayer]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const player = career.squad.find((p) => p.key === b.dataset.myplayer);
+      if (player) playerSheet(mod, { player, club: myClub, league: myLeague });
+    }));
+  app.querySelectorAll("[data-list]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const player = career.squad.find((p) => p.key === b.dataset.list);
+      if (!player) return;
+      player.transferListed = !player.transferListed;
+      await persist();
+      showToast(player.transferListed
+        ? `🏷️ ${player.name} est sur la liste des transferts`
+        : `${player.name} retiré de la liste des transferts`);
+      render();
+    }));
 }
 
 function viewStats() {
@@ -1259,7 +1946,7 @@ function viewSettings() {
       <small>Efface définitivement ${esc(career.club.name)} et tout son calendrier de cet appareil.</small>
       <button class="btn btn-danger" id="s-delete" type="button">🗑️ Supprimer la carrière</button>
     </section>` : ""}
-    <p class="lead" style="text-align:center">iFutiball — Master League · Étape 6</p>`;
+    <p class="lead" style="text-align:center">iFutiball — Master League · Étape 7</p>`;
   const exp = document.getElementById("s-export");
   if (exp) exp.addEventListener("click", () => {
     const blob = new Blob([exportCareerJson(career, customPortraits)], { type: "application/json" });
@@ -1293,6 +1980,8 @@ const routes = {
   calendrier: viewCalendar,
   ligues: viewLeagues,
   joueurs: viewPlayers,
+  mercato: viewMercato,
+  "mon-effectif": viewMySquad,
   effectif: viewSquad,
   entraineurs: viewCoaches,
   missions: viewMissions,
@@ -1318,6 +2007,7 @@ window.addEventListener("hashchange", render);
 
 (async () => {
   career = await loadCareer();
+  if (career && ensureBudget()) await persist();
   customPortraits = await loadCustomPortraits().catch(() => ({}));
   if (career) {
     const time = new Date(career.updatedAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
