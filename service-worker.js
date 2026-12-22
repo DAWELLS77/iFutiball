@@ -15,7 +15,7 @@
 // - skipWaiting + clients.claim : le nouveau SW prend le contrôle dès
 //   l'installation ; le script inline de index.html écoute
 //   controllerchange et recharge une fois (voir index.html).
-const CACHE_VERSION = "ifutiball-v17";
+const CACHE_VERSION = "ifutiball-v18";
 // Cache données PERSISTANT (étape 7, lenteur A15) : les gros fichiers
 // de données (atlas logos/portraits, base joueurs) vivent ici et ne
 // sont PAS purgés à chaque nouvelle version. Servis en
@@ -42,6 +42,15 @@ const OPTIONAL = [
   "js/world.js",
   "js/monthly.js",
   "js/vestiaire.js",
+  // v18 découpage : modules d'écran chargés à la demande, précachés
+  // en arrière-plan à l'installation pour le hors-ligne.
+  "js/screen-create.js",
+  "js/screen-calendar.js",
+  "js/screen-players.js",
+  "js/screen-mercato.js",
+  "js/screen-divers.js",
+  "js/screen-monde.js",
+  "js/screen-vestiaire.js",
   "icons/icon-192.png",
   "icons/icon-512.png",
   "icons/icon-maskable-512.png",
