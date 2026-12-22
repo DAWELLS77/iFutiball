@@ -1,5 +1,7 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
-import { COACHES, LEAGUES, PATHS, TROPHY_TARGETS, app, career, closeSheet, coachAvatarHtml, coachCurrentClub, coachInfoHtml, coachProfile, coachesByPath, computeStats, confirmSheet, customManagers, customPortraits, deleteCareer, deleteCustomManager, esc, evaluateMissions, exportCareerJson, findCoach, findPath, findScenario, importCareerFlow, persist, playstyleLabel, render, renewMissions, replaceCustomPortraits, saveIndicator, managerIdentityHtml, searchCoaches, seasonLabel, setCareer, setCustomPortraits, showToast, statsRow, viewNeedCareer } from "./app.js";
+import { APP_VERSION } from "./version.js";
+import { checkForAppUpdate, currentCacheVersion, UPDATE_STATES } from "./app-update.js";
+import { COACHES, LEAGUES, PATHS, TROPHY_TARGETS, app, career, closeSheet, coachAvatarHtml, coachCurrentClub, coachInfoHtml, coachProfile, coachesByPath, computeStats, confirmSheet, customManagers, customPortraits, deleteCareer, deleteCustomManager, esc, evaluateMissions, exportCareerJson, exportableSettings, findCoach, findPath, findScenario, importCareerFlow, persist, playstyleLabel, render, renewMissions, replaceCustomPortraits, saveIndicator, managerIdentityHtml, searchCoaches, seasonLabel, setCareer, setCustomPortraits, showToast, statsRow, viewNeedCareer } from "./app.js";
 
 export function viewStats() {
   if (!career) { viewNeedCareer("📊 Statistiques", "Victoires, buts et série en cours apparaîtront dès ta première carrière créée."); return; }
@@ -152,20 +154,35 @@ export function viewMissions() {
 }
 
 export function viewSettings() {
+  const hasData = Boolean(career || customManagers.length ||
+    Object.keys(customPortraits).length);
   app.innerHTML = `
     <h1>Réglages</h1>
     <p class="lead">Ta carrière est sauvegardée automatiquement sur cet appareil.
     Exporte-la de temps en temps pour ne jamais la perdre.</p>
     ${career && managerIdentityHtml() ? `<section class="card">${managerIdentityHtml()}</section>` : ""}
-    ${career ? `
     <section class="card settings-row">
-      <strong>Exporter ma carrière</strong>
-      <small>Télécharge un fichier JSON complet : club, calendrier, résultats, mercato, monde vivant, portraits personnalisés et managers créés.</small>
-      <button class="btn btn-primary" id="s-export" type="button">⬇️ Exporter</button>
+      <strong>🔄 Mise à jour de l'app</strong>
+      <small>Version installée : <strong>iFutiball ${APP_VERSION}</strong>
+      · cache <span id="s-cache-version">…</span>. Si une nouvelle version
+      ne veut pas apparaître, force la vérification ici. Ta carrière et tes
+      données ne sont jamais effacées par une mise à jour.</small>
+      <small id="s-update-state" role="status" aria-live="polite"></small>
+      <button class="btn btn-primary" id="s-update" type="button">🔄 Vérifier et mettre à jour</button>
+    </section>
+    ${hasData ? `
+    <section class="card settings-row">
+      <strong>Partager / exporter mes données</strong>
+      <small>Un seul fichier partageable : carrière, collection, managers
+      créés avec portraits, portraits personnalisés et préférences locales.
+      Format versionné, importable dans les futures versions d'iFutiball.</small>
+      <button class="btn btn-primary" id="s-share" type="button">📤 Partager mes données</button>
+      <button class="btn btn-ghost" id="s-export" type="button">⬇️ Télécharger le fichier</button>
     </section>` : ""}
     <section class="card settings-row">
-      <strong>Importer une carrière</strong>
-      <small>Restaure un fichier exporté depuis iFutiball.</small>
+      <strong>Importer des données</strong>
+      <small>Restaure ou reçois un fichier partagé depuis iFutiball.
+      Un aperçu te montre le contenu avant tout remplacement.</small>
       <button class="btn btn-ghost" id="s-import" type="button">⬆️ Importer</button>
     </section>
     <section class="card settings-row">
@@ -184,16 +201,55 @@ export function viewSettings() {
       <small>Efface définitivement ${esc(career.club.name)}, son calendrier et les portraits joueurs personnalisés de cet appareil. Tes managers créés restent dans ta bibliothèque.</small>
       <button class="btn btn-danger" id="s-delete" type="button">🗑️ Supprimer la carrière</button>
     </section>` : ""}
-    <p class="lead" style="text-align:center">iFutiball — Master League · Étape 11 · camps vivants v21</p>`;
-  const exp = document.getElementById("s-export");
-  if (exp) exp.addEventListener("click", () => {
-    const blob = new Blob([exportCareerJson(career, customPortraits, customManagers)], { type: "application/json" });
+    <p class="lead" style="text-align:center">iFutiball — Master League · ${APP_VERSION}</p>`;
+  if ("caches" in window) {
+    currentCacheVersion(window.caches).then((v) => {
+      const el = document.getElementById("s-cache-version");
+      if (el) el.textContent = v;
+    });
+  }
+  const updateBtn = document.getElementById("s-update");
+  const updateState = document.getElementById("s-update-state");
+  updateBtn.addEventListener("click", async () => {
+    updateBtn.disabled = true;
+    if (career) await persist(); // sauvegarde avant tout rechargement
+    const final = await checkForAppUpdate({
+      onState: (state) => { updateState.textContent = UPDATE_STATES[state] || ""; },
+    });
+    if (final !== "available") updateBtn.disabled = false;
+  });
+  const exportFile = () => {
+    const json = exportCareerJson(career, customPortraits, customManagers,
+      exportableSettings());
+    const slug = career ? career.club.name.toLowerCase()
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-") : "mes-donnees";
+    const name = `ifutiball-${slug}-${new Date().toISOString().slice(0, 10)}.json`;
+    return new File([json], name, { type: "application/json" });
+  };
+  const download = () => {
+    const file = exportFile();
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `ifutiball-${career.club.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.json`;
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
     a.click();
-    URL.revokeObjectURL(a.href);
-    showToast("Carrière exportée ✓");
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    showToast("Données exportées ✓");
+  };
+  const exp = document.getElementById("s-export");
+  if (exp) exp.addEventListener("click", download);
+  const share = document.getElementById("s-share");
+  if (share) share.addEventListener("click", async () => {
+    const file = exportFile();
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: "Mes données iFutiball",
+          text: "Carrière, managers créés et collection iFutiball" });
+        showToast("Données partagées ✓");
+      } else download(); // pas de partage natif : téléchargement
+    } catch (err) {
+      if (!err || err.name !== "AbortError") download();
+    }
   });
   document.getElementById("s-import").addEventListener("click", importCareerFlow);
   const del = document.getElementById("s-delete");
@@ -212,4 +268,3 @@ export function viewSettings() {
     }
   ));
 }
-

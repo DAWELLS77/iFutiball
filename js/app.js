@@ -9,6 +9,7 @@ import {
 import { PATHS, COACHES, PLAYSTYLES, MANAGER_FORMATIONS, MANAGER_PHILOSOPHIES, findPath, findCoach as findBaseCoach, playstyleLabel, coachProfile, coachCurrentClub, coachReputation, reputationLabel, coachPhilosophy, coachBaseStyles, filterCoaches as filterBaseCoaches, searchCoaches as searchBaseCoaches, createCustomManager, sanitizeCustomManagers, coachFromProfile } from "./data-coaches.js";
 import { generateDeletionCode, deletionCodeMatches } from "./deletion-code.js";
 import { loadCareer, saveCareer, deleteCareer, exportCareerJson, parseImportedCareer,
+  parseImportedBundle,
   loadCustomPortraits, saveCustomPortrait, deleteCustomPortrait,
   replaceCustomPortraits, parseImportedPortraits,
   loadCustomManagers, saveCustomManagers, parseImportedCustomManagers } from "./store.js";
@@ -1207,6 +1208,11 @@ export function saveMarket(market) {
   try { localStorage.setItem(MARKET_KEY, JSON.stringify(market)); } catch { /* idem */ }
 }
 export function marketKeyOf(clubId, scenarioId) { return `${clubId || "libre"}|${scenarioId}`; }
+// Préférences locales exportables (partage de données créées).
+export function exportableSettings() { return { coachMarket: loadMarket() }; }
+export function applyImportedSettings(settings) {
+  if (settings && settings.coachMarket) saveMarket(settings.coachMarket);
+}
 
 export function dossardsReady() {
   if (!career) return false;
@@ -1543,6 +1549,9 @@ export function confirmSheet(title, text, onConfirm, confirmLabel) {
 
 
 
+// Import partageable (v31) : validation complète, aperçu de ce que
+// contient le fichier AVANT tout écrasement, code 4 chiffres si des
+// données actuelles sont remplacées. En cas d'erreur : rien ne bouge.
 export function importCareerFlow() {
   const input = document.createElement("input");
   input.type = "file";
@@ -1550,44 +1559,89 @@ export function importCareerFlow() {
   input.addEventListener("change", async () => {
     const file = input.files[0];
     if (!file) return;
+    let bundle;
     try {
-      const text = await file.text();
-      const imported = parseImportedCareer(text);
-      const importedPortraits = parseImportedPortraits(text);
-      const importedManagers = parseImportedCustomManagers(text);
-      const apply = async () => {
+      bundle = parseImportedBundle(await file.text());
+    } catch (err) {
+      openSheet("Import impossible", `
+        <p class="lead">${esc(err && err.message ? err.message :
+          "Fichier invalide : ce n'est pas un export iFutiball.")}</p>
+        <button class="btn btn-primary" id="imp-close" type="button">Compris</button>`);
+      document.getElementById("imp-close").addEventListener("click", closeSheet);
+      return;
+    }
+    const { summary, warnings } = bundle;
+    const imported = bundle.career;
+    const importedPortraits = bundle.customPortraits;
+    const importedManagers = bundle.customManagers;
+    const apply = async () => {
+      if (imported) {
         career = imported;
         ensureBudget(); ensureWorld();
-        if (Object.keys(importedPortraits).length) {
-          customPortraits = await replaceCustomPortraits(importedPortraits);
-        }
-        if (importedManagers.length) {
-          const merged = sanitizeCustomManagers([...importedManagers, ...customManagers]);
-          const saved = await saveCustomManagers(merged);
+      }
+      if (Object.keys(importedPortraits).length) {
+        customPortraits = await replaceCustomPortraits(importedPortraits);
+      }
+      if (importedManagers.length) {
+        const merged = sanitizeCustomManagers([...importedManagers, ...customManagers]);
+        const saved = await saveCustomManagers(merged);
+        if (saved) customManagers = saved;
+      } else if (imported && imported.managerProfile && imported.managerProfile.custom) {
+        const recovered = coachFromProfile(imported.managerProfile);
+        if (recovered && !customManagers.some((c) => c.id === recovered.id)) {
+          const saved = await saveCustomManagers([recovered, ...customManagers]);
           if (saved) customManagers = saved;
-        } else if (imported.managerProfile && imported.managerProfile.custom) {
-          const recovered = coachFromProfile(imported.managerProfile);
-          if (recovered && !customManagers.some((c) => c.id === recovered.id)) {
-            const saved = await saveCustomManagers([recovered, ...customManagers]);
-            if (saved) customManagers = saved;
-          }
         }
-        await persist(); closeSheet();
-        location.hash = "#/accueil"; render();
-        showToast(`Carrière importée : ${career.club.name} ✓`);
-      };
-      const destructive = Boolean(career) ||
-        (Object.keys(importedPortraits).length && Object.keys(customPortraits).length) ||
-        importedManagers.some((m) => customManagers.some((c) => c.id === m.id &&
-          JSON.stringify(c) !== JSON.stringify(m)));
+      }
+      applyImportedSettings(bundle.settings);
+      if (career) await persist();
+      closeSheet();
+      location.hash = "#/accueil"; render();
+      showToast(imported ? `Carrière importée : ${career.club.name} ✓`
+        : "Données importées ✓");
+    };
+    const destructive = Boolean(imported && career) ||
+      (Object.keys(importedPortraits).length && Object.keys(customPortraits).length) ||
+      importedManagers.some((m) => customManagers.some((c) => c.id === m.id &&
+        JSON.stringify(c) !== JSON.stringify(m))) ||
+      Boolean(bundle.settings.coachMarket &&
+        JSON.stringify(bundle.settings.coachMarket) !==
+          JSON.stringify(loadMarket()) &&
+        (loadMarket().refused || []).length);
+    const lines = [
+      summary.hasCareer
+        ? `🏟️ Carrière : <strong>${esc(summary.clubName)}</strong>` +
+          (summary.managerName ? ` · manager ${esc(summary.managerName)}` : "") +
+          ` · saison ${summary.season} · ${summary.playedMatches}/${summary.matches} matchs joués · effectif ${summary.squadPlayers}`
+        : "🏟️ Aucune carrière dans ce fichier (ta carrière actuelle ne sera pas touchée)",
+      `🃏 Joueurs de collection : ${summary.collectionPlayers}`,
+      `⭐ Managers créés : ${summary.customManagers}` +
+        (summary.customManagerNames.length
+          ? ` (${esc(summary.customManagerNames.slice(0, 6).join(", "))})` : "") +
+        " — fusionnés avec les tiens",
+      `🖼️ Portraits personnalisés : ${summary.customPortraits}` +
+        (summary.customPortraits ? " — remplacent les tiens" : ""),
+      summary.hasSettings ? "⚙️ Préférences locales incluses" : "",
+      `📦 Format schéma ${summary.sourceSchemaVersion}` +
+        (summary.appVersion ? ` · exporté depuis iFutiball ${esc(summary.appVersion)}` : "") +
+        (summary.exportedAt ? ` · ${esc(summary.exportedAt.slice(0, 10))}` : ""),
+      ...warnings.map((w) => `⚠️ ${esc(w)}`),
+      destructive
+        ? "⚠️ Des données actuelles seront remplacées : le code de confirmation te sera demandé. Pense à exporter l'actuel d'abord si tu veux le garder."
+        : "✅ Aucune donnée actuelle ne sera écrasée.",
+    ].filter(Boolean);
+    openSheet("Aperçu de l'import", `
+      ${lines.map((l) => `<p class="lead">${l}</p>`).join("")}
+      <button class="btn btn-primary" id="imp-apply" type="button">Importer ces données</button>
+      <button class="btn btn-ghost" id="imp-cancel" type="button">Annuler</button>`);
+    document.getElementById("imp-cancel").addEventListener("click", closeSheet);
+    document.getElementById("imp-apply").addEventListener("click", () => {
       if (destructive) {
         confirmSheet("Remplacer les données actuelles ?",
-          `L'import de « ${imported.club.name} » remplacera ${career ? `ta carrière en cours (${career.club.name})` : "des données actuelles"}. Pense à exporter l'actuelle d'abord si tu veux la garder.`,
+          `L'import${imported ? ` de « ${imported.club.name} »` : ""} remplacera ${career && imported ? `ta carrière en cours (${career.club.name})` : "des données actuelles"}.`,
           apply, "Oui, remplacer");
-      } else await apply();
-    } catch (_) {
-      showToast("Fichier invalide : ce n'est pas une carrière iFutiball");
-    }
+      } else apply();
+    });
   });
   input.click();
 }
@@ -1887,5 +1941,5 @@ window.addEventListener("hashchange", render);
 // Ré-exports pour les modules d'écran (socle partagé).
 export { CLUB_COLORS, CLUB_SUGGESTIONS, DIFFICULTIES, createCareer, createMatch, computeStats, matchOutcome, nextMatch, seasonLabel, sortMatches, initialsFromName, evaluateMissions, missionLabel, renewMissions, archiveAccomplishedMissions, SCENARIOS, TROPHY_TARGETS, findScenario } from "./model.js";
 export { PATHS, COACHES, PLAYSTYLES, MANAGER_FORMATIONS, MANAGER_PHILOSOPHIES, findPath, playstyleLabel, coachProfile, coachCurrentClub, coachReputation, reputationLabel, coachPhilosophy, coachBaseStyles } from "./data-coaches.js";
-export { loadCareer, saveCareer, deleteCareer, exportCareerJson, parseImportedCareer, loadCustomPortraits, saveCustomPortrait, deleteCustomPortrait, replaceCustomPortraits, parseImportedPortraits, loadCustomManagers, saveCustomManagers, parseImportedCustomManagers } from "./store.js";
+export { loadCareer, saveCareer, deleteCareer, exportCareerJson, parseImportedCareer, parseImportedBundle, loadCustomPortraits, saveCustomPortrait, deleteCustomPortrait, replaceCustomPortraits, parseImportedPortraits, loadCustomManagers, saveCustomManagers, parseImportedCustomManagers } from "./store.js";
 export { LEAGUES, findLeague, findClub, searchClubs, starsLabel, totalClubs, leaguesByDivision } from "./data-leagues.js";

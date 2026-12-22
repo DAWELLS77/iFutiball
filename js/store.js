@@ -8,6 +8,8 @@
 
 import { normalizeCareer } from "./model.js";
 import { sanitizeCustomManagers } from "./data-coaches.js";
+import { exportPlayerDataJson, parseImportedBundle, sanitizePortraits }
+  from "./data-transfer.js";
 
 const DB_NAME = "ifutiball";
 const DB_STORE = "carriere";
@@ -168,43 +170,24 @@ export async function replaceCustomPortraits(portraits) {
   return clean;
 }
 
-function sanitizePortraits(portraits) {
-  const out = {};
-  if (!portraits || typeof portraits !== "object") return out;
-  for (const [k, v] of Object.entries(portraits)) {
-    if (typeof k === "string" && k.length <= 200 &&
-        typeof v === "string" && v.startsWith("data:image/") && v.length <= 600000) {
-      out[k] = v;
-    }
-  }
-  return out;
+// Export/import partageable versionné : voir data-transfer.js
+// (schéma, migrations, intégrité, aperçu). Ces wrappers gardent les
+// anciens noms utilisés par les écrans.
+export function exportCareerJson(career, customPortraits, customManagers, settings) {
+  return exportPlayerDataJson({ career, customPortraits, customManagers, settings });
 }
 
-export function exportCareerJson(career, customPortraits, customManagers) {
-  const payload = { app: "iFutiball", exportedAt: new Date().toISOString(), career };
-  const clean = sanitizePortraits(customPortraits);
-  if (Object.keys(clean).length) payload.customPortraits = clean;
-  const managers = sanitizeCustomManagers(customManagers);
-  if (managers.length) payload.customManagers = managers;
-  return JSON.stringify(payload, null, 2);
-}
+export { parseImportedBundle };
 
 export function parseImportedCareer(text) {
-  const data = JSON.parse(text);
-  const career = normalizeCareer(data && data.career ? data.career : data);
-  if (!career) throw new Error("Fichier de carrière invalide");
-  return career;
+  const bundle = parseImportedBundle(text);
+  if (!bundle.career) throw new Error("Fichier sans carrière");
+  return bundle.career;
 }
 
 export function parseImportedPortraits(text) {
-  try {
-    const data = JSON.parse(text);
-    return sanitizePortraits(data && data.customPortraits);
-  } catch (_) {
-    return {};
-  }
+  try { return parseImportedBundle(text).customPortraits; } catch (_) { return {}; }
 }
-
 
 /* ---------- Managers personnalisés verrouillés ---------- */
 // Bibliothèque séparée de la carrière : un manager créé reste
@@ -239,10 +222,5 @@ export async function saveCustomManagers(managers) {
 }
 
 export function parseImportedCustomManagers(text) {
-  try {
-    const data = JSON.parse(text);
-    return sanitizeCustomManagers(data && data.customManagers);
-  } catch (_) {
-    return [];
-  }
+  try { return parseImportedBundle(text).customManagers; } catch (_) { return []; }
 }

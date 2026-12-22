@@ -2,6 +2,17 @@
 
 Ta Master League sur mobile, construite étape par étape.
 
+**Mise à jour + données partageables (v31, 2026-12-22)** : bouton
+« Vérifier et mettre à jour » dans les Réglages (version et cache
+affichés, vérification forcée quand une version ne veut pas
+apparaître, application propre sans jamais effacer les données).
+Export d'un seul fichier partageable (partage natif Android ou
+téléchargement) : carrière, collection, managers créés avec
+portraits, portraits personnalisés, préférences locales. Format
+versionné avec migrations douces, contrôle d'intégrité et aperçu
+avant import ; les anciens exports restent importables, un fichier
+d'une version future ou corrompu est refusé avec un message clair.
+
 **Palmarès personnel du manager (v30, 2026-12-22)** : écran dédié
 (Plus → Palmarès personnel de l'entraîneur, aussi dans Récompenses et
 en accès rapide du tableau de bord), remplaçant l'ancien item
