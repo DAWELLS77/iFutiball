@@ -26,8 +26,10 @@
 // forcée quand une version ne veut pas apparaître, sans jamais
 // effacer les données), export/import partageable versionné avec
 // aperçu et intégrité, terrain préparé pour les futures versions.
+// v32 : option « Soutenir iFutiball » (comme ezWinner) dans Plus et
+// les Réglages — soutien volontaire, aucun avantage dans le jeu.
 // Garder CACHE_VERSION en accord avec js/version.js.
-const CACHE_VERSION = "ifutiball-v31";
+const CACHE_VERSION = "ifutiball-v32";
 // Cache données PERSISTANT (étape 7, lenteur A15) : les gros fichiers
 // de données (atlas logos/portraits, base joueurs) vivent ici et ne
 // sont PAS purgés à chaque nouvelle version. Servis en
