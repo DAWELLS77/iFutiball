@@ -68,6 +68,11 @@ export let COMP_LOGO_INDEX = {}, COMP_LOGO_COLS = 0, COMP_LOGO_ROWS = 0;
 export let compLogoAtlasUrl = null;
 export let compLogosReady = false;
 export let COMP_LOGO_COVERAGE = null;
+export let PRESSE_LOGO_INDEX = {}, PRESSE_LOGO_COLS = 0, PRESSE_LOGO_ROWS = 0;
+export let presseLogoAtlasUrl = null;
+export let presseLogosReady = false;
+export let PRESSE_LOGO_COVERAGE = null;
+let presseLogosPromise = null;
 export let CLUB_HONOURS = {};
 export let PORTRAIT_INDEX = {}, PORTRAIT_COLS = 0, PORTRAIT_ROWS = 0;
 export let portraitAtlasUrl = null;
@@ -134,6 +139,25 @@ export async function initCompetitionLogos() {
     compLogoAtlasUrl = await base64BlobUrl(mod.COMP_LOGO_ATLAS);
     loadAtlasImage(compLogoAtlasUrl, () => { compLogosReady = true; scheduleAtlasRender(); });
   } catch { compLogosReady = false; }
+}
+// Presse (2026-12-22) : atlas chargé UNIQUEMENT à l'ouverture de
+// l'écran Presse ou de la cérémonie, jamais au démarrage ni au
+// repos — fluidité A15 d'abord, comme Dawells l'a exigé.
+export function initPresseLogos() {
+  if (!presseLogosPromise) {
+    presseLogosPromise = (async () => {
+      try {
+        const mod = await import("./data-presse-logos.js");
+        PRESSE_LOGO_INDEX = mod.PRESSE_LOGO_INDEX || {};
+        PRESSE_LOGO_COLS = mod.PRESSE_LOGO_COLS || 0;
+        PRESSE_LOGO_ROWS = mod.PRESSE_LOGO_ROWS || 0;
+        PRESSE_LOGO_COVERAGE = mod.PRESSE_LOGO_COVERAGE || null;
+        presseLogoAtlasUrl = await base64BlobUrl(mod.PRESSE_LOGO_ATLAS);
+        loadAtlasImage(presseLogoAtlasUrl, () => { presseLogosReady = true; scheduleAtlasRender(); });
+      } catch { presseLogosReady = false; }
+    })();
+  }
+  return presseLogosPromise;
 }
 export async function initHonours() {
   try {
@@ -330,6 +354,25 @@ export function compLogoHtml(logoId, name, size) {
 }
 export function compTitleHtml(logoId, name, size) {
   return `<span class="comp-title">${compLogoHtml(logoId, name, size || 44)}<strong>${esc(name)}</strong></span>`;
+}
+
+// Vrai logo de média presse (cellules 2:1, fond blanc : les
+// wordmarks de journaux sont pensés pour le papier). Repli : badge
+// généré avec les initiales si l'atlas n'est pas encore prêt.
+export function presseLogoHtml(mediaId, name, width) {
+  const w = width || 112;
+  const h = Math.round(w / 2);
+  const index = mediaId ? PRESSE_LOGO_INDEX[mediaId] : undefined;
+  if (index !== undefined && presseLogosReady && presseLogoAtlasUrl) {
+    const col = index % PRESSE_LOGO_COLS;
+    const row = Math.floor(index / PRESSE_LOGO_COLS);
+    const style = `width:${w}px;height:${h}px;background-image:url(${presseLogoAtlasUrl});background-size:${PRESSE_LOGO_COLS * w}px ${PRESSE_LOGO_ROWS * h}px;background-position:${-col * w}px ${-row * h}px`;
+    return `<div class="presse-logo" style="${style}" role="img" aria-label="Logo ${esc(name)}"></div>`;
+  }
+  const initials = String(name || "?").split(/\s+/)
+    .filter((word) => /^[A-Za-zÀ-ÿ]/.test(word)).slice(0, 2)
+    .map((word) => word[0].toUpperCase()).join("") || "?";
+  return `<div class="presse-logo presse-logo-fallback" style="width:${w}px;height:${h}px" aria-hidden="true"><span>${esc(initials)}</span></div>`;
 }
 
 // Vrai palmarès des grands clubs européens (data-honours.js, chiffres
@@ -1210,6 +1253,7 @@ export const routes = {
   mercato: { load: () => import("./screen-mercato.js"), fn: "viewMercato" },
   monde: { load: () => import("./screen-monde.js"), fn: "viewWorld" },
   ceremonie: { load: () => import("./screen-monde.js"), fn: "viewCeremony" },
+  presse: { load: () => import("./screen-presse.js"), fn: "viewPresse" },
   vestiaire: { load: () => import("./screen-vestiaire.js"), fn: "viewVestiaire" },
   "bilan-saison": { load: () => import("./screen-monde.js"), fn: "viewSeasonReview" },
   "mon-effectif": { load: () => import("./screen-mercato.js"), fn: "viewMySquad" },

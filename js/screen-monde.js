@@ -1,5 +1,5 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
-import { monthProgressHtml, seasonEnvelopeEUR, prepareSeasonReview, applySeasonReview, standings, clubLeagueId, userLeaguePosition, NATIONAL_TEAMS, LEAGUE_PAIRS, teamMorale, monthOfRound, nextCeremonyRound, ROUNDS_PER_MONTH, ensureMonthlyAwardsData, computeScorers, ownerObjectives, applyCoachVote, COMP_LOGO_COVERAGE, LEAGUES, app, career, closeSheet, clubAnywhere, coachAvatarHtml, compLogoHtml, compTitleHtml, currentLeagueOfClub, currentWindow, dataCrestHtml, ensureBudget, ensurePlayers, ensurePortraitAtlas, ensureSquad, ensureWorld, esc, evaluateMissions, findCoach, findLeague, findScenario, formatEUR, leaguesByDivision, matchOutcome, myClubInfo, openSheet, persist, playedThisSeason, playedTotal, render, renewMissions, seasonLabel, showToast, viewNeedCareer, worldSummaryHtml } from "./app.js";
+import { monthProgressHtml, seasonEnvelopeEUR, prepareSeasonReview, applySeasonReview, standings, clubLeagueId, userLeaguePosition, NATIONAL_TEAMS, LEAGUE_PAIRS, teamMorale, monthOfRound, nextCeremonyRound, ROUNDS_PER_MONTH, ensureMonthlyAwardsData, computeScorers, ownerObjectives, applyCoachVote, COMP_LOGO_COVERAGE, LEAGUES, app, career, closeSheet, clubAnywhere, coachAvatarHtml, compLogoHtml, compTitleHtml, initPresseLogos, presseLogoHtml, currentLeagueOfClub, currentWindow, dataCrestHtml, ensureBudget, ensurePlayers, ensurePortraitAtlas, ensureSquad, ensureWorld, esc, evaluateMissions, findCoach, findLeague, findScenario, formatEUR, leaguesByDivision, matchOutcome, myClubInfo, openSheet, persist, playedThisSeason, playedTotal, render, renewMissions, seasonLabel, showToast, viewNeedCareer, worldSummaryHtml } from "./app.js";
 import { playerAvatarHtml } from "./screen-players.js";
 
 /* ---------- Monde vivant (étape 8) ---------- */
@@ -129,7 +129,7 @@ export function votesHtml(award) {
       ${row("👥", "Vestiaire", voix.vestiaire)}
       ${row("👔", "Direction", voix.direction)}
       ${row("📣", "Fans (sur les réseaux)", voix.fans)}
-      ${row("📰", "Presse", voix.presse)}
+      ${voix.presse ? `<p style="margin:6px 0">${voix.presse.mediaId ? `<span class="presse-voice-logo">${presseLogoHtml(voix.presse.mediaId, voix.presse.mediaNom || "Presse", 84)}</span>` : "📰 "}<strong>${esc(voix.presse.mediaNom ? `Presse — ${voix.presse.mediaNom}` : "Presse")}</strong> : ${esc(voix.presse.name)}<br><small class="club-meta">${esc(voix.presse.raison || "")}</small></p>` : ""}
       ${b.entraineur ? row("🧠", "Toi, l'entraîneur", b.entraineur)
         : `<div class="field"><label for="vote-${kind}">🧠 Ton vote d'entraîneur</label>
            <select id="vote-${kind}">
@@ -160,6 +160,7 @@ export function liveTopHtml(mod) {
     ${topScorersHtml(fake, "assists")}`;
 }
 export async function viewCeremony() {
+  initPresseLogos();
   if (!career) { viewNeedCareer("🎉 Cérémonie du mois", "Tous les 5 matchs, un mois passe dans ta carrière : meilleurs buteurs actualisés et récompenses du mois."); return; }
   ensureWorld();
   app.innerHTML = `<h1>🎉 Cérémonie du mois</h1>

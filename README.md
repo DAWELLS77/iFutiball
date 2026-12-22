@@ -188,3 +188,21 @@ propre à l'ouverture ; valeurs différenciées (âge continu, prestige du
 numéro, qualité des sous-postes) ; âge de Mbappé corrigé à 27 ans
 (base joueurs renommée data-players-v2.js pour contourner le cache
 données) ; textes des cartes qui se replient au lieu de se tronquer.
+
+**Presse sportive européenne (2026-12-22, Portugal inclus)** : 21 vrais
+médias des 6 championnats suivis — Angleterre (BBC Sport, Sky Sports,
+The Athletic, talkSPORT), Espagne (Marca, AS, Mundo Deportivo, Sport),
+Italie (La Gazzetta dello Sport, Corriere dello Sport, Tuttosport),
+Allemagne (Bild, Kicker, Sky Sport Deutschland), France (L'Équipe,
+RMC Sport, Foot Mercato), Portugal (A Bola, Record, O Jogo,
+Maisfutebol) — avec leurs vrais logos (21/21, atlas WebP chargé
+seulement à l'ouverture de l'écran Presse ou de la cérémonie, jamais
+au démarrage), leur ligne éditoriale et leur logique de vote propre
+(Marca pro-Real, Mundo Deportivo pro-Barça, A Bola plutôt Benfica,
+O Jogo plutôt Porto, Bild sensationnel, The Athletic analytique…).
+La voix presse du vote du joueur du mois est portée par un média du
+championnat de Dawells, en rotation mois après mois. Écran Presse
+dédié dans le menu. Scénarios de presse : plus tard, à la demande de
+Dawells. Logos et noms : marques de leurs propriétaires, jeu de fan
+non commercial, sources sites officiels des médias et Wikimedia,
+aucun asset Konami, retrait sur demande.

@@ -34,6 +34,7 @@
 // 7 MG, 8 MD, 9 AG, 10 AD, 11 SA, 12 BU.
 
 import { clubBudgetEUR, formatEUR, seededRng } from "./mercato.js";
+import { presseVoiceMedia, presseVoteReason, presseVoteWeight } from "./presse.js";
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 const roundTo = (v, step) => Math.round(v / step) * step;
@@ -890,8 +891,15 @@ export function computeMonthlyVotes({ career, award, periodScorers, seasonScorer
         voix: { vestiaire: null, direction: null, fans: null, presse: null },
         entraineur: null, winner: null };
     }
-    // Presse : les stats pures, rien d'autre.
-    const pressePick = pickWeighted(candidates, periodScore,
+    // Presse : la voix du média du championnat ce mois-ci (rotation
+    // déterministe), avec sa ligne propre — Marca pousse le Real,
+    // Bild le sensationnel, The Athletic les passeurs et les jeunes.
+    // Hors des 6 championnats suivis : stats pures, comme avant.
+    const presseMedia = presseVoiceMedia(
+      career.club && career.club.leagueId,
+      award && award.season, award && award.round);
+    const pressePick = pickWeighted(candidates,
+      (r) => presseVoteWeight(presseMedia, r),
       `${seedBase}|presse|${scope}`);
     // Fans : le chouchou d'abord, sinon celui qui les a fait vibrer.
     let fansPick = candidates.find((r) => r.key === vestiaire.fansFavoriteKey) || null;
@@ -958,8 +966,11 @@ export function computeMonthlyVotes({ career, award, periodScorers, seasonScorer
           ? `Les propriétaires veulent un visage pour le projet : ${directionPick.name}.`
           : `La direction vote pour la star, ${directionPick.name} : c'est lui qui vend des maillots.`),
         fans: voiceOf(fansPick, fansRaison),
-        presse: voiceOf(pressePick,
-          `La presse suit les chiffres : ${pressePick.goals} but(s), ${pressePick.assists} passe(s) ce mois-ci pour ${pressePick.name}.`),
+        presse: pressePick ? {
+          ...voiceOf(pressePick, presseVoteReason(presseMedia, pressePick)),
+          mediaId: presseMedia ? presseMedia.id : null,
+          mediaNom: presseMedia ? presseMedia.nom : null,
+        } : null,
       },
       entraineur: null,
       winner: null,

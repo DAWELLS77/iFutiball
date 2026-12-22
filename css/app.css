@@ -464,3 +464,25 @@ button.club-row { cursor: pointer; }
 .player-row { contain-intrinsic-size: auto 104px; }
 .club-row { contain-intrinsic-size: auto 96px; }
 .stat-box span { overflow-wrap: anywhere; }
+
+/* Presse sportive européenne (2026-12-22) : logos wordmark 2:1 sur
+   fond blanc (pensés pour le papier), lignes par championnat. */
+.presse-logo {
+  flex: 0 0 auto; display: inline-grid; place-items: center;
+  background-color: #fff; background-repeat: no-repeat;
+  border-radius: 10px; overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.18);
+}
+.presse-logo-fallback {
+  background: linear-gradient(150deg, var(--blue), #05070d 170%);
+  color: #fff; font-weight: 800;
+}
+.presse-row {
+  display: flex; align-items: center; gap: 14px;
+  padding: 10px 4px; border-bottom: 1px solid rgba(34, 48, 110, .45);
+  content-visibility: auto; contain-intrinsic-size: auto 76px;
+}
+.presse-row:last-child { border-bottom: 0; }
+.presse-row-active { outline: 1px solid rgba(255, 179, 0, .55); border-radius: 12px; }
+.presse-row .club-info small { display: block; }
+.presse-voice-logo { vertical-align: middle; margin-right: 8px; }
