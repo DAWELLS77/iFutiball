@@ -15,7 +15,7 @@
 // - skipWaiting + clients.claim : le nouveau SW prend le contrôle dès
 //   l'installation ; le script inline de index.html écoute
 //   controllerchange et recharge une fois (voir index.html).
-const CACHE_VERSION = "ifutiball-v27";
+const CACHE_VERSION = "ifutiball-v28";
 // Cache données PERSISTANT (étape 7, lenteur A15) : les gros fichiers
 // de données (atlas logos/portraits, base joueurs) vivent ici et ne
 // sont PAS purgés à chaque nouvelle version. Servis en
@@ -61,10 +61,12 @@ const OPTIONAL = [
   "js/screen-divers.js",
   "js/screen-monde.js",
   "js/screen-vestiaire.js",
-  "icons/logo.svg",
-  "icons/logo-small.svg",
-  "icons/icon.svg",
-  "icons/icon-maskable.svg",
+  // v28 : nouveau logo officiel (blason or), nouvelles adresses pour
+  // ne jamais resservir l'ancien logo depuis le cache precedent.
+  "icons/logo-or.svg",
+  "icons/logo-or-small.svg",
+  "icons/icon-or.svg",
+  "icons/icon-or-maskable.svg",
   "icons/icon-192.png",
   "icons/icon-512.png",
   "icons/icon-maskable-512.png",
