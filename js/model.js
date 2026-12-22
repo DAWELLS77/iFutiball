@@ -188,6 +188,12 @@ export function createCareer({ manager, clubName, color, difficulty, seasonStart
     fired: false,
     // Étape 11 : les camps vivants (presse, direction, fans).
     camps: defaultCamps(),
+    // Étape 12 : amicaux de pré-saison simulés (générés une fois par
+    // saison par calendrier.js, avant la journée 1).
+    preseason: null,
+    // Étape 12 : historique de la grande cérémonie annuelle
+    // (Ballon d'Or et récompenses), conservé entre les saisons.
+    annualAwards: [],
   };
 }
 
@@ -196,7 +202,7 @@ export function seasonLabel(career) {
   return `${start}-${start + 1}`;
 }
 
-export function createMatch({ opponent, venue, date, matchday, competition, opponentLeagueId, opponentClubId }) {
+export function createMatch({ opponent, venue, date, matchday, competition, opponentLeagueId, opponentClubId, season, kind, generated }) {
   return {
     id: uid(),
     opponent: String(opponent || "").trim(),
@@ -206,6 +212,11 @@ export function createMatch({ opponent, venue, date, matchday, competition, oppo
     date: String(date || "").trim(),
     matchday: String(matchday || "").trim(),
     competition: String(competition || "").trim(),
+    // Étape 12 : saison du match et origine (généré en un tap depuis
+    // son championnat, ou saisi à la main) pour un calendrier propre.
+    season: Number.isInteger(season) && season > 0 ? season : null,
+    kind: typeof kind === "string" && kind ? kind : null,
+    generated: Boolean(generated),
     played: false,
     scoreFor: null,
     scoreAgainst: null,
@@ -549,6 +560,17 @@ export function normalizeCareer(raw) {
   career.camps = raw.camps && typeof raw.camps === "object"
     ? JSON.parse(JSON.stringify(raw.camps)) : defaultCamps();
   ensureCamps(career);
+  // Étape 12 : pré-saison relue si cohérente, sinon régénérée à la
+  // prochaine ouverture du calendrier (saison pas encore commencée).
+  career.preseason = raw.preseason && typeof raw.preseason === "object" &&
+    Number.isInteger(raw.preseason.season) &&
+    Array.isArray(raw.preseason.matches)
+    ? JSON.parse(JSON.stringify(raw.preseason)) : null;
+  career.annualAwards = Array.isArray(raw.annualAwards)
+    ? JSON.parse(JSON.stringify(raw.annualAwards))
+        .filter((a) => a && Number.isInteger(a.season) &&
+          Array.isArray(a.categories))
+    : [];
   career.mercato.fans = Number.isFinite(career.mercato.fans)
     ? Math.max(0, Math.min(100, career.mercato.fans)) : 55;
   for (const k of ["targets", "transfers", "offers", "events",

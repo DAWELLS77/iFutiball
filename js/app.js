@@ -22,6 +22,10 @@ export let formatEUR, clubBudgetEUR, startingBudgetEUR, seasonEnvelopeEUR, playe
 // Étape 11 : les camps vivants (presse, direction, fans), module
 // chargé à la demande comme les autres logiques, rien au démarrage.
 export let ensureCamps, campsAfterMatch, campsBeforeMatch, buildConference, applyConferenceAnswers, applyCampDecision, blockProgress, mediaCredibility, journalistForMedia, FAN_ARCHETYPES, JOURNALIST_STYLES;
+// Étape 12 : calendrier facile, pré-saison simulée, cérémonies de
+// tirages. Module chargé à la demande, rien au démarrage.
+export let buildLeagueFixtures, cleanUpcomingOrder, moveUpcomingMatch, searchSameLeague, ensurePreseasonData, competitionCeremony, computeAnnualAwards, SEASON_TARGET_MATCHES;
+export let coachOfClub;
 export let logicReady = false;
 export let logicPromise = null;
 export function ensureLogic() {
@@ -30,8 +34,8 @@ export function ensureLogic() {
     logicPromise = Promise.all([
       import("./mercato.js"), import("./world.js"),
       import("./monthly.js"), import("./vestiaire.js"),
-      import("./camps.js"),
-    ]).then(([mercato, world, monthly, vestiaire, camps]) => {
+      import("./camps.js"), import("./calendrier.js"),
+    ]).then(([mercato, world, monthly, vestiaire, camps, calendrier]) => {
       ({ formatEUR, clubBudgetEUR, startingBudgetEUR, seasonEnvelopeEUR,
         playerValueEUR, askingPriceEUR, isStar, windowState, windowId,
         evaluateOffer, analyzeSquad, directionPriority, generateIncomingOffers,
@@ -43,7 +47,8 @@ export function ensureLogic() {
         ensureInternationalWorld, teamMorale, nextInternationalEvent,
         internationalClashForMatch, monthOfRound, nextCeremonyRound,
         ROUNDS_PER_MONTH } = world);
-      ({ ensureMonthlyAwardsData, computeScorers, parseScorersText } = monthly);
+      ({ ensureMonthlyAwardsData, computeScorers, parseScorersText,
+        coachOfClub } = monthly);
       ({ COACH_STYLES_TERRAIN, COACH_STYLES_HORS, findStyleTerrain,
         findStyleHors, playerMatchesStyle, styleRecruitmentBonus, suggestedShirt,
         shirtCoherence, validateDossards, OWNER_TYPES, findOwnerType, defaultOwners,
@@ -55,6 +60,10 @@ export function ensureLogic() {
         applyConferenceAnswers, applyCampDecision, blockProgress,
         mediaCredibility, journalistForMedia, FAN_ARCHETYPES,
         JOURNALIST_STYLES } = camps);
+      ({ buildLeagueFixtures, cleanUpcomingOrder, moveUpcomingMatch,
+        searchSameLeague, ensurePreseason: ensurePreseasonData,
+        competitionCeremony, computeAnnualAwards,
+        SEASON_TARGET_MATCHES } = calendrier);
       logicReady = true;
     });
   }
@@ -687,6 +696,134 @@ export function ensureWorld() {
   }
   return changed;
 }
+// Étape 12 : amicaux de pré-saison simulés, une fois par saison,
+// avant la journée 1. Prestige selon les résultats de la saison
+// précédente. Retourne true si l'état a changé (à sauvegarder).
+export function ensurePreseason() {
+  if (!career || !logicReady || !ensurePreseasonData) return false;
+  const before = career.preseason;
+  ensureWorld();
+  const { club, league } = myClubInfo();
+  const preseason = ensurePreseasonData(career, LEAGUES, {
+    clubForce: club.force, leagueId: league.id,
+    playedThisSeason: playedThisSeason(),
+  });
+  return preseason !== before;
+}
+export function preseasonSummaryHtml() {
+  if (!career || !logicReady) return "";
+  ensureBudget();
+  const changed = ensurePreseason();
+  if (changed) persist();
+  const p = career.preseason;
+  if (!p || p.skipped || !p.matches.length) return "";
+  return `<section class="card">
+    <h2 style="margin-top:0">🌴 ${esc(p.label)} — amicaux de pré-saison</h2>
+    <p class="club-meta" style="margin-top:0">${esc(p.basedOn)}.
+    Simulés avant la journée 1, ils ne comptent ni dans les 20 matchs ni dans les blocs de 5.</p>
+    ${p.matches.map((m) => `<p style="margin:6px 0">${m.venue === "domicile" ? "🏠" : "✈️"}
+      <strong>${esc(career.club.name)} ${m.scoreFor}–${m.scoreAgainst} ${esc(m.opponent)}</strong>
+      <small class="club-meta">${esc(m.date)}${m.gateEUR ? ` · billetterie +${formatEUR(m.gateEUR)}` : ""}</small></p>`).join("")}
+    <p style="margin:8px 0 0">${esc(p.summary)}${p.fansDelta ? ` Fans ${p.fansDelta > 0 ? "+" : ""}${p.fansDelta}.` : ""}</p>
+    <p class="club-meta">${esc(p.pressLine || "")}</p>
+  </section>`;
+}
+// Étape 12 : grande cérémonie annuelle (Ballon d'Or, récompenses,
+// équipe de l'année). Lauréats calculés sur les stats et résultats
+// simulés de la saison, NEUTRALITÉ totale (Dawells) : ni le coach ni
+// ses joueurs ne sont favorisés ni garantis dans les listes ; tout
+// dépend des résultats, comme pour les autres clubs. Saison pas
+// terminée : aperçu provisoire non sauvegardé. Saison terminée :
+// cérémonie figée dans l'historique career.annualAwards.
+export async function ensureAnnualAwards() {
+  if (!career || !logicReady || !computeAnnualAwards) return null;
+  ensureWorld();
+  const stored = (career.annualAwards || [])
+    .find((a) => a.season === career.season);
+  if (stored) return { awards: stored, stored: true };
+  const mod = await ensurePlayers();
+  const world = career.world;
+  const leagueId = career.club.clubId
+    ? clubLeagueId(world, career.club.clubId) : null;
+  if (!leagueId) return null;
+  const rows = standings(world, LEAGUES, leagueId);
+  const rowByClub = new Map(rows.map((r) => [r.clubId, r]));
+  const trophiesByClub = new Map();
+  for (const comp of world.competitions || []) {
+    if (comp.winner) {
+      trophiesByClub.set(comp.winner,
+        (trophiesByClub.get(comp.winner) || 0) + 1);
+    }
+  }
+  const tally = mod
+    ? computeScorers(career, mod, 1, Math.max(1, world.round))
+    : { scorers: [], assisters: [] };
+  const statsByKey = new Map();
+  for (const entry of [...(tally.scorers || []), ...(tally.assisters || [])]) {
+    statsByKey.set(entry.key, entry);
+  }
+  const candidates = [];
+  const seen = new Set();
+  const addCandidate = (player, clubId) => {
+    if (!player || seen.has(player.key)) return;
+    seen.add(player.key);
+    const stats = statsByKey.get(player.key) || {};
+    const row = rowByClub.get(clubId) || {};
+    candidates.push({
+      key: player.key, name: player.name, clubId, leagueId,
+      pos: player.pos ?? stats.pos ?? null,
+      age: player.age || stats.age || null,
+      nat: player.nat || stats.nat || "",
+      shirt: player.shirt || stats.shirt || null,
+      portrait: player.portrait ?? stats.portrait ?? null,
+      goals: stats.goals || 0, assists: stats.assists || 0,
+      clubPoints: row.points || 0, clubGa: row.ga ?? 34,
+      clubRank: row.rank || null,
+      trophies: trophiesByClub.get(clubId) || 0,
+      mine: clubId === career.club.clubId,
+    });
+  };
+  // Tous les clubs du championnat à égalité, le sien compris sans
+  // aucun bonus : la neutralité commence par le pool de candidats.
+  if (mod) {
+    for (const row of rows) {
+      for (const player of mod.squadOf(row.clubId) || []) {
+        addCandidate(player, row.clubId);
+      }
+    }
+  }
+  // Buteurs saisis / collection hors base : éligibles par leurs stats.
+  for (const entry of statsByKey.values()) {
+    addCandidate(entry, entry.clubId);
+  }
+  const coaches = rows.map((row) => {
+    const isMe = row.clubId === career.club.clubId;
+    const coach = isMe ? null : coachOfClub(row.club);
+    return {
+      key: isMe ? "coach-moi" : `coach-${row.clubId}`,
+      name: isMe ? career.manager
+        : (coach ? coach.nom : `Le staff de ${row.club.nom}`),
+      coachId: coach ? coach.id : null,
+      clubId: row.clubId, clubForce: row.club.force || 2.5,
+      points: row.points, rank: row.rank,
+      trophies: trophiesByClub.get(row.clubId) || 0,
+      mine: isMe,
+    };
+  });
+  const seasonDone = world.completed || world.pendingReview ||
+    world.round >= SEASON_TARGET_MATCHES;
+  const awards = computeAnnualAwards({
+    season: career.season, round: world.round,
+    candidates, coaches, provisional: !seasonDone,
+  });
+  if (seasonDone) {
+    career.annualAwards = [...(career.annualAwards || []), awards]
+      .slice(-20);
+    await persist();
+    return { awards, stored: true };
+  }
+  return { awards, stored: false };
+}
 export function worldSummaryHtml() {
   if (!career || !logicReady) return "";
   ensureWorld();
@@ -745,6 +882,14 @@ export function ensureBudget() {
     budget = Math.max(budget, career.contract.budgetGarantiEUR || 0);
   }
   career.mercato.budgetEUR = budget;
+  // Étape 12 : billetterie de pré-saison en attente si les amicaux
+  // ont été simulés avant l'attribution du budget.
+  if (career.preseason && career.preseason.gatePendingEUR) {
+    career.mercato.budgetEUR += career.preseason.gatePendingEUR;
+    career.mercato.gateTotalEUR =
+      (career.mercato.gateTotalEUR || 0) + career.preseason.gatePendingEUR;
+    career.preseason.gatePendingEUR = 0;
+  }
   return true;
 }
 // Effectif initial : celui du club dans la base joueurs si club
@@ -1181,6 +1326,7 @@ export function viewHome() {
       : `<p class="lead" style="margin:0">Aucun match à venir. Ajoute ton prochain match à ton calendrier.</p>
          <div class="match-actions"><a class="btn btn-primary" href="#/calendrier">📅 Ajouter un match</a></div>`}
     </section>
+    ${preseasonSummaryHtml()}
     ${vestiaireSummaryHtml()}
     ${missionsSummaryHtml()}
     ${worldSummaryHtml()}
@@ -1277,6 +1423,8 @@ export const routes = {
   mercato: { load: () => import("./screen-mercato.js"), fn: "viewMercato" },
   monde: { load: () => import("./screen-monde.js"), fn: "viewWorld" },
   ceremonie: { load: () => import("./screen-monde.js"), fn: "viewCeremony" },
+  tirage: { load: () => import("./screen-tirages.js"), fn: "viewTirage" },
+  "ballon-or": { load: () => import("./screen-tirages.js"), fn: "viewAnnualAwards" },
   presse: { load: () => import("./screen-presse.js"), fn: "viewPresse" },
   vestiaire: { load: () => import("./screen-vestiaire.js"), fn: "viewVestiaire" },
   "bilan-saison": { load: () => import("./screen-monde.js"), fn: "viewSeasonReview" },
@@ -1395,7 +1543,7 @@ window.addEventListener("hashchange", render);
       if (!career.mercato.squadInitialized && playedThisSeason() > 0) {
         await ensureSquad();
       }
-      if (ensureBudget() || ensureWorld()) persist();
+      if (ensureBudget() || ensureWorld() || ensurePreseason()) persist();
     }
     if ((location.hash.replace("#/", "") || "accueil").startsWith("accueil")) render();
   }).catch(() => {});

@@ -1,5 +1,5 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
-import { monthProgressHtml, seasonEnvelopeEUR, prepareSeasonReview, applySeasonReview, standings, clubLeagueId, userLeaguePosition, NATIONAL_TEAMS, LEAGUE_PAIRS, teamMorale, monthOfRound, nextCeremonyRound, ROUNDS_PER_MONTH, ensureMonthlyAwardsData, computeScorers, ownerObjectives, applyCoachVote, COMP_LOGO_COVERAGE, LEAGUES, app, career, closeSheet, clubAnywhere, coachAvatarHtml, compLogoHtml, compTitleHtml, initPresseLogos, presseLogoHtml, currentLeagueOfClub, currentWindow, dataCrestHtml, ensureBudget, ensurePlayers, ensurePortraitAtlas, ensureSquad, ensureWorld, esc, evaluateMissions, findCoach, findLeague, findScenario, formatEUR, leaguesByDivision, matchOutcome, myClubInfo, openSheet, persist, playedThisSeason, playedTotal, render, renewMissions, seasonLabel, showToast, viewNeedCareer, worldSummaryHtml, ensureCamps, buildConference, applyConferenceAnswers, blockProgress, seasonMatchesChronological, sheetBody } from "./app.js";
+import { monthProgressHtml, seasonEnvelopeEUR, prepareSeasonReview, applySeasonReview, standings, clubLeagueId, userLeaguePosition, NATIONAL_TEAMS, LEAGUE_PAIRS, teamMorale, monthOfRound, nextCeremonyRound, ROUNDS_PER_MONTH, ensureMonthlyAwardsData, computeScorers, ownerObjectives, applyCoachVote, COMP_LOGO_COVERAGE, LEAGUES, app, career, closeSheet, clubAnywhere, coachAvatarHtml, compLogoHtml, compTitleHtml, initPresseLogos, presseLogoHtml, currentLeagueOfClub, currentWindow, dataCrestHtml, ensureAnnualAwards, ensureBudget, ensurePlayers, ensurePortraitAtlas, ensureSquad, ensureWorld, esc, evaluateMissions, findCoach, findLeague, findScenario, formatEUR, leaguesByDivision, matchOutcome, myClubInfo, openSheet, persist, playedThisSeason, playedTotal, render, renewMissions, seasonLabel, showToast, viewNeedCareer, worldSummaryHtml, ensureCamps, buildConference, applyConferenceAnswers, blockProgress, seasonMatchesChronological, sheetBody } from "./app.js";
 import { playerAvatarHtml } from "./screen-players.js";
 
 /* ---------- Monde vivant (étape 8) ---------- */
@@ -14,6 +14,9 @@ export function competitionHtml(comp) {
     <h2 style="margin-top:0">${compTitleHtml(comp.id, comp.nom, 52)}</h2>
     <p class="club-meta">${comp.participants.length} clubs · élimination directe simulée selon la force et la forme des équipes. Ton club n'a aucun pouvoir sur ces résultats.</p>
     ${comp.winner ? `<p><strong>🏆 Vainqueur : ${esc(clubNameById(comp.winner))}</strong></p>` : ""}
+    <div class="match-actions">
+      <a class="btn btn-primary btn-small" href="#/tirage?${esc(comp.id)}">🎲 Cérémonie : tirage en direct & résultats</a>
+    </div>
     ${comp.rounds.map((round) => `
       <h3>${esc(round.label)}</h3>
       <div class="bracket">
@@ -39,6 +42,9 @@ export function internationalCompetitionHtml(comp) {
     <p class="club-meta">${comp.participants.length} nations · ${esc(comp.start)} → ${esc(comp.end)} ·
     élimination directe simulée selon la force et la forme des sélections. Équipes nationales inutilisables : tu subis les convocations, l'indisponibilité et l'humeur au retour.</p>
     <p><strong>${status}</strong></p>
+    <div class="match-actions">
+      <a class="btn btn-primary btn-small" href="#/tirage?intl:${esc(comp.id)}">🎲 Cérémonie : tirage en direct & résultats</a>
+    </div>
     <p class="club-meta">Participants : ${comp.participants.map((n) =>
       myNations.has(n) ? `<strong>${esc(n)}</strong>` : esc(n)).join(" · ")}</p>
     ${comp.rounds.map((round) => `
@@ -433,6 +439,28 @@ export function viewWorld(param) {
          à la cérémonie du premier mois. Encore ${Math.max(0, ROUNDS_PER_MONTH - world.round)} match(s) à jouer.</section>`}
       <div class="match-actions"><a class="btn btn-ghost btn-small" href="#/ceremonie">🎉 Cérémonie du mois et lauréats</a></div>`;
     })()}
+    <h2>🏆 Ballon d'Or & récompenses de l'année</h2>
+    <section class="card">
+      <p class="lead" style="margin-top:0">La grande soirée de fin de saison : Ballon d'Or,
+      joueur, défenseur, milieu, attaquant et entraîneur de l'année, équipe de l'année.
+      Révélations une à une, en direct. Jeu neutre : personne n'est favorisé ni garanti
+      dans les listes, tout dépend des résultats.</p>
+      <div class="match-actions">
+        <a class="btn btn-primary btn-small" href="#/ballon-or">🏆 Assister à la cérémonie</a>
+      </div>
+    </section>
+    <h2>🎲 Cérémonies tirages & trophées</h2>
+    <section class="card">
+      <p class="lead" style="margin-top:0">Va regarder le tirage en direct, affiche par affiche,
+      ou les résultats et le vainqueur, quand tu veux. Simulation selon force et forme :
+      ton club n'a aucun pouvoir sur ces résultats.</p>
+      <div class="match-actions">
+        ${world.competitions.filter((c) => c.type === "europe").map((c) =>
+          `<a class="btn btn-ghost btn-small" href="#/tirage?${esc(c.id)}">${compLogoHtml(c.id, c.nom, 28)} ${esc(c.nom)}${c.winner ? ` · 🏆 ${esc(clubNameById(c.winner))}` : ""}</a>`).join("")}
+        ${intlComps.map((c) =>
+          `<a class="btn btn-ghost btn-small" href="#/tirage?intl:${esc(c.id)}">${compLogoHtml(c.slug, c.nom, 28)} ${esc(c.nom)}${c.winner ? ` · 🏆 ${esc(c.winner)}` : ""}</a>`).join("")}
+      </div>
+    </section>
     <h2>🏆 Coupes & Europe simulées</h2>
     <div class="field"><label for="world-comp">Compétition</label>
       <select id="world-comp">
@@ -580,6 +608,7 @@ export async function viewSeasonReview() {
           ${dataCrestHtml(clubAnywhere(id).club, 32)}<span>${esc(clubNameById(id))}</span>
         </label>`).join("")}` : ""}
     </section>`).join("")}
+    <a class="btn btn-primary" href="#/ballon-or">🏆 Assister à la cérémonie du Ballon d'Or</a>
     <button class="btn btn-primary" id="validate-season" type="button">✅ Valider et commencer la nouvelle saison</button>
     <a class="btn btn-ghost" href="#/mercato">🔁 Retour au mercato</a>
     <p class="club-meta">Validation : compositions D1/D2 mises à jour et sauvegardées, nouvelle enveloppe en euros,
@@ -601,6 +630,9 @@ export async function viewSeasonReview() {
       }
     }
     const m = career.mercato;
+    // Étape 12 : figer la cérémonie annuelle avant que le monde ne
+    // soit régénéré pour la nouvelle saison (historique conservé).
+    try { await ensureAnnualAwards(); } catch { /* ne bloque jamais le bilan */ }
     const confidence = evaluateMissions(career).confidence;
     const { club: myClub, league: myLeague } = myClubInfo();
     const envelope = seasonEnvelopeEUR(myClub, myLeague, confidence,

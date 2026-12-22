@@ -222,3 +222,24 @@ pseudos récurrents (ultra, optimiste, analyste, troll…), humeur des
 réseaux. Les camps s'influencent (rumeur → fans agités → direction
 inquiète) et les décisions du coach ont des conséquences parfois
 différées. Module camps.js chargé à la demande, rien au démarrage.
+
+**Étape 12 — calendrier facile, pré-saison, cérémonies (2026-12-22)** :
+génération en un tap du calendrier contre les équipes de son
+championnat (20 matchs, journée par journée, ordre chronologique,
+aucun doublon, réordonnancement ↑ ↓, nettoyage de l'ordre), recherche
+d'adversaire allégée limitée par défaut à son championnat. Amicaux de
+pré-saison simulés avant la journée 1, prestige selon les résultats de
+la saison précédente (tournée de gala après un titre, préparation
+modeste après une saison difficile), billetterie et effets légers,
+hors des 20 matchs et des blocs de 5. Cérémonies des compétitions
+européennes et internationales : tirage en direct affiche par affiche
+(chapeaux, suspense, auto ou pas à pas, skippable), résultats et
+vainqueur, accessibles quand on veut depuis le Monde vivant. Grande
+cérémonie annuelle : Ballon d'Or, Joueur, Défenseur, Milieu,
+Attaquant et Entraîneur de l'année, Équipe de l'année, révélations une
+à une avec animations dorées, historique des lauréats conservé.
+Neutralité totale : ni le coach ni ses joueurs ne sont favorisés ni
+garantis dans les listes, tout dépend des résultats ; aucun bonus
+pour le club du joueur dans les coupes/Europe simulées. Modules
+calendrier.js et screen-tirages.js chargés à la demande, rien au
+démarrage.

@@ -492,14 +492,11 @@ function playCompetitionRound(career, leagues, comp) {
     if (match.winner || !match.home || !match.away) continue;
     const homeLeague = clubLeagueId(world, match.home);
     const awayLeague = clubLeagueId(world, match.away);
-    const moraleBoost = teamMorale(career).value * 0.04;
-    const withMorale = (clubId) => {
-      const club = clubs.get(clubId)?.club;
-      if (!club || clubId !== career.club.clubId || !moraleBoost) return club;
-      return { ...club, force: (club.force || 2.5) + moraleBoost };
-    };
+    // Étape 12, neutralité (Dawells) : aucun bonus pour le club du
+    // joueur dans les coupes/Europe simulées. Force et forme, pour
+    // tout le monde pareil — le jeu est neutre.
     const [hg, ag] = simulateScore(
-      withMorale(match.home), withMorale(match.away),
+      clubs.get(match.home)?.club, clubs.get(match.away)?.club,
       homeLeague ? world.tables[homeLeague]?.[match.home] : null,
       awayLeague ? world.tables[awayLeague]?.[match.away] : null, rng);
     match.hg = hg; match.ag = ag;

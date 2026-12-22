@@ -486,3 +486,78 @@ button.club-row { cursor: pointer; }
 .presse-row-active { outline: 1px solid rgba(255, 179, 0, .55); border-radius: 12px; }
 .presse-row .club-info small { display: block; }
 .presse-voice-logo { vertical-align: middle; margin-right: 8px; }
+
+/* Étape 12 : cérémonie des tirages, affiches révélées une à une. */
+.draw-reveal { animation: draw-pop .45s ease both; }
+.draw-reveal .crest { vertical-align: middle; }
+.draw-waiting { opacity: .75; text-align: center; }
+@keyframes draw-pop {
+  from { opacity: 0; transform: translateY(8px) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .draw-reveal { animation: none; }
+}
+
+/* Étape 12 : grande cérémonie annuelle, animations dorées légères
+   (transform/opacity seulement, fluides sur Galaxy A15). */
+.award-stage { position: relative; overflow: hidden; }
+.award-stage::before {
+  content: ""; position: absolute; inset: -40% -20% auto;
+  height: 70%; pointer-events: none;
+  background: radial-gradient(50% 100% at 50% 0%,
+    rgba(255, 201, 40, .28), transparent 70%);
+}
+.ballon-or-stage {
+  border-color: rgba(255, 201, 40, .65);
+  box-shadow: 0 0 26px rgba(255, 183, 0, .22);
+}
+.nominees {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px; position: relative;
+}
+.nominee {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  text-align: center; padding: 12px 8px; border-radius: 14px;
+  border: 1px solid var(--line); background: rgba(5, 7, 13, .35);
+  transition: opacity .5s ease, transform .5s ease;
+}
+.nominee-loser { opacity: .45; transform: scale(.97); }
+.nominee-winner {
+  border-color: #ffc928; transform: scale(1.04);
+  background: linear-gradient(165deg, rgba(255, 201, 40, .22), rgba(5, 7, 13, .4));
+  box-shadow: 0 0 22px rgba(255, 183, 0, .35);
+  animation: award-pop .7s cubic-bezier(.2, 1.4, .4, 1) both;
+}
+.award-ribbon {
+  background: linear-gradient(90deg, #ffb300, #ffe082);
+  color: #231a00; font-weight: 800; border-radius: 999px;
+  padding: 3px 12px; font-size: .82rem;
+}
+.award-announce { text-align: center; font-size: 1.08rem; margin: 14px 0 0; }
+.team-of-year {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px; position: relative;
+}
+.team-slot { display: flex; flex-direction: column; gap: 4px; }
+.team-slot > small { text-align: center; text-transform: uppercase; letter-spacing: .06em; }
+.confetti { position: fixed; inset: 0; pointer-events: none; z-index: 40; overflow: hidden; }
+.confetti span {
+  position: absolute; top: -12px; width: 8px; height: 13px;
+  background: linear-gradient(180deg, #ffe082, #ffb300);
+  animation: confetti-fall 3.2s ease-in both;
+}
+.confetti span:nth-child(3n) { background: linear-gradient(180deg, #00c2ff, #0066ff); }
+.confetti span:nth-child(4n) { background: linear-gradient(180deg, #fff, #a9b6d8); }
+@keyframes award-pop {
+  from { opacity: .4; transform: scale(.9); }
+  to { opacity: 1; transform: scale(1.04); }
+}
+@keyframes confetti-fall {
+  from { transform: translateY(0) rotate(0); opacity: 1; }
+  to { transform: translateY(105dvh) rotate(560deg); opacity: .15; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nominee-winner, .confetti span { animation: none; }
+  .confetti { display: none; }
+}
