@@ -15,18 +15,29 @@ const KEY = "carriere-v1";
 const LS_KEY = "ifutiball-carriere-v1";
 const LS_PORTRAITS_KEY = "ifutiball-portraits-v1";
 
+// v17 : connexion IndexedDB réutilisée. Avant, chaque opération
+// rouvrait la base, et les portraits personnalisés faisaient une
+// ouverture + une transaction PAR portrait au démarrage.
+let dbPromise = null;
 function idbOpen() {
-  return new Promise((resolve, reject) => {
-    if (typeof indexedDB === "undefined") return reject(new Error("no-idb"));
-    const req = indexedDB.open(DB_NAME, 2);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE);
-      if (!db.objectStoreNames.contains(DB_PORTRAITS)) db.createObjectStore(DB_PORTRAITS);
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
+  if (!dbPromise) {
+    dbPromise = new Promise((resolve, reject) => {
+      if (typeof indexedDB === "undefined") return reject(new Error("no-idb"));
+      const req = indexedDB.open(DB_NAME, 2);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE);
+        if (!db.objectStoreNames.contains(DB_PORTRAITS)) db.createObjectStore(DB_PORTRAITS);
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onclose = () => { dbPromise = null; };
+        resolve(db);
+      };
+      req.onerror = () => { dbPromise = null; reject(req.error); };
+    });
+  }
+  return dbPromise;
 }
 
 function idbOp(storeName, mode, run) {
@@ -35,8 +46,9 @@ function idbOp(storeName, mode, run) {
       new Promise((resolve, reject) => {
         const tx = db.transaction(storeName, mode);
         const req = run(tx.objectStore(storeName));
-        tx.oncomplete = () => { db.close(); resolve(req ? req.result : undefined); };
-        tx.onerror = () => { db.close(); reject(tx.error); };
+        tx.oncomplete = () => resolve(req ? req.result : undefined);
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error || new Error("idb-abort"));
       })
   );
 }
@@ -62,14 +74,17 @@ export async function loadCareer() {
 
 export async function saveCareer(career) {
   career.updatedAt = new Date().toISOString();
-  const snapshot = JSON.parse(JSON.stringify(career));
+  // v17 : une seule sérialisation (avant : stringify + parse +
+  // stringify, synchrone, à chaque action). Le texte sert au repli
+  // localStorage, l'objet parsé à IndexedDB.
+  const text = JSON.stringify(career);
   let saved = false;
   try {
-    await idbOp(DB_STORE, "readwrite", (s) => s.put(snapshot, KEY));
+    await idbOp(DB_STORE, "readwrite", (s) => s.put(JSON.parse(text), KEY));
     saved = true;
   } catch (_) { /* repli ci-dessous */ }
   try {
-    localStorage.setItem(LS_KEY, JSON.stringify(snapshot));
+    localStorage.setItem(LS_KEY, text);
     saved = true;
   } catch (_) { /* quota / mode privé */ }
   return saved;
@@ -86,14 +101,20 @@ export async function deleteCareer() {
 
 export async function loadCustomPortraits() {
   try {
-    const entries = await idbOp(DB_PORTRAITS, "readonly", (s) => s.getAllKeys())
-      .then(async (keys) => {
+    // v17 : une seule transaction, clés et valeurs en parallèle.
+    const db = await idbOpen();
+    const entries = await new Promise((resolve, reject) => {
+      const tx = db.transaction(DB_PORTRAITS, "readonly");
+      const store = tx.objectStore(DB_PORTRAITS);
+      const keysReq = store.getAllKeys();
+      const valsReq = store.getAll();
+      tx.oncomplete = () => {
         const out = {};
-        for (const k of keys || []) {
-          out[k] = await idbOp(DB_PORTRAITS, "readonly", (s) => s.get(k));
-        }
-        return out;
-      });
+        (keysReq.result || []).forEach((k, i) => { out[k] = valsReq.result[i]; });
+        resolve(out);
+      };
+      tx.onerror = () => reject(tx.error);
+    });
     if (entries && Object.keys(entries).length) return entries;
   } catch (_) { /* repli ci-dessous */ }
   try {

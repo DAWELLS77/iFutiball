@@ -66,12 +66,31 @@ function loadAtlasImage(url, onReady) {
   img.onload = onReady;
   img.src = url;
 }
+// v17 (lenteur A15) : avant, chaque atlas prêt (logos, portraits coachs,
+// logos compétitions, palmarès) déclenchait un render() complet, y compris
+// sur le Mercato (recherche 7 385 joueurs + 60 lignes reconstruites,
+// 4 fois de suite = écran figé). Maintenant : un seul re-rendu fusionné,
+// différé, annulé si une feuille est ouverte, si Dawells tape dans un
+// champ, ou si l'écran est lourd (les logos apparaîtront à la prochaine
+// navigation, les écussons générés font le relais en attendant).
+let atlasRenderTimer = null;
+function scheduleAtlasRender(fn) {
+  clearTimeout(atlasRenderTimer);
+  atlasRenderTimer = setTimeout(() => {
+    atlasRenderTimer = null;
+    if (!sheet.hidden) return;
+    const active = document.activeElement;
+    if (active && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName)) return;
+    if (!fn && /^#\/(mercato|joueurs|mon-effectif|vestiaire)/.test(location.hash)) return;
+    try { (fn || render)(); } catch { /* boot pas fini */ }
+  }, 500);
+}
 async function initLogos() {
   try {
     const mod = await import("./data-logos.js");
     LOGO_INDEX = mod.LOGO_INDEX; LOGO_COLS = mod.LOGO_COLS; LOGO_ROWS = mod.LOGO_ROWS;
     logoAtlasUrl = await base64BlobUrl(mod.LOGO_ATLAS);
-    loadAtlasImage(logoAtlasUrl, () => { logosReady = true; try { render(); } catch { /* boot pas fini */ } });
+    loadAtlasImage(logoAtlasUrl, () => { logosReady = true; scheduleAtlasRender(); });
   } catch { logosReady = false; }
 }
 async function initCoachPortraits() {
@@ -79,7 +98,7 @@ async function initCoachPortraits() {
     const mod = await import("./data-coach-portraits.js");
     PORTRAIT_INDEX = mod.PORTRAIT_INDEX; PORTRAIT_COLS = mod.PORTRAIT_COLS; PORTRAIT_ROWS = mod.PORTRAIT_ROWS;
     portraitAtlasUrl = await base64BlobUrl(mod.PORTRAIT_ATLAS);
-    loadAtlasImage(portraitAtlasUrl, () => { portraitsReady = true; try { render(); } catch { /* boot pas fini */ } });
+    loadAtlasImage(portraitAtlasUrl, () => { portraitsReady = true; scheduleAtlasRender(); });
   } catch { portraitsReady = false; }
 }
 async function initCompetitionLogos() {
@@ -90,20 +109,32 @@ async function initCompetitionLogos() {
     COMP_LOGO_ROWS = mod.COMP_LOGO_ROWS || 0;
     COMP_LOGO_COVERAGE = mod.COMP_LOGO_COVERAGE || null;
     compLogoAtlasUrl = await base64BlobUrl(mod.COMP_LOGO_ATLAS);
-    loadAtlasImage(compLogoAtlasUrl, () => { compLogosReady = true; try { render(); } catch { /* boot pas fini */ } });
+    loadAtlasImage(compLogoAtlasUrl, () => { compLogosReady = true; scheduleAtlasRender(); });
   } catch { compLogosReady = false; }
 }
 async function initHonours() {
   try {
     const mod = await import("./data-honours.js");
     CLUB_HONOURS = mod.CLUB_HONOURS || {};
-    try { render(); } catch { /* boot pas fini */ }
+    scheduleAtlasRender();
   } catch { CLUB_HONOURS = {}; }
 }
 function initAtlasesWhenIdle() {
-  const start = () => { initLogos(); initCoachPortraits(); initCompetitionLogos(); initHonours(); };
-  if ("requestIdleCallback" in window) requestIdleCallback(start, { timeout: 2500 });
-  else setTimeout(start, 600);
+  // v17 : un atlas à la fois, au repos, avec une pause entre chaque.
+  // Avant, les 4 partaient en parallèle (2,67 Mo de logos + 312 Ko de
+  // portraits coachs + 250 Ko de logos compétitions à analyser/décoder
+  // en même temps sur le fil principal de l'A15).
+  const queue = [initHonours, initCompetitionLogos, initCoachPortraits, initLogos];
+  const step = () => {
+    const next = queue.shift();
+    if (!next) return;
+    Promise.resolve().then(next).catch(() => {}).finally(() => {
+      if ("requestIdleCallback" in window) requestIdleCallback(step, { timeout: 3000 });
+      else setTimeout(step, 350);
+    });
+  };
+  if ("requestIdleCallback" in window) requestIdleCallback(step, { timeout: 4000 });
+  else setTimeout(step, 1200);
 }
 
 const app = document.getElementById("app");
@@ -131,6 +162,8 @@ const PLAYER_LEAGUE_IDS = ["english", "spanish", "italian", "german", "ligue1",
 let playersModule = null;
 let playersLoadError = false;
 const portraitAtlases = new Map(); // leagueId -> { url, cols, rows, ready }
+const portraitQueue = []; // v17 : un atlas portraits à la fois
+let portraitLoading = false;
 let customPortraits = {}; // clé joueur -> data URL (portrait mis par l'utilisateur)
 const playersFilter = { q: "", pos: "", leagueId: "", clubId: "" };
 
@@ -139,6 +172,11 @@ async function ensurePlayers() {
   try {
     playersModule = await import("./data-players.js");
     playersLoadError = false;
+    // v17 : construire l'index de recherche au repos, pas à la
+    // première frappe au clavier dans le mercato.
+    const warm = () => { try { playersModule.searchPlayers({ limit: 0 }); } catch { /* sans gravité */ } };
+    if ("requestIdleCallback" in window) requestIdleCallback(warm, { timeout: 2000 });
+    else setTimeout(warm, 300);
   } catch (_) {
     playersLoadError = true;
   }
@@ -149,23 +187,34 @@ function ensurePortraitAtlas(leagueId, onReady) {
   if (!PLAYER_LEAGUE_IDS.includes(leagueId)) return;
   const existing = portraitAtlases.get(leagueId);
   if (existing) {
-    // Étape 9 : ne pas perdre le callback d'un second écran pendant
-    // le chargement (les portraits n'apparaissaient qu'au re-rendu suivant).
     if (existing.ready) { if (onReady) onReady(); }
     else if (onReady) existing.waiters.push(onReady);
     return;
   }
   const entry = { url: null, cols: 0, rows: 0, ready: false, waiters: onReady ? [onReady] : [] };
   portraitAtlases.set(leagueId, entry);
-  import(`./data-portraits-${leagueId}.js`).then(async (mod) => {
-    entry.url = await base64BlobUrl(mod.ATLAS);
-    entry.cols = mod.COLS;
-    entry.rows = mod.ROWS;
+  portraitQueue.push({ leagueId, entry });
+  pumpPortraitQueue();
+}
+function pumpPortraitQueue() {
+  if (portraitLoading) return;
+  const job = portraitQueue.shift();
+  if (!job) return;
+  portraitLoading = true;
+  const done = () => { portraitLoading = false; pumpPortraitQueue(); };
+  import(`./data-portraits-${job.leagueId}.js`).then(async (mod) => {
+    job.entry.url = await base64BlobUrl(mod.ATLAS);
+    job.entry.cols = mod.COLS;
+    job.entry.rows = mod.ROWS;
     const img = new Image();
-    img.onload = () => { entry.ready = true; entry.waiters.splice(0).forEach((fn) => fn()); };
-    img.onerror = () => { entry.ready = false; };
-    img.src = entry.url;
-  }).catch(() => { entry.ready = false; });
+    img.onload = () => {
+      job.entry.ready = true;
+      job.entry.waiters.splice(0).forEach((fn) => { try { fn(); } catch { /* écran parti */ } });
+      done();
+    };
+    img.onerror = () => { job.entry.ready = false; done(); };
+    img.src = job.entry.url;
+  }).catch(() => { job.entry.ready = false; done(); });
 }
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
@@ -178,11 +227,23 @@ function showToast(message) {
   toastTimer = setTimeout(() => { toast.hidden = true; }, 2600);
 }
 
+let persistInFlight = null;
+let persistAgain = false;
 async function persist() {
   if (!career) return;
-  const ok = await saveCareer(career);
-  const time = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-  saveIndicator.textContent = ok ? `Sauvegardé ✓ ${time}` : "Sauvegarde impossible";
+  // v17 : fusionner les sauvegardes rapprochées (chaque action en
+  // déclenchait une, JSON + IndexedDB + localStorage synchrones).
+  if (persistInFlight) { persistAgain = true; return persistInFlight; }
+  persistInFlight = (async () => {
+    let ok = true;
+    do {
+      persistAgain = false;
+      ok = await saveCareer(career);
+    } while (persistAgain);
+    const time = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    saveIndicator.textContent = ok ? `Sauvegardé ✓ ${time}` : "Sauvegarde impossible";
+  })().finally(() => { persistInFlight = null; });
+  return persistInFlight;
 }
 
 // Écussons générés maison (aucun logo officiel) : forme et motif déterministes
@@ -2037,7 +2098,7 @@ function viewPlayers() {
   const renderList = () => {
     const { total, entries } = mod.searchPlayers({
       query: f.q, position: f.pos === "" ? null : Number(f.pos),
-      leagueId: f.leagueId || null, clubId: f.clubId || null, limit: 80,
+      leagueId: f.leagueId || null, clubId: f.clubId || null, limit: 50,
     });
     resultsEl.innerHTML = entries.length
       ? `<p class="club-meta">${total.toLocaleString("fr-FR")} joueur${total > 1 ? "s" : ""}${
@@ -2048,7 +2109,11 @@ function viewPlayers() {
     // Portraits : charge les atlas des ligues présentes dans les résultats.
     for (const leagueId of new Set(entries.map((e) => e.league.id))) {
       ensurePortraitAtlas(leagueId, () => {
-        if (location.hash.startsWith("#/joueurs")) renderList();
+        if (location.hash.startsWith("#/joueurs")) {
+          scheduleAtlasRender(() => {
+            if (location.hash.startsWith("#/joueurs")) renderList();
+          });
+        }
       });
     }
   };
@@ -2058,7 +2123,7 @@ function viewPlayers() {
   document.getElementById("players-q").addEventListener("input", (e) => {
     f.q = e.target.value;
     clearTimeout(playersDebounce);
-    playersDebounce = setTimeout(renderList, 140);
+    playersDebounce = setTimeout(renderList, 220);
   });
   document.getElementById("players-pos").addEventListener("change", (e) => {
     f.pos = e.target.value; renderList();
@@ -2181,7 +2246,11 @@ async function viewMercato() {
     suggested.push(...affordable);
   }
   for (const leagueId of new Set([...career.squad, ...m.targets].map((p) => p.leagueId).filter(Boolean))) {
-    ensurePortraitAtlas(leagueId, () => { if (location.hash.startsWith("#/mercato")) render(); });
+    ensurePortraitAtlas(leagueId, () => {
+      if (location.hash.startsWith("#/mercato")) {
+        scheduleAtlasRender(() => { if (location.hash.startsWith("#/mercato")) render(); });
+      }
+    });
   }
   const pendingEvents = m.events.filter((e) => e.status === "pending");
   const pendingOffers = m.offers.filter((o) => o.status === "pending");
@@ -2320,7 +2389,7 @@ async function viewMercato() {
     const { total, entries } = mod.searchPlayers({
       query: mercatoFilter.q,
       position: mercatoFilter.pos === "" ? null : Number(mercatoFilter.pos),
-      limit: 60,
+      limit: 30,
     });
     const visible = entries.filter((e) => e.club.id !== myClub.id && !inMySquad(e.player.key));
     resultsEl.innerHTML = visible.length
@@ -2336,7 +2405,7 @@ async function viewMercato() {
   document.getElementById("mercato-q").addEventListener("input", (e) => {
     mercatoFilter.q = e.target.value;
     clearTimeout(mercatoDebounce);
-    mercatoDebounce = setTimeout(renderMarket, 140);
+    mercatoDebounce = setTimeout(renderMarket, 220);
   });
   document.getElementById("mercato-pos").addEventListener("change", (e) => {
     mercatoFilter.pos = e.target.value; renderMarket();
@@ -2697,7 +2766,11 @@ async function viewMySquad() {
   const win = currentWindow();
   const lines = ["Gardiens", "Défense", "Milieu", "Attaque"];
   for (const leagueId of new Set(career.squad.map((p) => p.leagueId).filter(Boolean))) {
-    ensurePortraitAtlas(leagueId, () => { if (location.hash.startsWith("#/mon-effectif")) render(); });
+    ensurePortraitAtlas(leagueId, () => {
+      if (location.hash.startsWith("#/mon-effectif")) {
+        scheduleAtlasRender(() => { if (location.hash.startsWith("#/mon-effectif")) render(); });
+      }
+    });
   }
   app.innerHTML = `
     <h1>👥 Mon effectif</h1>
@@ -3937,6 +4010,7 @@ menuButton.addEventListener("click", () => {
 window.addEventListener("hashchange", render);
 
 (async () => {
+  const portraitsPromise = loadCustomPortraits().catch(() => ({}));
   career = await loadCareer();
   if (career) {
     // Migration : si des matchs sont déjà joués sans effectif initialisé,
@@ -3945,9 +4019,9 @@ window.addEventListener("hashchange", render);
       await ensureSquad();
     }
     const changed = ensureBudget() || ensureWorld();
-    if (changed) await persist();
+    if (changed) persist(); // v17 : ne pas retarder le premier rendu
   }
-  customPortraits = await loadCustomPortraits().catch(() => ({}));
+  customPortraits = await portraitsPromise;
   if (career) {
     const time = new Date(career.updatedAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
     saveIndicator.textContent = `Sauvegardé ✓ ${time}`;

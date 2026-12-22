@@ -80,25 +80,43 @@ export function hasSquad(clubId) {
 
 // Recherche filtrée : nom (accents ignorés), poste (principal ou
 // sous-poste), ligue, club. Renvoie { total, entries } plafonné.
+// v17 (lenteur A15) : index plat construit une seule fois, noms
+// normalisés précalculés. Avant, chaque recherche recréait 7 385
+// objets joueurs et renormalisait 7 385 noms (normalize NFD + regex)
+// à chaque frappe au clavier.
+let flatIndex = null;
+function buildFlatIndex() {
+  flatIndex = [];
+  for (const [cid, rows] of Object.entries(SQUADS)) {
+    const found = clubIndex.get(cid);
+    if (!found) continue;
+    for (const row of rows) {
+      flatIndex.push({ player: toPlayer(cid, row), club: found.club,
+        league: found.league, norm: normalizeText(row[0]) });
+    }
+  }
+  return flatIndex;
+}
 export function searchPlayers({ query = "", position = null, leagueId = null,
                                 clubId = null, limit = 80 } = {}) {
   const q = normalizeText(query);
+  const index = flatIndex || buildFlatIndex();
+  if (!q && position === null && !leagueId && !clubId) {
+    return { total: index.length,
+      entries: index.slice(0, limit).map(({ player, club, league }) =>
+        ({ player, club, league })) };
+  }
   const entries = [];
   let total = 0;
-  for (const [cid, rows] of Object.entries(SQUADS)) {
-    if (clubId && cid !== clubId) continue;
-    const found = clubIndex.get(cid);
-    if (!found) continue;
-    if (leagueId && found.league.id !== leagueId) continue;
-    for (const row of rows) {
-      const player = toPlayer(cid, row);
-      if (position !== null && player.pos !== position &&
-          !player.alt.includes(position)) continue;
-      if (q && !normalizeText(player.name).includes(q)) continue;
-      total++;
-      if (entries.length < limit) {
-        entries.push({ player, club: found.club, league: found.league });
-      }
+  for (const e of index) {
+    if (clubId && e.club.id !== clubId) continue;
+    if (leagueId && e.league.id !== leagueId) continue;
+    if (position !== null && e.player.pos !== position &&
+        !e.player.alt.includes(position)) continue;
+    if (q && !e.norm.includes(q)) continue;
+    total++;
+    if (entries.length < limit) {
+      entries.push({ player: e.player, club: e.club, league: e.league });
     }
   }
   return { total, entries };

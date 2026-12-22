@@ -37,7 +37,16 @@
     <a href="#/reglages" data-route="reglages"><strong>⚙️ Réglages</strong><small>Exporter, importer, supprimer</small></a>
   </nav>
 
-  <main id="app" class="app" tabindex="-1"></main>
+  <main id="app" class="app" tabindex="-1">
+    <!-- v17 : écran de chargement immédiat, remplacé au premier rendu.
+         Avant, page blanche tant que les modules n'étaient pas exécutés :
+         sur A15 lent, Dawells voyait une app qui « ne se lance pas ». -->
+    <section class="card hero" aria-label="Chargement">
+      <div class="big-ball" aria-hidden="true"></div>
+      <h1>iFutiball</h1>
+      <p class="lead">⏳ Chargement de ta Master League…</p>
+    </section>
+  </main>
 
   <div id="sheet-backdrop" class="sheet-backdrop" hidden></div>
   <section id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
@@ -76,10 +85,17 @@
         location.reload();
       });
       window.addEventListener("load", function () {
-        navigator.serviceWorker.register("service-worker.js").then(function (reg) {
+        navigator.serviceWorker.register("service-worker.js", { updateViaCache: "none" }).then(function (reg) {
           reg.update().catch(function () {});
+          var lastCheck = Date.now();
           document.addEventListener("visibilitychange", function () {
-            if (document.visibilityState === "visible") reg.update().catch(function () {});
+            // v17 : pas de vérification réseau à chaque retour dans
+            // l'app, au plus toutes les 15 minutes.
+            if (document.visibilityState === "visible" &&
+                Date.now() - lastCheck > 15 * 60 * 1000) {
+              lastCheck = Date.now();
+              reg.update().catch(function () {});
+            }
           });
         }).catch(function () {});
       });
