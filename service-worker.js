@@ -10,14 +10,22 @@
 // - skipWaiting + clients.claim : le nouveau SW prend le contrôle dès
 //   l'installation ; le script inline de index.html écoute
 //   controllerchange et recharge une fois (voir index.html).
-const CACHE_VERSION = "ifutiball-v10";
+const CACHE_VERSION = "ifutiball-v11";
+// Cache données PERSISTANT (étape 7, lenteur A15) : les gros fichiers
+// de données (atlas logos/portraits, base joueurs) vivent ici et ne
+// sont PAS purgés à chaque nouvelle version. Servis en
+// stale-while-revalidate : réponse immédiate depuis le cache,
+// revalidation en arrière-plan. Une mise à jour ne re-télécharge
+// donc plus ~3 à 8 Mo de données inchangées.
+const DATA_CACHE = "ifutiball-data-v1";
 
 // Critiques : si l'un échoue, l'installation du SW est abandonnée proprement.
 const CRITICAL = ["./", "index.html", "manifest.webmanifest"];
-// Optionnels : échec toléré un par un. La base joueurs et ses atlas de
-// portraits (étape 6) ne sont PAS précachés : chargés paresseusement à
-// la première ouverture des écrans Joueurs/Effectif/Mercato, puis mis
-// en cache par le handler network-first ci-dessous.
+// Optionnels : échec toléré un par un. Les gros fichiers de données
+// (atlas logos 2,67 Mo, portraits coachs, base joueurs, atlas
+// portraits joueurs) ne sont PAS précachés : chargés paresseusement
+// après le premier rendu / à l'ouverture des écrans concernés, puis
+// gardés dans le cache données persistant ci-dessous.
 const OPTIONAL = [
   "css/app.css",
   "js/app.js",
@@ -25,8 +33,6 @@ const OPTIONAL = [
   "js/store.js",
   "js/data-leagues.js",
   "js/data-coaches.js",
-  "js/data-logos.js",
-  "js/data-coach-portraits.js",
   "js/mercato.js",
   "icons/icon-192.png",
   "icons/icon-512.png",
@@ -43,7 +49,11 @@ self.addEventListener("install", (event) => {
         await caches.delete(CACHE_VERSION);
         throw err;
       }
-      await Promise.allSettled(OPTIONAL.map((url) => cache.add(fresh(url))));
+      await Promise.allSettled(OPTIONAL.map(async (url) => {
+        const previous = await caches.match(url);
+        if (previous) { await cache.put(url, previous); return; }
+        await cache.add(fresh(url));
+      }));
       await self.skipWaiting();
     })
   );
@@ -52,7 +62,9 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys
+        .filter((k) => k !== CACHE_VERSION && k !== DATA_CACHE)
+        .map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -77,7 +89,24 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Code et données (js/css/manifest) : network-first, repli cache hors
+  // Gros fichiers de données (js/data-*.js) : stale-while-revalidate
+  // depuis le cache persistant. Réponse immédiate, mise à jour en
+  // arrière-plan si le fichier a changé côté serveur.
+  if (url.pathname.includes("/js/data-")) {
+    event.respondWith(
+      caches.open(DATA_CACHE).then(async (cache) => {
+        const hit = await cache.match(request);
+        const network = fetch(request, { cache: "no-cache" }).then((res) => {
+          if (res.ok) cache.put(request, res.clone());
+          return res;
+        }).catch(() => hit || new Response("", { status: 504 }));
+        return hit || network;
+      })
+    );
+    return;
+  }
+
+  // Code (js/css/manifest hors données) : network-first, repli cache hors
   // ligne. En ligne, toujours la dernière version publiée — une
   // publication ne peut plus rester prisonnière d'un vieux cache.
   if (/\.(?:js|css)$/.test(url.pathname) || url.pathname.endsWith("manifest.webmanifest")) {

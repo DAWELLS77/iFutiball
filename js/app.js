@@ -11,50 +11,63 @@ import { loadCareer, saveCareer, deleteCareer, exportCareerJson, parseImportedCa
   loadCustomPortraits, saveCustomPortrait, deleteCustomPortrait,
   replaceCustomPortraits, parseImportedPortraits } from "./store.js";
 import { LEAGUES, findLeague, findClub, searchClubs, starsLabel, totalClubs, leaguesByDivision } from "./data-leagues.js";
-import { LOGO_ATLAS, LOGO_INDEX, LOGO_COLS, LOGO_ROWS } from "./data-logos.js";
-import { PORTRAIT_ATLAS, PORTRAIT_INDEX, PORTRAIT_COLS, PORTRAIT_ROWS } from "./data-coach-portraits.js";
 import { formatGP, clubBudgetGP, startingBudgetGP, seasonEnvelopeGP,
   playerValueGP, askingPriceGP, isStar, windowState, windowId,
   evaluateOffer, analyzeSquad, directionPriority, generateIncomingOffers,
   generateEvents, applyEventChoice, MAX_NEGOTIATION_ROUNDS } from "./mercato.js";
 
-// Atlas des logos officiels : décodé en Blob URL (URL courte), jamais en
-// variable CSS ni en data URL géante — une valeur CSS de ~2,5 M de
-// caractères est rejetée silencieusement par le navigateur et aucun logo
-// ne s'affiche (bug v5). Tant que l'image n'est pas chargée et décodée,
-// crestHtml() affiche l'écusson généré : jamais d'espace vide.
+// Atlas logos (2,67 Mo) et portraits coachs (312 Ko) : chargés
+// PARESSEUSEMENT après le premier rendu (étape 7, retour Dawells :
+// « ultra lent » sur Galaxy A15). Avant : importés statiquement et
+// décodés base64 au démarrage, ~3 Mo bloquaient l'ouverture à chaque
+// mise à jour. Maintenant l'accueil s'affiche d'abord (écussons
+// générés en repli), puis les atlas arrivent en arrière-plan et
+// l'écran se re-rend. Décodage base64 natif via fetch(data:) au lieu
+// d'une boucle JS octet par octet sur le fil principal.
+let LOGO_INDEX = {}, LOGO_COLS = 0, LOGO_ROWS = 0;
 let logoAtlasUrl = null;
 let logosReady = false;
-(function initLogos() {
-  try {
-    const bin = atob(LOGO_ATLAS);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    logoAtlasUrl = URL.createObjectURL(new Blob([bytes], { type: "image/webp" }));
-    const img = new Image();
-    img.onload = () => { logosReady = true; try { render(); } catch { /* boot pas fini */ } };
-    img.onerror = () => { logosReady = false; };
-    img.src = logoAtlasUrl;
-  } catch { logosReady = false; }
-})();
-
-// Atlas des portraits d'entraîneurs (étape 5) : même mécanisme que les
-// logos — Blob URL, préchargement, repli avatar initiales+couleur tant
-// que l'image n'est pas décodée. Jamais de variable CSS géante.
+let PORTRAIT_INDEX = {}, PORTRAIT_COLS = 0, PORTRAIT_ROWS = 0;
 let portraitAtlasUrl = null;
 let portraitsReady = false;
-(function initPortraits() {
+
+async function base64BlobUrl(base64) {
   try {
-    const bin = atob(PORTRAIT_ATLAS);
+    const res = await fetch(`data:image/webp;base64,${base64}`);
+    return URL.createObjectURL(await res.blob());
+  } catch (_) {
+    const bin = atob(base64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    portraitAtlasUrl = URL.createObjectURL(new Blob([bytes], { type: "image/webp" }));
-    const img = new Image();
-    img.onload = () => { portraitsReady = true; try { render(); } catch { /* boot pas fini */ } };
-    img.onerror = () => { portraitsReady = false; };
-    img.src = portraitAtlasUrl;
+    return URL.createObjectURL(new Blob([bytes], { type: "image/webp" }));
+  }
+}
+function loadAtlasImage(url, onReady) {
+  const img = new Image();
+  img.onload = onReady;
+  img.src = url;
+}
+async function initLogos() {
+  try {
+    const mod = await import("./data-logos.js");
+    LOGO_INDEX = mod.LOGO_INDEX; LOGO_COLS = mod.LOGO_COLS; LOGO_ROWS = mod.LOGO_ROWS;
+    logoAtlasUrl = await base64BlobUrl(mod.LOGO_ATLAS);
+    loadAtlasImage(logoAtlasUrl, () => { logosReady = true; try { render(); } catch { /* boot pas fini */ } });
+  } catch { logosReady = false; }
+}
+async function initCoachPortraits() {
+  try {
+    const mod = await import("./data-coach-portraits.js");
+    PORTRAIT_INDEX = mod.PORTRAIT_INDEX; PORTRAIT_COLS = mod.PORTRAIT_COLS; PORTRAIT_ROWS = mod.PORTRAIT_ROWS;
+    portraitAtlasUrl = await base64BlobUrl(mod.PORTRAIT_ATLAS);
+    loadAtlasImage(portraitAtlasUrl, () => { portraitsReady = true; try { render(); } catch { /* boot pas fini */ } });
   } catch { portraitsReady = false; }
-})();
+}
+function initAtlasesWhenIdle() {
+  const start = () => { initLogos(); initCoachPortraits(); };
+  if ("requestIdleCallback" in window) requestIdleCallback(start, { timeout: 2500 });
+  else setTimeout(start, 600);
+}
 
 const app = document.getElementById("app");
 const menu = document.getElementById("main-menu");
@@ -101,11 +114,8 @@ function ensurePortraitAtlas(leagueId, onReady) {
   if (existing) return; // déjà chargé ou en cours : pas de re-rendu en boucle
   const entry = { url: null, cols: 0, rows: 0, ready: false };
   portraitAtlases.set(leagueId, entry);
-  import(`./data-portraits-${leagueId}.js`).then((mod) => {
-    const bin = atob(mod.ATLAS);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    entry.url = URL.createObjectURL(new Blob([bytes], { type: "image/webp" }));
+  import(`./data-portraits-${leagueId}.js`).then(async (mod) => {
+    entry.url = await base64BlobUrl(mod.ATLAS);
     entry.cols = mod.COLS;
     entry.rows = mod.ROWS;
     const img = new Image();
@@ -2014,6 +2024,7 @@ window.addEventListener("hashchange", render);
     saveIndicator.textContent = `Sauvegardé ✓ ${time}`;
   }
   render();
+  initAtlasesWhenIdle();
 })();
 
 // Enregistrement + mise à jour du service worker : script inline dans

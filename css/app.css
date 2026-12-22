@@ -292,3 +292,6 @@ button.club-row { cursor: pointer; }
   background: rgba(0, 102, 255, .16); border: 1px solid rgba(0, 194, 255, .45);
   line-height: 1.45;
 }
+
+/* Listes longues : le navigateur ne rend que les lignes visibles. */
+.player-row, .club-row { content-visibility: auto; contain-intrinsic-size: auto 68px; }
