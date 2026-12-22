@@ -229,6 +229,138 @@ export const COACH_STYLES_HORS = [
     mods: { winJealousy: -2, lossJealousy: 2, directionAligned: 1, fansFactor: 1.25 } },
 ];
 
+
+// ---------------------------------------------------------------------
+// Sous-tactique + sous-philosophie personnelles (Dawells, 2026-12-22)
+//
+// Le manager réel choisi à la création impose sa base : formation,
+// styles eFootball, philosophie, profil terrain et style hors terrain.
+// Le joueur ajoute UNE couche personnelle par-dessus, sans écraser
+// l'identité du manager. Effets légers, lisibles et bornés : bonus de
+// recrutement ciblé (plafond global toujours 5 %), jalousie/votes via
+// les mêmes modificateurs que les styles hors terrain, réactions
+// presse/fans/direction/vestiaire en conférence et décision des camps.
+export const SUB_TACTICS = [
+  { id: "aucune", icon: "➖", nom: "Aucune sous-tactique",
+    desc: "Tu joues exactement dans l'identité du manager choisi.",
+    effet: "Aucun effet ajouté : seule la base du manager compte.",
+    mods: {}, profileStyles: [] },
+  { id: "pressing-haut", icon: "🔥", nom: "Pressing haut",
+    desc: "Ta touche personnelle : harceler dès la perte du ballon.",
+    effet: "Box-to-box et récupérateurs un peu plus faciles à recruter ; groupe plus intense après les défaites.",
+    mods: { lossJealousy: 1, conferenceVestiaire: 1 },
+    profileStyles: ["box-to-box", "recuperateur"] },
+  { id: "bloc-bas", icon: "🧱", nom: "Bloc bas et compact",
+    desc: "Ta touche personnelle : protéger la surface avant tout.",
+    effet: "Profils défensifs un peu plus faciles à recruter ; direction rassurée, fans un peu moins patients.",
+    mods: { defensiveRecruitment: 0.01, directionAligned: 1, fansFactor: 1.15 },
+    profileStyles: ["stoppeur", "milieu-ancre", "lateral-defensif"] },
+  { id: "largeur-max", icon: "↔️", nom: "Largeur maximale",
+    desc: "Ta touche personnelle : couloirs occupés en permanence.",
+    effet: "Ailiers et latéraux offensifs un peu plus faciles à recruter ; fans plus réactifs.",
+    mods: { creativeRecruitment: 0.01, conferenceFans: 1 },
+    profileStyles: ["ailier-rapide", "ailier-centreur", "lateral-offensif"] },
+  { id: "axe-renforce", icon: "⚓", nom: "Axe renforcé",
+    desc: "Ta touche personnelle : densité et sécurité dans l'axe.",
+    effet: "Récupérateurs, ancres et stoppeurs un peu plus faciles à recruter ; frictions de rôles réduites.",
+    mods: { defensiveRecruitment: 0.01, roleFriction: -1 },
+    profileStyles: ["recuperateur", "milieu-ancre", "stoppeur"] },
+  { id: "transitions-eclair", icon: "⚡", nom: "Transitions éclair",
+    desc: "Ta touche personnelle : première passe vers l'avant, toujours.",
+    effet: "Sprinteurs et ailiers rapides un peu plus faciles à recruter ; victoires plus apaisantes.",
+    mods: { winJealousy: -1, conferenceFans: 1 },
+    profileStyles: ["sprinteur-profondeur", "ailier-rapide"] },
+  { id: "possession-securisee", icon: "🕸️", nom: "Possession sécurisée",
+    desc: "Ta touche personnelle : garder le ballon pour contrôler le match.",
+    effet: "Meneurs reculés, créateurs et polyvalents un peu plus faciles à recruter ; direction rassurée.",
+    mods: { versatileRecruitment: 0.01, directionAligned: 1 },
+    profileStyles: ["meneur-recule", "milieu-createur", "polyvalent"] },
+  { id: "jeunes-lances", icon: "🌱", nom: "Jeunes lancés tôt",
+    desc: "Ta touche personnelle : les jeunes jouent, même sous pression.",
+    effet: "Jeunes un peu plus faciles à recruter ; voter pour un jeune crée moins de friction.",
+    mods: { youngRecruitment: 0.01, youngVoteFriction: -1 },
+    profileStyles: [] },
+  { id: "cadres-veterans", icon: "🧭", nom: "Cadres vétérans",
+    desc: "Ta touche personnelle : l'expérience guide le groupe.",
+    effet: "Vétérans un peu plus faciles à recruter ; jalousie un peu apaisée.",
+    mods: { veteranRecruitment: 0.01, friction: -1 },
+    profileStyles: [] },
+];
+
+export const SUB_PHILOSOPHIES = [
+  { id: "aucune", icon: "➖", nom: "Aucune sous-philosophie",
+    desc: "Tu incarnes le manager sans ajouter de ligne personnelle.",
+    effet: "Aucun effet ajouté : seule la philosophie du manager compte.",
+    mods: {} },
+  { id: "gagner-dabord", icon: "🏆", nom: "Gagner d'abord",
+    desc: "Ta ligne : le résultat passe avant le spectacle.",
+    effet: "Victoires plus apaisantes, défaites plus tendues ; direction sensible aux choix alignés.",
+    mods: { winJealousy: -1, lossJealousy: 1, directionAligned: 1 } },
+  { id: "beau-jeu", icon: "🎨", nom: "Beau jeu assumé",
+    desc: "Ta ligne : créer, oser et faire lever le stade.",
+    effet: "Créateurs un peu plus faciles à recruter ; fans et presse plus réactifs.",
+    mods: { creativeRecruitment: 0.01, conferenceFans: 1, conferencePresse: 1 },
+    profileStyles: ["milieu-createur", "ailier-dribbleur", "milieu-offensif-libre"] },
+  { id: "groupe-soude", icon: "🤝", nom: "Groupe soudé",
+    desc: "Ta ligne : personne ne passe avant le vestiaire.",
+    effet: "Frictions réduites et relations renforcées.",
+    mods: { friction: -1, relation: 1, conferenceVestiaire: 1 } },
+  { id: "meritocratie", icon: "⚖️", nom: "Méritocratie claire",
+    desc: "Ta ligne : les choix sont expliqués et assumés.",
+    effet: "Frictions de vote et de rôles réduites ; direction rassurée.",
+    mods: { roleFriction: -1, directionAligned: 1 } },
+  { id: "confiance-jeunes", icon: "🌱", nom: "Confiance aux jeunes",
+    desc: "Ta ligne : former et lancer la relève du club.",
+    effet: "Jeunes un peu plus faciles à recruter ; vote pour un jeune apaisant.",
+    mods: { youngRecruitment: 0.01, youngVoteFriction: -1, conferencePresse: 1 } },
+  { id: "discipline", icon: "🚨", nom: "Discipline nette",
+    desc: "Ta ligne : règles claires, aucun passe-droit.",
+    effet: "Profils défensifs un peu plus faciles à recruter ; direction rassurée, fans moins patients.",
+    mods: { defensiveRecruitment: 0.01, directionAligned: 1, fansFactor: 1.15 } },
+  { id: "spectacle", icon: "🎤", nom: "Spectacle et émotion",
+    desc: "Ta ligne : le public doit vibrer à chaque match.",
+    effet: "Fans et presse réagissent plus fort à tes déclarations.",
+    mods: { fansFactor: 1.25, conferenceFans: 1, conferencePresse: 1 } },
+  { id: "pragmatisme", icon: "🧮", nom: "Pragmatisme froid",
+    desc: "Ta ligne : s'adapter, contrôler les risques, avancer.",
+    effet: "Direction rassurée et réactions des fans amorties.",
+    mods: { directionAligned: 1, fansFactor: 0.75 } },
+];
+
+export function findSubTactic(id) {
+  return SUB_TACTICS.find((x) => x.id === id) || SUB_TACTICS[0];
+}
+export function findSubPhilosophy(id) {
+  return SUB_PHILOSOPHIES.find((x) => x.id === id) || SUB_PHILOSOPHIES[0];
+}
+
+const FACTOR_MODS = new Set(["frictionFactor", "fansFactor", "badResultsFactor"]);
+function mergeCoachMods(...sources) {
+  const merged = {};
+  for (const source of sources) {
+    for (const [key, value] of Object.entries(source || {})) {
+      if (typeof value === "boolean") merged[key] = Boolean(merged[key] || value);
+      else if (FACTOR_MODS.has(key)) {
+        merged[key] = clamp((merged[key] ?? 1) * value, 0.4, 2.5);
+      } else if (Number.isFinite(value)) {
+        merged[key] = (merged[key] || 0) + value;
+      }
+    }
+  }
+  // Bornes lisibles : la couche personnelle reste légère.
+  for (const key of ["youngRecruitment", "veteranRecruitment",
+    "versatileRecruitment", "defensiveRecruitment", "creativeRecruitment"]) {
+    if (Number.isFinite(merged[key])) merged[key] = clamp(merged[key], 0, 0.03);
+  }
+  for (const key of ["friction", "roleFriction", "results", "winJealousy",
+    "lossJealousy", "afterMatchJealousy", "youngVoteFriction", "relation",
+    "directionAligned", "conferenceFans", "conferencePresse",
+    "conferenceDirection", "conferenceVestiaire"]) {
+    if (Number.isFinite(merged[key])) merged[key] = clamp(merged[key], -4, 4);
+  }
+  return merged;
+}
+
 export function findStyleTerrain(id) {
   return COACH_STYLES_TERRAIN.find((s) => s.id === id) || COACH_STYLES_TERRAIN[0];
 }
@@ -236,7 +368,24 @@ export function findStyleHors(id) {
   return COACH_STYLES_HORS.find((s) => s.id === id) || COACH_STYLES_HORS[0];
 }
 export function coachStyleModifiers(career) {
-  return findStyleHors(career && career.coachStyle && career.coachStyle.horsTerrain).mods || {};
+  const style = career && career.coachStyle ? career.coachStyle : {};
+  return mergeCoachMods(
+    findStyleHors(style.horsTerrain).mods,
+    findSubTactic(style.subTactic).mods,
+    findSubPhilosophy(style.subPhilosophy).mods,
+  );
+}
+
+// Le joueur correspond-il à l'identité complète : profil de base du
+// manager OU profils ciblés par la sous-tactique / sous-philosophie ?
+export function playerMatchesCoachProfile(career, player) {
+  if (!career || !career.coachStyle || !player) return false;
+  if (playerMatchesStyle(player, career.coachStyle.terrain)) return true;
+  const targeted = [
+    ...(findSubTactic(career.coachStyle.subTactic).profileStyles || []),
+    ...(findSubPhilosophy(career.coachStyle.subPhilosophy).profileStyles || []),
+  ];
+  return targeted.some((styleId) => playerMatchesStyle(player, styleId));
 }
 
 // Le joueur correspond-il au profil terrain de l'entraîneur ? Les
@@ -278,6 +427,14 @@ export function styleRecruitmentBonus(career, player) {
     else if (style.pos.includes(player.pos)) bonus = 0.05;
     else bonus = 0.03;
   }
+  // Couche personnelle : petit bonus si le joueur correspond aux
+  // profils ciblés par la sous-tactique / sous-philosophie, sans
+  // jamais dépasser le plafond global de 5 %.
+  const targeted = [
+    ...(findSubTactic(career.coachStyle.subTactic).profileStyles || []),
+    ...(findSubPhilosophy(career.coachStyle.subPhilosophy).profileStyles || []),
+  ];
+  if (targeted.some((styleId) => playerMatchesStyle(player, styleId))) bonus += 0.01;
   const mods = coachStyleModifiers(career);
   if (mods.youngRecruitment && player.age && player.age <= 21) bonus += mods.youngRecruitment;
   if (mods.veteranRecruitment && player.age && player.age >= 32) bonus += mods.veteranRecruitment;
@@ -770,22 +927,29 @@ export function updateOwnerPatience(career, outcome, context = {}) {
 // scénario. Parcours de la mort : salaire bas, aucun budget garanti
 // (le club n'a rien). Parcours argent : salaire haut, mais le
 // pouvoir sur les transferts reste à la direction.
-export function contractDemandsDefault(club, league, scenarioId) {
+export function contractDemandsDefault(club, league, scenarioId, reputation = null) {
   const budget = clubBudgetEUR(club, league);
+  // Réputation du manager incarné : un très grand nom demande un
+  // salaire un peu plus haut, un nom en construction un peu moins.
+  // Borné et seulement si la réputation est fournie (anciens appels
+  // inchangés).
+  const reputationFactor = Number.isFinite(reputation)
+    ? clamp(0.85 + (clamp(reputation, 60, 100) - 70) * 0.006, 0.85, 1.03)
+    : 1;
   if (scenarioId === "mort") {
-    const salaireEUR = Math.max(60000, roundTo(budget * 0.004, 10000));
+    const salaireEUR = Math.max(60000, roundTo(budget * 0.004 * reputationFactor, 10000));
     return { salaireEUR, annees: 2, budgetGarantiEUR: 0,
       pouvoirTransferts: "total", clauseDepartEUR: salaireEUR * 2 };
   }
   if (scenarioId === "argent") {
-    const salaireEUR = Math.max(1000000, roundTo(budget * 0.03, 100000));
+    const salaireEUR = Math.max(1000000, roundTo(budget * 0.03 * reputationFactor, 100000));
     // Aligné sur le facteur budget du scénario (×3,2) : le garanti
     // par défaut est le budget que le club donne vraiment.
     return { salaireEUR, annees: 4,
       budgetGarantiEUR: roundTo(budget * 3.2, 500000),
       pouvoirTransferts: "direction", clauseDepartEUR: salaireEUR * 3 };
   }
-  const salaireEUR = Math.max(120000, roundTo(budget * 0.012, 50000));
+  const salaireEUR = Math.max(120000, roundTo(budget * 0.012 * reputationFactor, 50000));
   // Aligné sur les facteurs budget des scénarios (model.js) : avant,
   // un contrat « budget garanti 124 M€ » donnait un budget réel de
   // 155 M€ sans explication. Le garanti est un minimum honoré ; le
@@ -815,7 +979,7 @@ function clubPrestige(club, league, scenarioId) {
 // Demandes délirantes (salaire > 25 % du budget, budget garanti
 // > 3× le budget, clause minuscule + pouvoir total chez un géant) :
 // refusées, et un refus est définitif avec ce club.
-export function evaluateContract({ club, league, scenarioId, pathId, demands }) {
+export function evaluateContract({ club, league, scenarioId, pathId, demands, reputation = null }) {
   const budget = clubBudgetEUR(club, league);
   const prestige = clubPrestige(club, league, scenarioId);
   const d = demands || {};
@@ -896,15 +1060,26 @@ export function evaluateContract({ club, league, scenarioId, pathId, demands }) 
   if (pathId === "genie") tolerance += 10;
   else if (pathId === "legende") tolerance += 8;
   else if (pathId === "staff") tolerance -= 8;
+  // Réputation du manager réel incarné, indépendante du parcours
+  // choisi par le joueur : un grand nom rassure le club, un nom en
+  // construction doit convaincre davantage. Effet borné.
+  if (Number.isFinite(reputation)) {
+    tolerance += clamp((clamp(reputation, 60, 100) - 78) * 0.22, -3, 4.5);
+  }
   if (scenarioId === "argent") tolerance += 5;  // l'argent attire, ils veulent signer
   else if (scenarioId === "mort") tolerance += 8; // désespérés, ils acceptent presque tout
   else if (scenarioId === "perilleux") tolerance += 3;
   else if (scenarioId === "defi") tolerance -= 3;
   // Petite part d'humeur du président, mais déterministe.
-  const rng = seededRng(`contrat|${(club && club.nom) || ""}|${salaire}|${annees}|${budgetGaranti}|${pouvoir}|${clause}|${scenarioId}|${pathId}`);
+  const rng = seededRng(`contrat|${(club && club.nom) || ""}|${salaire}|${annees}|${budgetGaranti}|${pouvoir}|${clause}|${scenarioId}|${pathId}|${Number.isFinite(reputation) ? Math.round(reputation) : ""}`);
   tolerance += (rng() - 0.5) * 6;
   if (prestige >= 75) {
     reasons.push("Club prestigieux : la direction sait que tout le monde veut ce poste, elle négocie dur.");
+  }
+  if (Number.isFinite(reputation) && reputation >= 89) {
+    reasons.push("Ta réputation de manager rassure le club : il veut ce nom sur son banc.");
+  } else if (Number.isFinite(reputation) && reputation <= 74) {
+    reasons.push("Ta réputation est encore en construction : le club veut des garanties avant de s'engager.");
   }
   if (pathId === "genie" || pathId === "legende") {
     reasons.push("Ton parcours impressionne : le club est prêt à faire des efforts pour te signer.");
@@ -1243,7 +1418,7 @@ export function applyCoachVote(career, award, teamKey, generalKey, period) {
     }
     const squadPlayer = (career.squad || []).find((p) => p.key === teamKey);
     const profilePlayer = { ...teamCandidate, ...(squadPlayer || {}) };
-    if (playerMatchesStyle(profilePlayer, career.coachStyle && career.coachStyle.terrain)) {
+    if (playerMatchesCoachProfile(career, profilePlayer)) {
       const affinity = findStyleTerrain(career.coachStyle.terrain).affinity || 1;
       // Le profil renforce la relation, mais n'excuse pas un vote
       // répété et sportivement injustifié.
@@ -1404,7 +1579,7 @@ export function applyRoleChoices(career, choices) {
   const style = horsStyle(career);
   const mods = coachStyleModifiers(career);
   const profileKeys = [...new Set(roleNames.map((role) => next[role]).filter(Boolean))]
-    .filter((key) => playerMatchesStyle(byKey.get(key), career.coachStyle && career.coachStyle.terrain));
+    .filter((key) => playerMatchesCoachProfile(career, byKey.get(key)));
   if (profileKeys.length) {
     const affinity = findStyleTerrain(career.coachStyle && career.coachStyle.terrain).affinity || 1;
     friction -= Math.min(2, profileKeys.length * affinity);

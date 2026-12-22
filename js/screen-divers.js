@@ -1,5 +1,5 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
-import { COACHES, PATHS, TROPHY_TARGETS, app, career, closeSheet, coachAvatarHtml, coachInfoHtml, coachesByPath, computeStats, confirmSheet, customPortraits, deleteCareer, esc, evaluateMissions, exportCareerJson, findCoach, findPath, findScenario, importCareerFlow, persist, playstyleLabel, render, renewMissions, replaceCustomPortraits, saveIndicator, searchCoaches, seasonLabel, setCareer, setCustomPortraits, showToast, statsRow, viewNeedCareer } from "./app.js";
+import { COACHES, LEAGUES, PATHS, TROPHY_TARGETS, app, career, closeSheet, coachAvatarHtml, coachCurrentClub, coachInfoHtml, coachProfile, coachesByPath, computeStats, confirmSheet, customManagers, customPortraits, deleteCareer, deleteCustomManager, esc, evaluateMissions, exportCareerJson, findCoach, findPath, findScenario, importCareerFlow, persist, playstyleLabel, render, renewMissions, replaceCustomPortraits, saveIndicator, managerIdentityHtml, searchCoaches, seasonLabel, setCareer, setCustomPortraits, showToast, statsRow, viewNeedCareer } from "./app.js";
 
 export function viewStats() {
   if (!career) { viewNeedCareer("📊 Statistiques", "Victoires, buts et série en cours apparaîtront dès ta première carrière créée."); return; }
@@ -26,12 +26,14 @@ export function viewStats() {
 
 export function viewCoaches() {
   app.innerHTML = `
-    <h1>Entraîneurs eFootball</h1>
-    <p class="lead">${COACHES.length} entraîneurs réellement présents dans le jeu, classés selon leur vrai parcours.
-    Un entraîneur peut apparaître dans deux parcours. Le choix se fait à la création de ta carrière :
-    il verrouille sa formation et son style.
+    <h1>Entraîneurs</h1>
+    <p class="lead">${COACHES.length} managers réellement présents dans eFootball, classés selon leur vrai parcours,
+    plus tes managers personnalisés créés et verrouillés. À la création, tu incarnes celui que tu choisis :
+    la carrière porte son nom, sa formation, ses styles et sa philosophie sont automatiques,
+    et tu ajoutes ta sous-tactique / sous-philosophie personnelle.
     Les légendes sans carte entraîneur dans le jeu (Ancelotti, Simeone, Zidane…) ne sont pas là : pas de faux noms.
-    <br><small>Portraits : cartes manager eFootball via PesLig, photos TheSportsDB · jeu fan gratuit, non affilié à Konami.</small></p>
+    <br><small>Portraits base : cartes manager eFootball via PesLig, photos TheSportsDB · jeu fan gratuit, non affilié à Konami.</small></p>
+    <div class="match-actions"><a class="btn btn-primary btn-small" href="#/manager-personnalise">⭐ Créer mon manager personnalisé</a></div>
     <div class="field"><input id="coach-q" type="search" placeholder="🔎 Chercher un entraîneur…" aria-label="Chercher un entraîneur"></div>
     <div id="coach-list"></div>`;
   const listEl = document.getElementById("coach-list");
@@ -43,16 +45,37 @@ export function viewCoaches() {
       return `<section class="card">
         <h2 style="margin-top:0">${path.icon} ${esc(path.nom)} <small>(${coaches.length})</small></h2>
         <p class="club-meta">${esc(path.desc)}</p>
-        ${coaches.map((c) => `<article class="coach-row">
+        ${coaches.map((c) => {
+          const profile = coachProfile(c, LEAGUES);
+          const current = coachCurrentClub(c, LEAGUES);
+          return `<article class="coach-row">
           ${coachAvatarHtml(c, 52)}
           <div>
-            <strong>${esc(c.nom)}</strong> <span class="club-meta">${esc(c.nationalite)} · ${esc(c.statut)}</span>
+            <strong>${esc(c.nom)}</strong>${c.custom ? ` <span class="manager-custom-badge">⭐ créé par toi · verrouillé</span>` : ""} <span class="club-meta">${esc(c.nationalite)} · réputation ${profile.reputation}/100 (${esc(profile.reputationLabel)})</span>
+            <div class="club-meta">${current
+              ? `Club actuel${c.custom ? "" : " dans la base"} : ${esc(current.club.nom)}${current.club.nomReel !== current.club.nom ? ` (${esc(current.club.nomReel)})` : ""} · ${esc(current.league.nom)}`
+              : esc(c.statut)}</div>
             <div class="club-meta">🔒 ${esc(c.formation)} · ${c.styles.map((st) => esc(playstyleLabel(st))).join(" · ")}</div>
+            <div class="club-meta">Philosophie : ${esc(profile.philosophy)}</div>
             <div class="club-meta">${esc(c.resume)}</div>
+            ${c.custom ? `<button class="btn btn-ghost btn-small" type="button" data-delete-custom-manager="${esc(c.id)}">🗑️ Effacer ce manager créé</button>` : ""}
           </div>
-        </article>`).join("")}
+        </article>`;
+        }).join("")}
       </section>`;
     }).join("") || `<section class="card"><p class="lead" style="margin:0">Aucun entraîneur trouvé.</p></section>`;
+    listEl.querySelectorAll("[data-delete-custom-manager]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const coach = customManagers.find((c) => c.id === b.dataset.deleteCustomManager);
+        if (!coach) return;
+        confirmSheet("Effacer ce manager créé ?",
+          `${coach.nom} sera retiré de ta liste de managers choisissables. Une carrière en cours qui l'incarne gardera son identité verrouillée. Cette action est définitive.`,
+          async () => {
+            if (await deleteCustomManager(coach.id)) {
+              closeSheet(); render(); showToast(`${coach.nom} effacé`);
+            } else showToast("Effacement impossible sur cet appareil");
+          }, "Oui, effacer ce manager");
+      }));
   };
   renderList("");
   document.getElementById("coach-q").addEventListener("input", (e) => renderList(e.target.value.trim()));
@@ -68,7 +91,8 @@ export function viewMissions() {
     <p class="lead">La direction de ${esc(career.club.name)} te fixe des objectifs sur tes ${20} premiers matchs joués.
     ${path ? `Parcours : ${path.icon} ${esc(path.nom)}.` : "Manager libre."}
     Scénario : ${findScenario(career.scenarioId).icon} ${esc(findScenario(career.scenarioId).nom)}${career.scenarioId === "defi" ? ` — rêve : ${esc((TROPHY_TARGETS.find((t) => t.id === career.trophyTarget) || {}).label || "")}` : ""}.
-    ${coach ? `Entraîneur : ${esc(coach.nom)} (🔒 ${esc(coach.formation)} · ${coach.styles.map((st) => esc(playstyleLabel(st))).join(" · ")}).` : ""}</p>
+    ${coach ? `Manager incarné : ${esc(coach.nom)} (🔒 ${esc(coach.formation)} · ${coach.styles.map((st) => esc(playstyleLabel(st))).join(" · ")}).` : ""}</p>
+    ${managerIdentityHtml() ? `<section class="card">${managerIdentityHtml()}</section>` : ""}
     <section class="card">
       <h2 style="margin-top:0">Confiance de la direction : ${ev.confidence} %</h2>
       <div class="confidence"><div class="confidence-bar" style="width:${ev.confidence}%"></div></div>
@@ -113,8 +137,12 @@ export function viewMissions() {
     document.getElementById("m-apply").addEventListener("click", async () => {
       const coach = findCoach(mCoach.value);
       if (!coach) return;
+      const profile = coachProfile(coach, LEAGUES);
       Object.assign(career, { pathId: mPath.value, coachId: coach.id,
-        formation: coach.formation, playstyle: coach.styles[0], manager: coach.nom });
+        formation: coach.formation, playstyle: coach.styles[0], manager: coach.nom,
+        managerProfile: profile,
+        coachStyle: { terrain: profile.baseTerrain, horsTerrain: profile.baseHorsTerrain,
+          subTactic: "aucune", subPhilosophy: "aucune" } });
       renewMissions(career);
       await persist();
       showToast(`${coach.nom} prend l'équipe 🧠`);
@@ -128,16 +156,22 @@ export function viewSettings() {
     <h1>Réglages</h1>
     <p class="lead">Ta carrière est sauvegardée automatiquement sur cet appareil.
     Exporte-la de temps en temps pour ne jamais la perdre.</p>
+    ${career && managerIdentityHtml() ? `<section class="card">${managerIdentityHtml()}</section>` : ""}
     ${career ? `
     <section class="card settings-row">
       <strong>Exporter ma carrière</strong>
-      <small>Télécharge un fichier JSON complet : club, calendrier, résultats, mercato, monde vivant et portraits personnalisés.</small>
+      <small>Télécharge un fichier JSON complet : club, calendrier, résultats, mercato, monde vivant, portraits personnalisés et managers créés.</small>
       <button class="btn btn-primary" id="s-export" type="button">⬇️ Exporter</button>
     </section>` : ""}
     <section class="card settings-row">
       <strong>Importer une carrière</strong>
       <small>Restaure un fichier exporté depuis iFutiball.</small>
       <button class="btn btn-ghost" id="s-import" type="button">⬆️ Importer</button>
+    </section>
+    <section class="card settings-row">
+      <strong>Mes managers personnalisés</strong>
+      <small>${customManagers.length} manager${customManagers.length > 1 ? "s" : ""} créé${customManagers.length > 1 ? "s" : ""}, verrouillé${customManagers.length > 1 ? "s" : ""} après confirmation. Modification impossible ; effacement avec code seulement.</small>
+      <a class="btn btn-ghost" href="#/manager-personnalise">⭐ Gérer / créer</a>
     </section>
     <section class="card settings-row">
       <strong>Connexion Google</strong>
@@ -147,13 +181,13 @@ export function viewSettings() {
     ${career ? `
     <section class="card settings-row">
       <strong>Supprimer ma carrière</strong>
-      <small>Efface définitivement ${esc(career.club.name)} et tout son calendrier de cet appareil.</small>
+      <small>Efface définitivement ${esc(career.club.name)}, son calendrier et les portraits joueurs personnalisés de cet appareil. Tes managers créés restent dans ta bibliothèque.</small>
       <button class="btn btn-danger" id="s-delete" type="button">🗑️ Supprimer la carrière</button>
     </section>` : ""}
     <p class="lead" style="text-align:center">iFutiball — Master League · Étape 11 · camps vivants v21</p>`;
   const exp = document.getElementById("s-export");
   if (exp) exp.addEventListener("click", () => {
-    const blob = new Blob([exportCareerJson(career, customPortraits)], { type: "application/json" });
+    const blob = new Blob([exportCareerJson(career, customPortraits, customManagers)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `ifutiball-${career.club.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.json`;
@@ -165,7 +199,7 @@ export function viewSettings() {
   const del = document.getElementById("s-delete");
   if (del) del.addEventListener("click", () => confirmSheet(
     "Supprimer ta carrière ?",
-    `${career.club.name}, son calendrier et tous ses résultats seront effacés de cet appareil. Cette action est définitive.`,
+    `${career.club.name}, son calendrier, tous ses résultats et les portraits joueurs personnalisés seront effacés de cet appareil. Tes managers créés resteront choisissables. Cette action est définitive.`,
     async () => {
       await deleteCareer();
       setCustomPortraits({});

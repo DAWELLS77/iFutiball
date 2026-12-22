@@ -214,7 +214,12 @@ export function computeMonthlyAward(career, mod, round) {
   const bestClubRow = period.leagueId
     ? periodPoints(career, period.leagueId, fromRound, round)[0] : null;
   const bestClub = bestClubRow ? clubOf(bestClubRow.clubId) : null;
-  const coach = bestClub ? coachOfClub(bestClub.club) : null;
+  // Si le meilleur club du mois est le tien, l'entraîneur du mois
+  // candidat est le manager réel que tu incarnes, pas le manager
+  // par défaut du club dans la base.
+  const coach = bestClub && bestClub.club.id === career.club.clubId
+    ? (career.coachId ? { id: career.coachId, nom: career.manager } : null)
+    : (bestClub ? coachOfClub(bestClub.club) : null);
   const young = period.scorers.find((s) => s.age && s.age <= 21) ||
     season.scorers.find((s) => s.age && s.age <= 21) || null;
   // Étape 10 : résultats de l'équipe sur le mois (jalousie, patience)
@@ -269,7 +274,8 @@ export function computeMonthlyAward(career, mod, round) {
     young,
     coach: bestClub ? {
       coachId: coach ? coach.id : null,
-      coachNom: coach ? coach.nom : `Le staff de ${bestClub.club.nom}`,
+      coachNom: coach ? coach.nom
+        : (bestClub.club.id === career.club.clubId ? career.manager : `Le staff de ${bestClub.club.nom}`),
       clubId: bestClub.club.id,
       points: bestClubRow.points,
       wins: bestClubRow.wins,

@@ -1,5 +1,5 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
-import { clubBudgetEUR, playerValueEUR, askingPriceEUR, CLUB_HONOURS, LEAGUES, PLAYER_LEAGUE_IDS, addTarget, app, career, closeSheet, clubAnywhere, clubSubLabel, currentLeagueOfClub, customPortraits, dataCrestHtml, deleteCustomPortrait, ensureBudget, ensurePlayers, ensurePortraitAtlas, esc, findClub, formatEUR, honoursHtml, inMySquad, initialsFromName, isTarget, moneyHtml, openSheet, playersFilter, playersLoadError, playersModule, portraitAtlases, render, saveCustomPortrait, setPlayersLoadError, setPlayersModule, setSelectedLeagueId, showToast } from "./app.js";
+import { clubBudgetEUR, playerValueEUR, askingPriceEUR, CLUB_HONOURS, LEAGUES, PLAYER_LEAGUE_IDS, addTarget, app, career, closeSheet, clubAnywhere, confirmSheet, clubSubLabel, currentLeagueOfClub, customPortraits, dataCrestHtml, deleteCustomPortrait, ensureBudget, ensurePlayers, ensurePortraitAtlas, esc, findClub, formatEUR, honoursHtml, inMySquad, initialsFromName, isTarget, moneyHtml, openSheet, playersFilter, playersLoadError, playersModule, portraitAtlases, render, saveCustomPortrait, setPlayersLoadError, setPlayersModule, setSelectedLeagueId, showToast } from "./app.js";
 
 export function playerAvatarHtml(player, club, leagueId, size) {
   const px = size || 52;
@@ -110,13 +110,17 @@ export function playerSheet(mod, entry) {
   });
   document.getElementById("p-custom").addEventListener("click", () => pickCustomPortrait(mod, entry));
   const remove = document.getElementById("p-custom-remove");
-  if (remove) remove.addEventListener("click", async () => {
-    delete customPortraits[player.key];
-    await deleteCustomPortrait(player.key);
-    showToast("Portrait personnalisé retiré ↩️");
-    playerSheet(mod, entry);
-    render();
-  });
+  if (remove) remove.addEventListener("click", () => confirmSheet(
+    "Retirer ce portrait personnalisé ?",
+    `Le portrait que tu as mis pour ${player.name} sera effacé de cet appareil et remplacé par celui du jeu.`,
+    async () => {
+      delete customPortraits[player.key];
+      await deleteCustomPortrait(player.key);
+      closeSheet();
+      showToast("Portrait personnalisé retiré ↩️");
+      playerSheet(mod, entry);
+      render();
+    }, "Oui, retirer le portrait"));
 }
 
 export function pickCustomPortrait(mod, entry) {

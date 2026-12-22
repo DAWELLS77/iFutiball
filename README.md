@@ -2,6 +2,21 @@
 
 Ta Master League sur mobile, construite étape par étape.
 
+**Manager incarné + manager personnalisé (v29, 2026-12-22)** : à la
+création, on ne tape plus un nom. On choisit un des 64 managers réels
+de la base ou on crée son manager personnalisé avec les mêmes options
+(nom, nationalité, parcours, formation, styles eFootball, philosophie,
+profil terrain, style hors terrain, réputation, club actuel, portrait
+local). Le manager créé passe par un récapitulatif et une confirmation
+claire, puis il est définitivement verrouillé : impossible à modifier,
+seulement effaçable avec code. Il rejoint la liste des managers
+choisissables au même niveau que les 64. Formation, styles,
+philosophie et profils du manager choisi sont automatiques ; le joueur
+ajoute sa sous-tactique et sa sous-philosophie, choisit son parcours
+après le manager, et le club est pré-rempli sur le club actuel quand
+il est connu. Tout effacement ou remplacement destructif demande un
+code aléatoire de 4 chiffres affiché en bas, sans indice, à recopier.
+
 **Nouveau logo + nom droit (v28, 2026-12-22)** : nouveau blason
 bleu nuit/or de Dawells (couronne dorée, entraîneur, tableau
 tactique, ballon doré) intégré partout (en-tête, accueil,

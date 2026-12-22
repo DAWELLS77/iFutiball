@@ -141,14 +141,387 @@ export function coachesByPath(pathId) {
 const normalize = (s) =>
   String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
-export function searchCoaches(query, limit = 30) {
+export function searchCoaches(query, limit = 30, coaches = COACHES) {
   const q = normalize(query).trim();
-  if (!q) return COACHES.slice(0, limit);
-  return COACHES.filter((c) =>
-    normalize(`${c.nom} ${c.nationalite} ${c.statut}`).includes(q)
+  if (!q) return coaches.slice(0, limit);
+  return coaches.filter((c) =>
+    normalize(`${c.nom} ${c.nationalite} ${c.statut} ${c.resume || ""}`).includes(q)
   ).slice(0, limit);
 }
 
 export function playstyleLabel(styleId) {
   return PLAYSTYLES[styleId] || styleId;
+}
+
+// ---------------------------------------------------------------------
+// Identité manager incarné (Dawells, 2026-12-22)
+//
+// À la création, on ne tape plus un nom : on choisit un manager réel
+// de cette base, comme dans eFootball. Sa formation, ses styles du
+// jeu, sa philosophie, son profil de joueur préféré et son style hors
+// terrain sont remplis automatiquement. Le joueur ajoute ensuite sa
+// sous-tactique / sous-philosophie personnelle (vestiaire.js), choisit
+// son parcours librement et peut changer le club pré-rempli.
+// ---------------------------------------------------------------------
+
+// Club actuel indiqué par la base iFutiball, uniquement quand le
+// statut/résumé du manager le désigne clairement ET que le club existe
+// dans les ligues du jeu. Les sélectionneurs, légendes historiques et
+// managers sans club jouable dans la base ne sont pas rattachés à un
+// club inventé : l'écran de création laisse alors le club libre.
+// Valeur : [leagueId, nom réel du club dans data-leagues.js].
+export const COACH_CURRENT_CLUBS = {
+  "guardiola": ["english", "Manchester City"],
+  "fabregas": ["italian", "Como 1907"],
+  "lampard": ["english", "Coventry City"],
+  "kompany": ["german", "FC Bayern München"],
+  "chivu": ["italian", "Inter Milan"],
+  "carrick": ["english2", "Middlesbrough FC"],
+  "arteta": ["english", "Arsenal"],
+  "flick": ["spanish", "FC Barcelone"],
+  "allegri": ["italian", "AC Milan"],
+  "kovac": ["german", "Borussia Dortmund"],
+  "amorim": ["english", "Manchester United"],
+  "okan-buruk": ["turkey", "Galatasaray"],
+  "italiano": ["italian", "Bologna FC"],
+  "zanetti": ["italian", "Udinese"],
+  "vanoli": ["italian", "Fiorentina"],
+  "petit": ["portugal", "CD Santa Clara"],
+  "marco-silva": ["english", "Fulham"],
+};
+
+export function coachCurrentClub(coach, leagues) {
+  if (!coach || !Array.isArray(leagues)) return null;
+  if (coach.custom && coach.currentClubLeagueId && coach.currentClubId) {
+    const league = leagues.find((l) => l.id === coach.currentClubLeagueId);
+    const club = league && league.clubs.find((c) => c.id === coach.currentClubId);
+    return club ? { league, club } : null;
+  }
+  const wanted = COACH_CURRENT_CLUBS[coach.id];
+  if (!wanted) return null;
+  const league = leagues.find((l) => l.id === wanted[0]);
+  if (!league) return null;
+  const club = league.clubs.find((c) => c.nomReel === wanted[1] || c.nom === wanted[1]);
+  return club ? { league, club } : null;
+}
+
+// Réputation du manager (0-100), utilisée pour l'affichage et la
+// négociation de contrat. Elle ne donne aucun bonus sportif ni de
+// récompense : neutralité du jeu conservée.
+const COACH_REPUTATION = {
+  guardiola: 98, cruyff: 97, beckenbauer: 96, klopp: 96, mourinho: 95,
+  wenger: 94, "xabi-alonso": 93, capello: 92, deschamps: 92,
+  conte: 91, tuchel: 91, flick: 91, rijkaard: 90, scaloni: 90,
+  arteta: 89, allegri: 89, inzaghi: 88, nagelsmann: 88,
+  gasperini: 87, xavi: 87, "de-la-fuente": 87, spalletti: 86,
+  amorim: 86, kompany: 86, mancini: 85, koeman: 85, southgate: 84,
+  "ten-hag": 84, pochettino: 84, "jorge-jesus": 84, sarri: 84,
+  fabregas: 82, gerrard: 82, chivu: 82, regragui: 82,
+  conceicao: 82, rodgers: 82, lampard: 80, vieira: 80,
+  gattuso: 80, pioli: 80, fonseca: 80, "marco-silva": 80,
+  postecoglou: 80, dalic: 80, farioli: 79, italiano: 79,
+  "okan-buruk": 79, carrick: 78, kluivert: 78, stojkovic: 78,
+  montella: 78, "rudi-garcia": 78, belmadi: 77, sahin: 76,
+  solbakken: 76, chelle: 76, milito: 76, cannavaro: 75,
+  zico: 75, zanetti: 74, vanoli: 74, petit: 73,
+};
+
+export function coachReputation(coach) {
+  if (!coach) return 70;
+  if (coach.custom && Number.isFinite(Number(coach.reputation))) {
+    return Math.max(40, Math.min(100, Math.round(Number(coach.reputation))));
+  }
+  if (Number.isFinite(COACH_REPUTATION[coach.id])) return COACH_REPUTATION[coach.id];
+  const base = coach.parcours.includes("genie") ? 92
+    : coach.parcours.includes("legende") ? 84
+    : coach.parcours.includes("staff") ? 80 : 78;
+  return Math.min(96, base + Math.max(0, (coach.styles || []).length - 1));
+}
+
+export function reputationLabel(reputation) {
+  const rep = Number(reputation) || 0;
+  if (rep >= 94) return "Légende vivante";
+  if (rep >= 89) return "Élite mondiale";
+  if (rep >= 84) return "Très réputé";
+  if (rep >= 78) return "Réputé";
+  return "En construction";
+}
+
+const PHILOSOPHY_BY_STYLE = {
+  possession: "Contrôler le ballon, le tempo et le territoire",
+  contreRapide: "Récupérer et attaquer vite, en transitions verticales",
+  contreLong: "Bloc compact, première passe longue et jeu direct",
+  ailes: "Étirer le terrain et attaquer par les couloirs",
+  longBallon: "Jeu long, duels et présence dans la surface",
+  surcharge: "Surnombre dans les zones clés et rotations constantes",
+};
+
+export function coachPhilosophy(coach) {
+  if (!coach) return "";
+  if (coach.custom && typeof coach.philosophy === "string" && coach.philosophy.trim()) {
+    return coach.philosophy.trim();
+  }
+  const parts = (coach.styles || [])
+    .map((style) => PHILOSOPHY_BY_STYLE[style])
+    .filter(Boolean);
+  return parts.length ? [...new Set(parts)].join(" ; ") : "Identité de jeu propre au manager";
+}
+
+// Profil de joueur préféré + style hors terrain remplis
+// automatiquement selon le manager. Les identifiants sont ceux des
+// 26 styles terrain / 16 styles hors terrain de vestiaire.js.
+const COACH_BASE_STYLES = {
+  guardiola: ["meneur-recule", "stratege"],
+  "xabi-alonso": ["defenseur-relanceur", "stratege"],
+  cruyff: ["milieu-createur", "romantique-beau-jeu"],
+  beckenbauer: ["defenseur-relanceur", "leader-silencieux"],
+  deschamps: ["recuperateur", "pragmatique"],
+  rijkaard: ["box-to-box", "leader-silencieux"],
+  zico: ["milieu-offensif-libre", "romantique-beau-jeu"],
+  xavi: ["meneur-recule", "travailleur"],
+  fabregas: ["milieu-createur", "innovateur"],
+  gerrard: ["box-to-box", "motivateur"],
+  lampard: ["milieu-offensif-libre", "exigeant"],
+  vieira: ["recuperateur", "disciplinaire"],
+  gattuso: ["recuperateur", "motivateur"],
+  kluivert: ["pivot", "protecteur-jeunes"],
+  koeman: ["defenseur-relanceur", "franc"],
+  cannavaro: ["stoppeur", "disciplinaire"],
+  stojkovic: ["milieu-offensif-libre", "romantique-beau-jeu"],
+  kompany: ["defenseur-relanceur", "leader-silencieux"],
+  chivu: ["defenseur-relanceur", "travailleur"],
+  mancini: ["ailier-rapide", "exigeant"],
+  carrick: ["meneur-recule", "leader-silencieux"],
+  klopp: ["box-to-box", "motivateur"],
+  wenger: ["milieu-createur", "romantique-beau-jeu"],
+  capello: ["stoppeur", "disciplinaire"],
+  conte: ["lateral-offensif", "exigeant"],
+  arteta: ["milieu-createur", "exigeant"],
+  flick: ["ailier-rapide", "travailleur"],
+  allegri: ["recuperateur", "pragmatique"],
+  inzaghi: ["second-attaquant", "pragmatique"],
+  spalletti: ["milieu-createur", "stratege"],
+  gasperini: ["box-to-box", "travailleur"],
+  kovac: ["defenseur-rugueux", "disciplinaire"],
+  amorim: ["lateral-offensif", "stratege"],
+  montella: ["ailier-rapide", "motivateur"],
+  "rudi-garcia": ["ailier-rapide", "pere-famille"],
+  solbakken: ["ailier-centreur", "pragmatique"],
+  "okan-buruk": ["ailier-rapide", "motivateur"],
+  "de-la-fuente": ["ailier-rapide", "protecteur-jeunes"],
+  scaloni: ["milieu-createur", "pragmatique"],
+  southgate: ["defenseur-rugueux", "leader-silencieux"],
+  "ten-hag": ["milieu-createur", "disciplinaire"],
+  pioli: ["ailier-rapide", "motivateur"],
+  fonseca: ["milieu-createur", "travailleur"],
+  pochettino: ["box-to-box", "protecteur-jeunes"],
+  postecoglou: ["ailier-rapide", "franc"],
+  italiano: ["milieu-createur", "innovateur"],
+  dalic: ["milieu-createur", "leader-silencieux"],
+  "jorge-jesus": ["pivot", "exigeant"],
+  conceicao: ["ailier-rapide", "gagneur"],
+  regragui: ["ailier-rapide", "motivateur"],
+  sahin: ["meneur-recule", "innovateur"],
+  belmadi: ["milieu-createur", "franc"],
+  chelle: ["milieu-createur", "protecteur-jeunes"],
+  milito: ["defenseur-relanceur", "stratege"],
+  zanetti: ["ailier-rapide", "travailleur"],
+  vanoli: ["recuperateur", "disciplinaire"],
+  petit: ["recuperateur", "pragmatique"],
+  mourinho: ["recuperateur", "gagneur"],
+  tuchel: ["polyvalent", "stratege"],
+  nagelsmann: ["polyvalent", "innovateur"],
+  sarri: ["meneur-recule", "travailleur"],
+  rodgers: ["milieu-createur", "protecteur-jeunes"],
+  farioli: ["defenseur-relanceur", "innovateur"],
+  "marco-silva": ["ailier-rapide", "travailleur"],
+};
+
+const BASE_STYLE_BY_PLAYSTYLE = {
+  possession: ["milieu-createur", "stratege"],
+  contreRapide: ["box-to-box", "motivateur"],
+  contreLong: ["pivot", "pragmatique"],
+  ailes: ["ailier-rapide", "romantique-beau-jeu"],
+  longBallon: ["pivot", "pragmatique"],
+  surcharge: ["milieu-offensif-libre", "innovateur"],
+};
+
+export function coachBaseStyles(coach) {
+  if (!coach) return { terrain: "polyvalent", horsTerrain: "travailleur" };
+  if (coach.custom && coach.baseTerrain && coach.baseHorsTerrain) {
+    return { terrain: coach.baseTerrain, horsTerrain: coach.baseHorsTerrain };
+  }
+  const pair = COACH_BASE_STYLES[coach.id] ||
+    BASE_STYLE_BY_PLAYSTYLE[(coach.styles || [])[0]] ||
+    ["polyvalent", "travailleur"];
+  return { terrain: pair[0], horsTerrain: pair[1] };
+}
+
+// Instantané d'identité stocké dans la carrière : l'affichage reste
+// cohérent même si la base évolue plus tard.
+export function coachProfile(coach, leagues) {
+  if (!coach) return null;
+  const current = coachCurrentClub(coach, leagues);
+  const reputation = coachReputation(coach);
+  const base = coachBaseStyles(coach);
+  return {
+    coachId: coach.id,
+    nom: coach.nom,
+    nationalite: coach.nationalite,
+    statut: coach.statut,
+    parcoursReel: [...(coach.parcours || [])],
+    formation: coach.formation,
+    playstyles: [...(coach.styles || [])],
+    philosophy: coachPhilosophy(coach),
+    reputation,
+    reputationLabel: reputationLabel(reputation),
+    baseTerrain: base.terrain,
+    baseHorsTerrain: base.horsTerrain,
+    currentClubLeagueId: current ? current.league.id : null,
+    currentClubId: current ? current.club.id : null,
+    currentClubName: current ? current.club.nom : null,
+    currentClubRealName: current ? current.club.nomReel : null,
+    custom: Boolean(coach.custom),
+    locked: Boolean(coach.custom),
+    portrait: coach.custom && typeof coach.portrait === "string" ? coach.portrait : null,
+    couleur: coach.couleur || "#087bff",
+    resume: coach.resume || "",
+    createdAt: coach.createdAt || null,
+  };
+}
+
+// Recherche + filtres de l'écran de création. `pathId` filtre le vrai
+// parcours du manager (pas le parcours de carrière choisi après).
+// `leagueId` filtre le championnat du club actuel indiqué dans la
+// base ; "__sans-club" = sélection / historique / sans club jouable.
+export function filterCoaches({ query = "", pathId = "", playstyle = "", leagueId = "" } = {}, leagues, coaches = COACHES) {
+  const q = normalize(query).trim();
+  return coaches.filter((coach) => {
+    if (pathId && !coach.parcours.includes(pathId)) return false;
+    if (playstyle && !coach.styles.includes(playstyle)) return false;
+    const current = coachCurrentClub(coach, leagues);
+    if (leagueId === "__sans-club" && current) return false;
+    if (leagueId && leagueId !== "__sans-club" &&
+        (!current || current.league.id !== leagueId)) return false;
+    if (!q) return true;
+    const haystack = normalize([
+      coach.nom, coach.nationalite, coach.statut, coach.formation,
+      coach.resume, coachPhilosophy(coach),
+      ...(coach.styles || []).map(playstyleLabel),
+      current ? `${current.club.nom} ${current.club.nomReel} ${current.league.nom} ${current.league.pays}` : "",
+    ].join(" "));
+    return q.split(/\s+/).every((word) => haystack.includes(word));
+  }).sort((a, b) =>
+    coachReputation(b) - coachReputation(a) || a.nom.localeCompare(b.nom));
+}
+
+
+// ---------------------------------------------------------------------
+// Manager personnalisé créé par le joueur (Dawells, 2026-12-22)
+// Même forme que les 64 managers de la base, mêmes options, mais
+// verrouillé définitivement après le récapitulatif confirmé. Il peut
+// seulement être effacé (avec code de confirmation), jamais modifié.
+// ---------------------------------------------------------------------
+export const MANAGER_FORMATIONS = [...new Set(COACHES.map((c) => c.formation))]
+  .sort((a, b) => a.localeCompare(b));
+export const MANAGER_PHILOSOPHIES = [
+  ...Object.values(PHILOSOPHY_BY_STYLE),
+  "Gagner d'abord, peu importe la manière",
+  "Beau jeu assumé, même sous pression",
+  "Groupe soudé, mérite et confiance",
+  "Discipline nette et exigence quotidienne",
+  "Jeunes lancés tôt, avenir construit dès maintenant",
+  "Pragmatisme froid : chaque match a son plan",
+];
+
+const cleanText = (value, max) => String(value || "").trim().slice(0, max);
+const cleanPortrait = (value) =>
+  typeof value === "string" && value.startsWith("data:image/") && value.length <= 600000
+    ? value : null;
+
+export function sanitizeCustomManager(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const nom = cleanText(raw.nom, 40);
+  if (nom.length < 2) return null;
+  const id = cleanText(raw.id, 80);
+  if (!/^custom-[a-z0-9-]+$/i.test(id)) return null;
+  const parcours = (Array.isArray(raw.parcours) ? raw.parcours : [raw.parcours])
+    .filter((idPath) => PATHS.some((p) => p.id === idPath));
+  const styles = [...new Set((Array.isArray(raw.styles) ? raw.styles : [])
+    .filter((style) => PLAYSTYLES[style]))].slice(0, 3);
+  return {
+    id,
+    nom,
+    nationalite: cleanText(raw.nationalite, 40) || "Non renseignée",
+    statut: cleanText(raw.statut, 80) || "Manager créé par le joueur",
+    parcours: parcours.length ? [parcours[0]] : ["pro"],
+    formation: MANAGER_FORMATIONS.includes(raw.formation) ? raw.formation : "4-3-3",
+    styles: styles.length ? styles : ["possession"],
+    resume: cleanText(raw.resume, 240) ||
+      "Manager personnalisé créé par le joueur, verrouillé après confirmation.",
+    couleur: /^#[0-9a-f]{6}$/i.test(raw.couleur || "") ? raw.couleur : "#087bff",
+    custom: true,
+    locked: true,
+    philosophy: cleanText(raw.philosophy, 160) ||
+      "Identité de jeu propre au manager",
+    reputation: Math.max(40, Math.min(100, Math.round(Number(raw.reputation) || 70))),
+    baseTerrain: cleanText(raw.baseTerrain, 60) || "polyvalent",
+    baseHorsTerrain: cleanText(raw.baseHorsTerrain, 60) || "travailleur",
+    currentClubLeagueId: cleanText(raw.currentClubLeagueId, 40) || null,
+    currentClubId: cleanText(raw.currentClubId, 80) || null,
+    portrait: cleanPortrait(raw.portrait),
+    createdAt: cleanText(raw.createdAt, 40) || null,
+  };
+}
+
+export function sanitizeCustomManagers(list) {
+  const byId = new Map();
+  for (const raw of Array.isArray(list) ? list : []) {
+    const manager = sanitizeCustomManager(raw);
+    if (manager) byId.set(manager.id, manager);
+  }
+  return [...byId.values()].slice(0, 100);
+}
+
+export function createCustomManager(input, now = new Date()) {
+  const stamp = now instanceof Date ? now : new Date(now);
+  const suffix = Math.random().toString(36).slice(2, 9);
+  const manager = sanitizeCustomManager({
+    ...input,
+    id: `custom-${stamp.getTime().toString(36)}-${suffix}`,
+    custom: true,
+    locked: true,
+    createdAt: stamp.toISOString(),
+  });
+  if (!manager) throw new Error("Manager personnalisé invalide");
+  return Object.freeze(manager);
+}
+
+// Reconstruit un objet manager depuis l'instantané verrouillé d'une
+// carrière (utile si le manager créé a été retiré de la bibliothèque :
+// la carrière en cours garde son identité, sans le réinscrire).
+export function coachFromProfile(profile) {
+  if (!profile || !profile.coachId || !profile.nom) return null;
+  if (profile.custom) {
+    return sanitizeCustomManager({
+      id: profile.coachId,
+      nom: profile.nom,
+      nationalite: profile.nationalite,
+      statut: profile.statut,
+      parcours: profile.parcoursReel,
+      formation: profile.formation,
+      styles: profile.playstyles,
+      resume: profile.resume,
+      couleur: profile.couleur,
+      philosophy: profile.philosophy,
+      reputation: profile.reputation,
+      baseTerrain: profile.baseTerrain,
+      baseHorsTerrain: profile.baseHorsTerrain,
+      currentClubLeagueId: profile.currentClubLeagueId,
+      currentClubId: profile.currentClubId,
+      portrait: profile.portrait,
+      createdAt: profile.createdAt,
+    });
+  }
+  return findCoach(profile.coachId);
 }

@@ -25,6 +25,7 @@ export const NAV_SECTIONS = [
       { label: "Mon effectif", icon: "👥", route: "mon-effectif", desc: "Tes joueurs, tes recrues, ta collection" },
       { label: "Joueurs", icon: "👟", route: "joueurs", desc: "Effectifs Europe 2026/27, postes et dossards" },
       { label: "Entraîneurs", icon: "🧠", route: "entraineurs", desc: "Les coachs du jeu, par parcours" },
+      { label: "Mon manager personnalisé", icon: "⭐", route: "manager-personnalise", desc: "Créer un manager verrouillé, avec portrait local" },
       { label: "Vestiaire", icon: "🗳️", route: "vestiaire", desc: "Jalousie, votes, identité d'entraîneur" },
       { label: "Capitaine, préféré & tireurs", icon: "©️", route: "vestiaire", desc: "Tes choix dans le vestiaire" },
       { label: "Numéros de maillot", icon: "👕", route: "vestiaire", desc: "Dossards et vrai 23" },
@@ -126,7 +127,7 @@ export function navComingSoonItems(functionalRoutes) {
 const ROUTE_SECTION = {
   accueil: "accueil", stats: "accueil", nouvelle: "plus",
   "mon-effectif": "equipe", joueurs: "equipe", entraineurs: "equipe",
-  vestiaire: "equipe", effectif: "equipe",
+  vestiaire: "equipe", effectif: "equipe", "manager-personnalise": "equipe",
   calendrier: "competitions", ligues: "competitions",
   "bilan-saison": "competitions", tirage: "competitions",
   mercato: "mercato", monde: "monde",

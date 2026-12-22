@@ -1,5 +1,5 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
-import { findStyleTerrain, findStyleHors, playerMatchesStyle, suggestedShirt, shirtCoherence, validateDossards, pickBalanced23, playerValueEUR, myClubInfo, OWNER_TYPES, defaultOwners, ownerObjectives, contractDemandsDefault, evaluateContract, applyRoleChoices, directionShirtChangeDecision, SCENARIOS, app, career, dossardsReady, ensureBudget, ensurePlayers, ensureSquad, ensureWorld, esc, findLeague, findScenario, initialsFromName, jealousyLabel, leaguesByDivision, loadMarket, marketKeyOf, persist, playedThisSeason, playedTotal, playersModule, render, renewMissions, roleBadgesHtml, saveMarket, showToast, vestiaireSummaryHtml, viewNeedCareer } from "./app.js";
+import { findStyleTerrain, findStyleHors, findSubTactic, findSubPhilosophy, playerMatchesCoachProfile, managerIdentityHtml, coachCardHtml, findCoach, suggestedShirt, shirtCoherence, validateDossards, pickBalanced23, playerValueEUR, myClubInfo, OWNER_TYPES, defaultOwners, ownerObjectives, contractDemandsDefault, evaluateContract, applyRoleChoices, directionShirtChangeDecision, SCENARIOS, app, career, dossardsReady, ensureBudget, ensurePlayers, ensureSquad, ensureWorld, esc, findLeague, findScenario, initialsFromName, jealousyLabel, leaguesByDivision, loadMarket, marketKeyOf, persist, playedThisSeason, playedTotal, playersModule, render, renewMissions, roleBadgesHtml, saveMarket, showToast, vestiaireSummaryHtml, viewNeedCareer } from "./app.js";
 import { bindPlayersRetry, playersLoadingHtml } from "./screen-players.js";
 
 /* ---------- Vestiaire (étape 10) ---------- */
@@ -91,7 +91,7 @@ export async function viewVestiaire() {
           <label class="check-row" style="flex:1">
             <input type="checkbox" data-vrai23="${esc(pl.key)}" ${(v.vrai23 || []).includes(pl.key) ? "checked" : ""}>
             <span><strong>${esc(pl.name)}</strong>
-            <small class="club-meta">${esc(mod.POSITIONS[pl.pos].code)}${pl.age ? ` · ${pl.age} ans` : ""} · préfère le ${preferred} · moral ${Math.round(pl.morale ?? 55)} % · relation coach ${relation > 0 ? "+" : ""}${relation}${playerMatchesStyle(pl, career.coachStyle && career.coachStyle.terrain) ? " · 🎯 ton profil" : ""}${roleBadgesHtml(pl)}</small></span>
+            <small class="club-meta">${esc(mod.POSITIONS[pl.pos].code)}${pl.age ? ` · ${pl.age} ans` : ""} · préfère le ${preferred} · moral ${Math.round(pl.morale ?? 55)} % · relation coach ${relation > 0 ? "+" : ""}${relation}${playerMatchesCoachProfile(career, pl) ? " · 🎯 ton profil" : ""}${roleBadgesHtml(pl)}</small></span>
           </label>
           <input type="number" inputmode="numeric" min="1" max="99" data-shirt="${esc(pl.key)}"
             value="${pl.shirt || ""}" placeholder="${preferred}" aria-label="Dossard de ${esc(pl.name)}">
@@ -106,11 +106,18 @@ export async function viewVestiaire() {
     </section>
     <section class="card">
       <h2 style="margin-top:0">🎭 Ton identité d'entraîneur</h2>
-      <p style="margin:0">${findStyleTerrain(career.coachStyle && career.coachStyle.terrain).icon}
+      ${career.coachId && findCoach(career.coachId) ? coachCardHtml(findCoach(career.coachId)) : ""}
+      ${managerIdentityHtml()}
+      <p style="margin:8px 0 0">Base automatique du manager :
+      ${findStyleTerrain(career.coachStyle && career.coachStyle.terrain).icon}
       <strong>${esc(findStyleTerrain(career.coachStyle && career.coachStyle.terrain).nom)}</strong> ·
       ${findStyleHors(career.coachStyle && career.coachStyle.horsTerrain).icon}
       <strong>${esc(findStyleHors(career.coachStyle && career.coachStyle.horsTerrain).nom)}</strong></p>
-      <p class="club-meta">Les joueurs de ton profil te respectent plus, signent plus facilement et ton vote pour eux passe mieux dans le vestiaire. Ton style hors terrain module la jalousie, les fans et la direction.</p>
+      ${[findSubTactic(career.coachStyle && career.coachStyle.subTactic),
+         findSubPhilosophy(career.coachStyle && career.coachStyle.subPhilosophy)]
+        .filter((x) => x.id !== "aucune")
+        .map((x) => `<p class="club-meta" style="margin:6px 0 0">${x.icon} <strong>${esc(x.nom)}</strong> — ${esc(x.effet)}</p>`).join("")}
+      <p class="club-meta">Les joueurs de ton profil — base du manager ou profils ciblés par ta touche personnelle — te respectent plus, signent plus facilement et ton vote pour eux passe mieux dans le vestiaire. Ton style hors terrain et ta couche personnelle modulent la jalousie, les fans et la direction.</p>
       <div class="match-actions">
         <a class="btn btn-ghost btn-small" href="#/ceremonie">🗳️ Vote du joueur du mois</a>
         <a class="btn btn-ghost btn-small" href="#/mon-effectif">👥 Mon effectif</a>
@@ -252,7 +259,7 @@ export async function viewVestiaire() {
       const league = findLeague(jobLeague.value);
       const club = league.clubs.find((c) => c.id === jobClub.value) || league.clubs[0];
       document.getElementById("job-owner-field").hidden = jobScenario.value !== "argent";
-      const d = contractDemandsDefault(club, league, jobScenario.value);
+      const d = contractDemandsDefault(club, league, jobScenario.value, career.managerProfile ? career.managerProfile.reputation : null);
       document.getElementById("job-salaire").value = Math.round(d.salaireEUR / 100000) / 10;
       document.getElementById("job-annees").value = d.annees;
       document.getElementById("job-budget").value = Math.round(d.budgetGarantiEUR / 1000000);
@@ -292,7 +299,8 @@ export async function viewVestiaire() {
         clauseDepartEUR: Math.round((Number(document.getElementById("job-clause").value) || 0) * 1000000),
       };
       const verdict = evaluateContract({ club, league, scenarioId,
-        pathId: career.pathId, demands });
+        pathId: career.pathId, demands,
+        reputation: career.managerProfile ? career.managerProfile.reputation : null });
       if (!verdict.accepted) {
         market.refused.push(key);
         saveMarket(market);

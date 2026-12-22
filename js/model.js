@@ -4,7 +4,8 @@
 // sans casser les sauvegardes : schemaVersion + migrations.
 
 import { defaultMercato, formatEUR } from "./mercato.js";
-import { defaultVestiaire, defaultOwners, findStyleTerrain, findStyleHors } from "./vestiaire.js";
+import { defaultVestiaire, defaultOwners, findStyleTerrain, findStyleHors, findSubTactic, findSubPhilosophy } from "./vestiaire.js";
+import { findCoach, coachProfile, coachFromProfile } from "./data-coaches.js";
 import { defaultCamps, ensureCamps } from "./camps.js";
 
 export const SCHEMA_VERSION = 6;
@@ -129,14 +130,35 @@ export function initialsFromName(name) {
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
-export function createCareer({ manager, clubName, color, difficulty, seasonStartYear, leagueId, clubId, pathId, coachId, formation, playstyle, scenarioId, trophyTarget, coachStyle, contract, ownerType }) {
+export function createCareer({ manager, clubName, color, difficulty, seasonStartYear, leagueId, clubId, pathId, coachId, formation, playstyle, scenarioId, trophyTarget, coachStyle, contract, ownerType, managerProfile }) {
   const now = new Date().toISOString();
+  // Manager réel incarné (Dawells, 2026-12-22) : si un manager de la
+  // base est choisi, la carrière porte SON nom, sa formation et son
+  // style du jeu sont verrouillés, et ses styles terrain/hors terrain
+  // de base priment. Le joueur ajoute seulement sa sous-tactique et
+  // sa sous-philosophie. Sans coachId, anciennes carrières libres et
+  // tests continuent de fonctionner.
+  // Manager de la base OU manager personnalisé verrouillé : dans le
+  // second cas, l'instantané fourni à la création fait foi (nom,
+  // formation, styles, philosophie, portrait), même si le manager a
+  // ensuite été retiré de la bibliothèque.
+  const snapshotCoach = managerProfile && managerProfile.coachId === coachId
+    ? coachFromProfile(managerProfile) : null;
+  const coach = findCoach(coachId) || snapshotCoach;
+  const profile = coach
+    ? { ...coachProfile(coach), ...(managerProfile && typeof managerProfile === "object" ? managerProfile : {}),
+        coachId: coach.id, nom: coach.nom,
+        custom: Boolean(coach.custom), locked: Boolean(coach.custom),
+        portrait: coach.custom ? (coach.portrait || null) : null }
+    : null;
+  const baseTerrain = profile ? profile.baseTerrain : (coachStyle && coachStyle.terrain);
+  const baseHors = profile ? profile.baseHorsTerrain : (coachStyle && coachStyle.horsTerrain);
   return {
     schemaVersion: SCHEMA_VERSION,
     id: uid(),
     createdAt: now,
     updatedAt: now,
-    manager: String(manager || "").trim() || "Manager",
+    manager: coach ? coach.nom : (String(manager || "").trim() || "Manager"),
     club: {
       name: String(clubName || "").trim() || "Mon Club",
       initials: initialsFromName(clubName),
@@ -152,10 +174,17 @@ export function createCareer({ manager, clubName, color, difficulty, seasonStart
     // Étape 3 : parcours + entraîneur eFootball (optionnels ; null =
     // manager libre, comportement des étapes 1-2). Formation et style
     // sont ceux de l'entraîneur choisi, verrouillés.
+    // Parcours choisi par le joueur APRÈS le manager, indépendant de
+    // sa réputation et de son vrai parcours.
     pathId: PATH_IDS.includes(pathId) ? pathId : null,
-    coachId: typeof coachId === "string" && coachId ? coachId : null,
-    formation: typeof formation === "string" && formation ? formation : null,
-    playstyle: typeof playstyle === "string" && playstyle ? playstyle : null,
+    coachId: coach ? coach.id : null,
+    formation: coach ? coach.formation
+      : (typeof formation === "string" && formation ? formation : null),
+    playstyle: coach ? (coach.styles[0] || null)
+      : (typeof playstyle === "string" && playstyle ? playstyle : null),
+    // Instantané d'identité du manager incarné (réputation,
+    // philosophie, club actuel indiqué dans la base, styles de base).
+    managerProfile: profile,
     // Étape 8 : scénario de départ (normal / périlleux / mort / défi).
     scenarioId: findScenario(scenarioId).id,
     trophyTarget: TROPHY_TARGETS.some((t) => t.id === trophyTarget)
@@ -176,8 +205,11 @@ export function createCareer({ manager, clubName, color, difficulty, seasonStart
     // vestiaire (préféré, capitaine, tireurs, jalousie, dossards, vrai 23),
     // propriétaires (parcours « L'argent va gagner »), reconstruction mort.
     coachStyle: {
-      terrain: findStyleTerrain(coachStyle && coachStyle.terrain).id,
-      horsTerrain: findStyleHors(coachStyle && coachStyle.horsTerrain).id,
+      terrain: findStyleTerrain(baseTerrain).id,
+      horsTerrain: findStyleHors(baseHors).id,
+      // Couche personnelle du joueur, par-dessus la base du manager.
+      subTactic: findSubTactic(coachStyle && coachStyle.subTactic).id,
+      subPhilosophy: findSubPhilosophy(coachStyle && coachStyle.subPhilosophy).id,
     },
     contract: contract && typeof contract === "object" ? { ...contract } : null,
     vestiaire: defaultVestiaire(),
@@ -383,6 +415,7 @@ export function normalizeCareer(raw) {
     scenarioId: raw.scenarioId,
     trophyTarget: raw.trophyTarget,
     coachStyle: raw.coachStyle,
+    managerProfile: raw.managerProfile,
     contract: raw.contract,
     ownerType: raw.owners && raw.owners.type,
   });

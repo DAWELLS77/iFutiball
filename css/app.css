@@ -719,3 +719,111 @@ img { max-width: 100%; }
   .confetti { display: none; }
   .loading-logo, .loading-bar span { animation: none; }
 }
+
+/* Création par manager réel (Dawells, 2026-12-22) : cartes tactiles,
+   liste plafonnée côté JS, aucun débordement horizontal sur A15. */
+.create-step {
+  margin: 24px 0 12px; padding-top: 18px;
+  border-top: 1px solid var(--line); color: var(--jaune);
+}
+.create-step:first-of-type { margin-top: 4px; padding-top: 0; border-top: 0; }
+.manager-filters { display: grid; grid-template-columns: 1fr; }
+@media (min-width: 640px) {
+  .manager-filters { grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+}
+.manager-list { display: grid; gap: 8px; margin-bottom: 14px; }
+.manager-card {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  min-height: 88px; padding: 10px 12px; text-align: left;
+  background: var(--fond-2); color: var(--text);
+  border: 1px solid var(--line); border-radius: 14px;
+  transition: border-color .15s var(--ease), background .15s var(--ease), transform .15s var(--ease);
+  content-visibility: auto; contain-intrinsic-size: auto 96px;
+}
+.manager-card:active { transform: scale(.99); }
+.manager-card.selected {
+  border-color: var(--jaune);
+  background: rgba(255, 214, 0, .09);
+  box-shadow: inset 3px 0 0 var(--jaune);
+}
+.manager-card .crest { width: 56px; height: 56px; }
+.manager-card-main {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;
+}
+.manager-card-main strong { font-size: 1.02rem; overflow-wrap: anywhere; }
+.manager-card-main small { color: var(--muted); line-height: 1.35; overflow-wrap: anywhere; }
+.manager-card-rep {
+  flex: none; text-align: center; color: var(--jaune);
+  font-size: 1.25rem; font-weight: 900; font-variant-numeric: tabular-nums;
+}
+.manager-card-rep small {
+  display: block; color: var(--muted); font-size: .68rem;
+  font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+}
+.manager-selected {
+  border: 1px solid rgba(255, 214, 0, .5); border-radius: var(--radius);
+  background: rgba(255, 214, 0, .06); padding: 14px; margin-bottom: 6px;
+}
+.manager-selected-head { display: flex; align-items: center; gap: 14px; }
+.manager-selected-head > div { min-width: 0; }
+.manager-selected-head strong { font-size: 1.2rem; overflow-wrap: anywhere; }
+.manager-reputation {
+  display: inline-block; margin-left: 6px; padding: 3px 8px;
+  border-radius: 999px; background: var(--jaune); color: var(--nuit);
+  font-size: .78rem; font-weight: 900; white-space: nowrap;
+}
+.manager-auto-grid {
+  display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 12px;
+}
+@media (min-width: 640px) {
+  .manager-auto-grid { grid-template-columns: 1fr 1fr; }
+}
+.manager-auto-grid > div {
+  background: var(--fond-2); border: 1px solid var(--line);
+  border-radius: 12px; padding: 10px 12px; min-width: 0;
+}
+.manager-auto-grid span {
+  display: block; color: var(--jaune); font-size: .78rem;
+  font-weight: 800; text-transform: uppercase; letter-spacing: .04em;
+}
+.manager-auto-grid strong { display: block; margin-top: 3px; overflow-wrap: anywhere; }
+.manager-auto-grid small { display: block; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+.manager-identity { margin-bottom: 8px; }
+@media (max-width: 430px) {
+  .manager-card { gap: 10px; padding: 10px; }
+  .manager-card .crest { width: 48px; height: 48px; }
+  .manager-card-rep { font-size: 1.05rem; }
+  .manager-reputation { display: table; margin: 4px 0 0; }
+}
+
+/* Manager personnalisé verrouillé + code d'effacement (2026-12-22). */
+.manager-create-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  margin-bottom: 14px;
+}
+.manager-custom-badge {
+  display: inline-block; padding: 2px 8px; border-radius: 999px;
+  background: rgba(255, 214, 0, .14); color: var(--jaune);
+  border: 1px solid rgba(255, 214, 0, .45);
+  font-size: .74rem; font-weight: 800; white-space: nowrap;
+}
+.coach-custom-portrait { object-fit: cover; background: var(--fond-2); }
+.custom-manager-portrait { display: flex; align-items: center; gap: 12px; }
+.custom-manager-portrait .crest { width: 72px; height: 72px; }
+.custom-manager-lock-confirm {
+  display: flex; gap: 10px; align-items: flex-start;
+  margin: 16px 0; padding: 12px; border: 1px solid rgba(255, 214, 0, .5);
+  border-radius: 12px; background: rgba(255, 214, 0, .07); line-height: 1.45;
+}
+.custom-manager-lock-confirm input { width: 22px; height: 22px; flex: none; margin-top: 1px; }
+.deletion-code-field input {
+  text-align: center; font-size: 1.6rem; font-weight: 900;
+  letter-spacing: .45em; font-variant-numeric: tabular-nums;
+}
+.deletion-code-error { color: #ff8a8a; min-height: 1.2em; }
+.deletion-code-display {
+  margin: 18px 0 2px; text-align: center; color: var(--jaune);
+  font-size: 2rem; font-weight: 900; letter-spacing: .35em;
+  font-variant-numeric: tabular-nums; user-select: none;
+}
+button:disabled { opacity: .45; cursor: not-allowed; }

@@ -8,7 +8,7 @@
 import { app, career, clubAnywhere, esc, initPresseLogos, presseLogoHtml, PRESSE_LOGO_COVERAGE,
   ensureCamps, applyCampDecision, mediaCredibility, journalistForMedia,
   blockProgress, persist, render, showToast, viewNeedCareer,
-  seasonMatchesChronological } from "./app.js";
+  seasonMatchesChronological, managerIdentityHtml } from "./app.js";
 import { PRESSE, PRESSE_CHAMPIONNATS, presseForLeague, presseLeagueId, presseVoiceMedia } from "./presse.js";
 
 function biaisLabel(media) {
@@ -164,6 +164,7 @@ export function viewPresse() {
     évolue quand la vérité sort. La direction juge par bloc de 5 matchs.
     Les fans parlent sur les réseaux. Et toi, tu tranches.</p>
     <p class="club-meta">${coverage} · conférences avant et après chaque match, skippables sans punition.</p>
+    ${managerIdentityHtml() ? `<section class="card">${managerIdentityHtml()}</section>` : ""}
     ${decisionHtml(camps)}
     <h2>🏛️ La direction</h2>
     ${directionHtml(camps)}

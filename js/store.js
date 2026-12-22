@@ -7,13 +7,16 @@
 // à la carrière existante.
 
 import { normalizeCareer } from "./model.js";
+import { sanitizeCustomManagers } from "./data-coaches.js";
 
 const DB_NAME = "ifutiball";
 const DB_STORE = "carriere";
 const DB_PORTRAITS = "portraits";
+const DB_MANAGERS = "managers-personnalises";
 const KEY = "carriere-v1";
 const LS_KEY = "ifutiball-carriere-v1";
 const LS_PORTRAITS_KEY = "ifutiball-portraits-v1";
+const LS_MANAGERS_KEY = "ifutiball-managers-personnalises-v1";
 
 // v17 : connexion IndexedDB réutilisée. Avant, chaque opération
 // rouvrait la base, et les portraits personnalisés faisaient une
@@ -23,11 +26,12 @@ function idbOpen() {
   if (!dbPromise) {
     dbPromise = new Promise((resolve, reject) => {
       if (typeof indexedDB === "undefined") return reject(new Error("no-idb"));
-      const req = indexedDB.open(DB_NAME, 2);
+      const req = indexedDB.open(DB_NAME, 3);
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE);
         if (!db.objectStoreNames.contains(DB_PORTRAITS)) db.createObjectStore(DB_PORTRAITS);
+        if (!db.objectStoreNames.contains(DB_MANAGERS)) db.createObjectStore(DB_MANAGERS);
       };
       req.onsuccess = () => {
         const db = req.result;
@@ -176,10 +180,12 @@ function sanitizePortraits(portraits) {
   return out;
 }
 
-export function exportCareerJson(career, customPortraits) {
+export function exportCareerJson(career, customPortraits, customManagers) {
   const payload = { app: "iFutiball", exportedAt: new Date().toISOString(), career };
   const clean = sanitizePortraits(customPortraits);
   if (Object.keys(clean).length) payload.customPortraits = clean;
+  const managers = sanitizeCustomManagers(customManagers);
+  if (managers.length) payload.customManagers = managers;
   return JSON.stringify(payload, null, 2);
 }
 
@@ -196,5 +202,47 @@ export function parseImportedPortraits(text) {
     return sanitizePortraits(data && data.customPortraits);
   } catch (_) {
     return {};
+  }
+}
+
+
+/* ---------- Managers personnalisés verrouillés ---------- */
+// Bibliothèque séparée de la carrière : un manager créé reste
+// choisissable pour les prochaines carrières, même après suppression
+// d'une carrière. Il n'existe aucune fonction de modification : on
+// crée (une fois, après récapitulatif) ou on efface (avec code).
+export async function loadCustomManagers() {
+  try {
+    const value = await idbOp(DB_MANAGERS, "readonly", (s) => s.get(KEY));
+    const clean = sanitizeCustomManagers(value);
+    if (clean.length) return clean;
+  } catch (_) { /* repli ci-dessous */ }
+  try {
+    const text = localStorage.getItem(LS_MANAGERS_KEY);
+    if (text) return sanitizeCustomManagers(JSON.parse(text));
+  } catch (_) { /* stockage indisponible */ }
+  return [];
+}
+
+export async function saveCustomManagers(managers) {
+  const clean = sanitizeCustomManagers(managers);
+  let saved = false;
+  try {
+    await idbOp(DB_MANAGERS, "readwrite", (s) => s.put(clean, KEY));
+    saved = true;
+  } catch (_) { /* repli ci-dessous */ }
+  try {
+    localStorage.setItem(LS_MANAGERS_KEY, JSON.stringify(clean));
+    saved = true;
+  } catch (_) { /* quota / mode privé */ }
+  return saved ? clean : null;
+}
+
+export function parseImportedCustomManagers(text) {
+  try {
+    const data = JSON.parse(text);
+    return sanitizeCustomManagers(data && data.customManagers);
+  } catch (_) {
+    return [];
   }
 }

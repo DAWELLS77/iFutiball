@@ -6,10 +6,12 @@ import {
   nextMatch, seasonLabel, sortMatches, initialsFromName,
   evaluateMissions, missionLabel, renewMissions, SCENARIOS, TROPHY_TARGETS, findScenario,
 } from "./model.js";
-import { PATHS, COACHES, findPath, findCoach, coachesByPath, searchCoaches, playstyleLabel } from "./data-coaches.js";
+import { PATHS, COACHES, PLAYSTYLES, MANAGER_FORMATIONS, MANAGER_PHILOSOPHIES, findPath, findCoach as findBaseCoach, playstyleLabel, coachProfile, coachCurrentClub, coachReputation, reputationLabel, coachPhilosophy, coachBaseStyles, filterCoaches as filterBaseCoaches, searchCoaches as searchBaseCoaches, createCustomManager, sanitizeCustomManagers, coachFromProfile } from "./data-coaches.js";
+import { generateDeletionCode, deletionCodeMatches } from "./deletion-code.js";
 import { loadCareer, saveCareer, deleteCareer, exportCareerJson, parseImportedCareer,
   loadCustomPortraits, saveCustomPortrait, deleteCustomPortrait,
-  replaceCustomPortraits, parseImportedPortraits } from "./store.js";
+  replaceCustomPortraits, parseImportedPortraits,
+  loadCustomManagers, saveCustomManagers, parseImportedCustomManagers } from "./store.js";
 import { LEAGUES, findLeague, findClub, searchClubs, starsLabel, totalClubs, leaguesByDivision } from "./data-leagues.js";
 // Refonte FM (Dawells, 2026-12-22) : rubriques horizontales +
 // « Bientôt disponible » automatique, module pur sans DOM.
@@ -21,7 +23,7 @@ import { NAV_SECTIONS, navItemIsSoon, navSectionForRoute, navItemHref } from "./
 // cérémonie arrivent quand on ouvre l'écran, ou au repos après
 // l'accueil pour les résumés. Bindings mutables assignés par
 // ensureLogic(), exportés pour les modules d'écran.
-export let formatEUR, clubBudgetEUR, startingBudgetEUR, seasonEnvelopeEUR, playerValueEUR, askingPriceEUR, isStar, windowState, windowId, evaluateOffer, analyzeSquad, directionPriority, generateIncomingOffers, generateEvents, applyEventChoice, MAX_NEGOTIATION_ROUNDS, collectionFeeEUR, affordableStaffTargets, createWorld, advanceWorldDay, adjustWorldUserResult, prepareSeasonReview, applySeasonReview, standings, clubLeagueId, userLeaguePosition, NATIONAL_TEAMS, LEAGUE_PAIRS, ensureInternationalWorld, teamMorale, nextInternationalEvent, internationalClashForMatch, monthOfRound, nextCeremonyRound, ROUNDS_PER_MONTH, ensureMonthlyAwardsData, computeScorers, parseScorersText, COACH_STYLES_TERRAIN, COACH_STYLES_HORS, findStyleTerrain, findStyleHors, coachStyleModifiers, playerMatchesStyle, styleRecruitmentBonus, suggestedShirt, shirtCoherence, validateDossards, OWNER_TYPES, findOwnerType, defaultOwners, ownerObjectives, updateOwnerPatience, contractDemandsDefault, evaluateContract, applyCoachVote, applyRoleChoices, jealousyAfterMatch, mortPool, gateReceiptsEUR, gpCostForCollection, directionShirtChangeDecision, pickBalanced23;
+export let formatEUR, clubBudgetEUR, startingBudgetEUR, seasonEnvelopeEUR, playerValueEUR, askingPriceEUR, isStar, windowState, windowId, evaluateOffer, analyzeSquad, directionPriority, generateIncomingOffers, generateEvents, applyEventChoice, MAX_NEGOTIATION_ROUNDS, collectionFeeEUR, affordableStaffTargets, createWorld, advanceWorldDay, adjustWorldUserResult, prepareSeasonReview, applySeasonReview, standings, clubLeagueId, userLeaguePosition, NATIONAL_TEAMS, LEAGUE_PAIRS, ensureInternationalWorld, teamMorale, nextInternationalEvent, internationalClashForMatch, monthOfRound, nextCeremonyRound, ROUNDS_PER_MONTH, ensureMonthlyAwardsData, computeScorers, parseScorersText, COACH_STYLES_TERRAIN, COACH_STYLES_HORS, SUB_TACTICS, SUB_PHILOSOPHIES, findStyleTerrain, findStyleHors, findSubTactic, findSubPhilosophy, coachStyleModifiers, playerMatchesStyle, playerMatchesCoachProfile, styleRecruitmentBonus, suggestedShirt, shirtCoherence, validateDossards, OWNER_TYPES, findOwnerType, defaultOwners, ownerObjectives, updateOwnerPatience, contractDemandsDefault, evaluateContract, applyCoachVote, applyRoleChoices, jealousyAfterMatch, mortPool, gateReceiptsEUR, gpCostForCollection, directionShirtChangeDecision, pickBalanced23;
 // Étape 11 : les camps vivants (presse, direction, fans), module
 // chargé à la demande comme les autres logiques, rien au démarrage.
 export let ensureCamps, campsAfterMatch, campsBeforeMatch, buildConference, applyConferenceAnswers, applyCampDecision, blockProgress, mediaCredibility, journalistForMedia, FAN_ARCHETYPES, JOURNALIST_STYLES;
@@ -52,8 +54,10 @@ export function ensureLogic() {
         ROUNDS_PER_MONTH } = world);
       ({ ensureMonthlyAwardsData, computeScorers, parseScorersText,
         coachOfClub } = monthly);
-      ({ COACH_STYLES_TERRAIN, COACH_STYLES_HORS, findStyleTerrain,
-        findStyleHors, coachStyleModifiers, playerMatchesStyle, styleRecruitmentBonus, suggestedShirt,
+      ({ COACH_STYLES_TERRAIN, COACH_STYLES_HORS, SUB_TACTICS, SUB_PHILOSOPHIES,
+        findStyleTerrain, findStyleHors, findSubTactic, findSubPhilosophy,
+        coachStyleModifiers, playerMatchesStyle, playerMatchesCoachProfile,
+        styleRecruitmentBonus, suggestedShirt,
         shirtCoherence, validateDossards, OWNER_TYPES, findOwnerType, defaultOwners,
         ownerObjectives, updateOwnerPatience, contractDemandsDefault,
         evaluateContract, applyCoachVote, applyRoleChoices, jealousyAfterMatch,
@@ -233,6 +237,39 @@ export const portraitAtlases = new Map(); // leagueId -> { url, cols, rows, read
 export const portraitQueue = []; // v17 : un atlas portraits à la fois
 export let portraitLoading = false;
 export let customPortraits = {}; // clé joueur -> data URL (portrait mis par l'utilisateur)
+export let customManagers = []; // managers créés par le joueur, verrouillés
+
+// Les managers créés rejoignent la base au même niveau que les 64.
+export function allCoaches() { return [...customManagers, ...COACHES]; }
+export function findCoach(coachId) {
+  return customManagers.find((c) => c.id === coachId) || findBaseCoach(coachId) ||
+    (career && career.coachId === coachId ? coachFromProfile(career.managerProfile) : null);
+}
+export function coachesByPath(pathId) {
+  return allCoaches().filter((c) => c.parcours.includes(pathId));
+}
+export function searchCoaches(query, limit = 30) {
+  return searchBaseCoaches(query, limit, allCoaches());
+}
+export function filterCoaches(filters, leagues) {
+  return filterBaseCoaches(filters, leagues, allCoaches());
+}
+export async function addCustomManager(input) {
+  const manager = createCustomManager(input);
+  const next = sanitizeCustomManagers([manager, ...customManagers]);
+  const saved = await saveCustomManagers(next);
+  if (!saved) throw new Error("Stockage indisponible");
+  customManagers = saved;
+  return customManagers.find((c) => c.id === manager.id) || manager;
+}
+export async function deleteCustomManager(coachId) {
+  const next = customManagers.filter((c) => c.id !== coachId);
+  const saved = await saveCustomManagers(next);
+  if (!saved) return false;
+  customManagers = saved;
+  return true;
+}
+export function setCustomManagers(v) { customManagers = sanitizeCustomManagers(v); }
 export const playersFilter = { q: "", pos: "", leagueId: "", clubId: "" };
 
 export async function ensurePlayers() {
@@ -510,6 +547,9 @@ export function careerLeagueLabel() {
 
 export function coachAvatarHtml(coach, size) {
   const px = size || 64;
+  if (coach.custom && coach.portrait) {
+    return `<img class="crest coach-avatar coach-custom-portrait" src="${coach.portrait}" width="${px}" height="${px}" alt="Portrait de ${esc(coach.nom)}">`;
+  }
   const portraitIndex = PORTRAIT_INDEX[coach.id];
   if (portraitIndex !== undefined && portraitsReady && portraitAtlasUrl) {
     const col = portraitIndex % PORTRAIT_COLS;
@@ -525,14 +565,34 @@ export function coachInfoHtml(coach, text) {
   if (!coach) return "";
   return `<span class="coach-info-row">${coachAvatarHtml(coach, 52)}<span>${esc(text)}</span></span>`;
 }
+export function managerIdentityHtml() {
+  if (!career || !career.coachId) return "";
+  const coach = findCoach(career.coachId);
+  if (!coach) return "";
+  const profile = career.managerProfile || coachProfile(coach, LEAGUES);
+  const path = career.pathId ? findPath(career.pathId) : null;
+  const subT = logicReady ? findSubTactic(career.coachStyle && career.coachStyle.subTactic) : null;
+  const subP = logicReady ? findSubPhilosophy(career.coachStyle && career.coachStyle.subPhilosophy) : null;
+  const personal = [subT, subP].filter((x) => x && x.id !== "aucune");
+  return `<div class="club-meta manager-identity">
+    🧠 <strong>${esc(coach.nom)}</strong>${coach.custom ? " · ⭐ manager créé par toi · 🔒 verrouillé" : ""} · réputation ${profile.reputation}/100 (${esc(profile.reputationLabel)})${path ? ` · parcours choisi : ${path.icon} ${esc(path.nom)}` : ""}<br>
+    🔒 ${esc(coach.formation)} · ${coach.styles.map((st) => esc(playstyleLabel(st))).join(" · ")}<br>
+    Philosophie : ${esc(profile.philosophy)}${personal.length ? `<br>Ta touche : ${personal.map((x) => `${x.icon} ${esc(x.nom)}`).join(" · ")}` : ""}
+  </div>`;
+}
 export function coachCardHtml(coach) {
   const path = career && career.pathId ? findPath(career.pathId) : findPath(coach.parcours[0]);
+  const profile = career && career.coachId === coach.id && career.managerProfile
+    ? career.managerProfile : coachProfile(coach, LEAGUES);
+  const current = coachCurrentClub(coach, LEAGUES);
   return `<div class="club-head">
     ${coachAvatarHtml(coach)}
     <div>
-      <strong>${esc(coach.nom)}</strong>
-      <div class="club-meta">${path ? `${path.icon} ${esc(path.nom)} · ` : ""}${esc(coach.nationalite)}<br>
-      🔒 Formation ${esc(coach.formation)} · ${coach.styles.map((st) => esc(playstyleLabel(st))).join(" · ")}</div>
+      <strong>${esc(coach.nom)}</strong>${coach.custom ? ` <span class="manager-custom-badge">⭐ créé par toi · verrouillé</span>` : ""}
+      <div class="club-meta">${path ? `${path.icon} ${esc(path.nom)} · ` : ""}${esc(coach.nationalite)} · réputation ${profile.reputation}/100 (${esc(profile.reputationLabel)})<br>
+      🔒 Formation ${esc(coach.formation)} · ${coach.styles.map((st) => esc(playstyleLabel(st))).join(" · ")}<br>
+      ${current ? `Club actuel${coach.custom ? "" : " dans la base"} : ${esc(current.club.nom)}${current.club.nomReel !== current.club.nom ? ` (${esc(current.club.nomReel)})` : ""} · ${esc(current.league.nom)}` : esc(coach.statut)}<br>
+      Philosophie : ${esc(profile.philosophy)}</div>
     </div>
   </div>`;
 }
@@ -842,7 +902,7 @@ export async function ensureAnnualAwards() {
       key: isMe ? "coach-moi" : `coach-${row.clubId}`,
       name: isMe ? career.manager
         : (coach ? coach.nom : `Le staff de ${row.club.nom}`),
-      coachId: coach ? coach.id : null,
+      coachId: isMe ? career.coachId : (coach ? coach.id : null),
       clubId: row.clubId, clubForce: row.club.force || 2.5,
       points: row.points, rank: row.rank,
       trophies: trophiesByClub.get(row.clubId) || 0,
@@ -1029,7 +1089,7 @@ export async function signPlayer(record, feeEUR, fromClubName, promisedShirt = n
     signed.shirt = suggestedShirt(signed,
       new Set(career.squad.map((pl) => pl.shirt).filter(Boolean)));
   }
-  if (playerMatchesStyle(signed, career.coachStyle && career.coachStyle.terrain)) {
+  if (playerMatchesCoachProfile(career, signed)) {
     signed.morale = Math.min(90, (signed.morale || 55) + 8);
     career.vestiaire.relations[signed.key] =
       (career.vestiaire.relations[signed.key] || 0) + 10;
@@ -1177,6 +1237,9 @@ export function vestiaireSummaryHtml() {
   const v = career.vestiaire || {};
   const styleT = findStyleTerrain(career.coachStyle && career.coachStyle.terrain);
   const styleH = findStyleHors(career.coachStyle && career.coachStyle.horsTerrain);
+  const subT = findSubTactic(career.coachStyle && career.coachStyle.subTactic);
+  const subP = findSubPhilosophy(career.coachStyle && career.coachStyle.subPhilosophy);
+  const personal = [subT, subP].filter((x) => x.id !== "aucune");
   const nameOf = (key) => {
     const pl = (career.squad || []).find((x) => x.key === key);
     return pl ? pl.name : null;
@@ -1184,8 +1247,11 @@ export function vestiaireSummaryHtml() {
   const owners = career.owners;
   return `<section class="card">
     <h2 style="margin-top:0">🗳️ Vestiaire & identité</h2>
-    <p style="margin:0">${styleT.icon} <strong>${esc(styleT.nom)}</strong> · ${styleH.icon} <strong>${esc(styleH.nom)}</strong><br>
-    <span class="club-meta">${esc(styleT.effet || styleT.desc || "")} ${esc(styleH.effet || styleH.desc || "")}</span></p>
+    ${managerIdentityHtml()}
+    <p style="margin:8px 0 0">Base du manager : ${styleT.icon} <strong>${esc(styleT.nom)}</strong> · ${styleH.icon} <strong>${esc(styleH.nom)}</strong><br>
+    <span class="club-meta">${esc(styleT.effet || styleT.desc || "")} ${esc(styleH.effet || styleH.desc || "")}</span>
+    ${personal.length ? `<br>Ta couche personnelle : ${personal.map((x) => `${x.icon} <strong>${esc(x.nom)}</strong>`).join(" · ")}<br>
+    <span class="club-meta">${personal.map((x) => esc(x.effet)).join(" ")}</span>` : ""}</p>
     <p class="club-meta" style="margin:8px 0 0">Jalousie : <strong>${Math.round(v.jealousy || 0)} %</strong> — ${jealousyLabel(v.jealousy || 0)}
     ${nameOf(v.captainKey) ? ` · ©️ ${esc(nameOf(v.captainKey))}` : ""}
     ${nameOf(v.favoriteKey) ? ` · ⭐ ${esc(nameOf(v.favoriteKey))}` : ""}
@@ -1392,7 +1458,7 @@ export function viewHome() {
         ${crestHtml({ ...career.club, seed: career.club.clubId || career.club.name, logoId: career.club.clubId })}
         <div>
           <h1>${esc(career.club.name)}</h1>
-          <div class="club-meta">Manager : ${esc(career.manager)}<br>
+          <div class="club-meta">Manager incarné : <strong>${esc(career.manager)}</strong>${career.managerProfile ? ` · réputation ${career.managerProfile.reputation}/100` : ""}<br>
           Saison ${esc(seasonLabel(career))} · Difficulté ${esc(career.difficulty)}${careerLeagueLabel() ? `<br>🏆 ${esc(careerLeagueLabel())}` : ""}</div>
         </div>
       </div>
@@ -1439,13 +1505,39 @@ export function viewHome() {
 }
 
 
+// Confirmation d'effacement (Dawells, 2026-12-22) : TOUT effacement
+// ou remplacement destructif passe par ici. Code aléatoire de
+// 4 chiffres, nouveau à chaque demande, affiché en bas sans indice,
+// à recopier. Anti-erreur et anti-enfant : aucun bouton ne suffit.
 export function confirmSheet(title, text, onConfirm, confirmLabel) {
+  const code = generateDeletionCode();
   openSheet(title, `
     <p class="lead">${esc(text)}</p>
-    <button class="btn btn-danger" id="c-yes" type="button">${esc(confirmLabel || "Oui, supprimer")}</button>
-    <button class="btn btn-ghost" id="c-no" type="button">Annuler</button>`);
+    <p class="lead">Voulez-vous vraiment effacer ? Recopie le code affiché en bas pour confirmer.</p>
+    <div class="field deletion-code-field">
+      <label for="c-code">Code de confirmation</label>
+      <input id="c-code" type="text" inputmode="numeric" pattern="[0-9]{4}"
+        maxlength="4" autocomplete="off" autocapitalize="off" spellcheck="false"
+        aria-describedby="c-code-error" placeholder="••••">
+      <div class="hint deletion-code-error" id="c-code-error" aria-live="polite"></div>
+    </div>
+    <button class="btn btn-danger" id="c-yes" type="button" disabled>${esc(confirmLabel || "Oui, supprimer")}</button>
+    <button class="btn btn-ghost" id="c-no" type="button">Annuler</button>
+    <p class="deletion-code-display" aria-label="Code à recopier : ${code.split("").join(" ")}">${code}</p>`);
+  const input = document.getElementById("c-code");
+  const yes = document.getElementById("c-yes");
+  const error = document.getElementById("c-code-error");
+  input.addEventListener("input", () => {
+    input.value = input.value.replace(/\D/g, "").slice(0, 4);
+    const ok = deletionCodeMatches(code, input.value);
+    yes.disabled = !ok;
+    error.textContent = input.value.length === 4 && !ok ? "Code incorrect." : "";
+  });
   document.getElementById("c-no").addEventListener("click", closeSheet);
-  document.getElementById("c-yes").addEventListener("click", onConfirm);
+  yes.addEventListener("click", () => {
+    if (deletionCodeMatches(code, input.value)) onConfirm();
+  });
+  setTimeout(() => input.focus({ preventScroll: true }), 60);
 }
 
 
@@ -1461,19 +1553,35 @@ export function importCareerFlow() {
       const text = await file.text();
       const imported = parseImportedCareer(text);
       const importedPortraits = parseImportedPortraits(text);
+      const importedManagers = parseImportedCustomManagers(text);
       const apply = async () => {
         career = imported;
         ensureBudget(); ensureWorld();
         if (Object.keys(importedPortraits).length) {
           customPortraits = await replaceCustomPortraits(importedPortraits);
         }
+        if (importedManagers.length) {
+          const merged = sanitizeCustomManagers([...importedManagers, ...customManagers]);
+          const saved = await saveCustomManagers(merged);
+          if (saved) customManagers = saved;
+        } else if (imported.managerProfile && imported.managerProfile.custom) {
+          const recovered = coachFromProfile(imported.managerProfile);
+          if (recovered && !customManagers.some((c) => c.id === recovered.id)) {
+            const saved = await saveCustomManagers([recovered, ...customManagers]);
+            if (saved) customManagers = saved;
+          }
+        }
         await persist(); closeSheet();
         location.hash = "#/accueil"; render();
         showToast(`Carrière importée : ${career.club.name} ✓`);
       };
-      if (career) {
-        confirmSheet("Remplacer la carrière actuelle ?",
-          `L'import de « ${imported.club.name} » remplacera ta carrière en cours (${career.club.name}). Pense à exporter l'actuelle d'abord si tu veux la garder.`,
+      const destructive = Boolean(career) ||
+        (Object.keys(importedPortraits).length && Object.keys(customPortraits).length) ||
+        importedManagers.some((m) => customManagers.some((c) => c.id === m.id &&
+          JSON.stringify(c) !== JSON.stringify(m)));
+      if (destructive) {
+        confirmSheet("Remplacer les données actuelles ?",
+          `L'import de « ${imported.club.name} » remplacera ${career ? `ta carrière en cours (${career.club.name})` : "des données actuelles"}. Pense à exporter l'actuelle d'abord si tu veux la garder.`,
           apply, "Oui, remplacer");
       } else await apply();
     } catch (_) {
@@ -1507,6 +1615,7 @@ export function setCustomPortraits(v) { customPortraits = v; }
 export const routes = {
   accueil: { view: viewHome },
   nouvelle: { load: () => import("./screen-create.js"), fn: "viewCreate" },
+  "manager-personnalise": { load: () => import("./screen-create.js"), fn: "viewCustomManager" },
   calendrier: { load: () => import("./screen-calendar.js"), fn: "viewCalendar" },
   ligues: { load: () => import("./screen-calendar.js"), fn: "viewLeagues" },
   joueurs: { load: () => import("./screen-players.js"), fn: "viewPlayers" },
@@ -1714,7 +1823,32 @@ window.addEventListener("hashchange", render);
 
 (async () => {
   const portraitsPromise = loadCustomPortraits().catch(() => ({}));
+  customManagers = await loadCustomManagers().catch(() => []);
   career = await loadCareer();
+  if (career && career.managerProfile && career.managerProfile.custom &&
+      !customManagers.some((c) => c.id === career.coachId)) {
+    const recovered = coachFromProfile(career.managerProfile);
+    if (recovered) {
+      const saved = await saveCustomManagers([recovered, ...customManagers]);
+      if (saved) customManagers = saved;
+    }
+  }
+  if (career && career.coachId && findCoach(career.coachId)) {
+    // Migration douce des carrières de test : identité du manager
+    // réel alignée (nom, profil, club actuel indiqué dans la base),
+    // parcours choisi et sous-couche personnelle conservés.
+    const coach = findCoach(career.coachId);
+    const fresh = coachProfile(coach, LEAGUES);
+    const oldProfile = career.managerProfile || {};
+    career.manager = coach.nom;
+    career.managerProfile = { ...fresh,
+      ...Object.fromEntries(Object.entries(oldProfile).filter(([, v]) => v !== null && v !== undefined)),
+      coachId: coach.id, nom: coach.nom,
+      currentClubLeagueId: fresh.currentClubLeagueId,
+      currentClubId: fresh.currentClubId,
+      currentClubName: fresh.currentClubName,
+      currentClubRealName: fresh.currentClubRealName };
+  }
   if (career) {
     // Migration : si des matchs sont déjà joués sans effectif initialisé,
     // on l'initialise avant de synchroniser le monde (sélections).
@@ -1750,6 +1884,6 @@ window.addEventListener("hashchange", render);
 
 // Ré-exports pour les modules d'écran (socle partagé).
 export { CLUB_COLORS, CLUB_SUGGESTIONS, DIFFICULTIES, createCareer, createMatch, computeStats, matchOutcome, nextMatch, seasonLabel, sortMatches, initialsFromName, evaluateMissions, missionLabel, renewMissions, SCENARIOS, TROPHY_TARGETS, findScenario } from "./model.js";
-export { PATHS, COACHES, findPath, findCoach, coachesByPath, searchCoaches, playstyleLabel } from "./data-coaches.js";
-export { loadCareer, saveCareer, deleteCareer, exportCareerJson, parseImportedCareer, loadCustomPortraits, saveCustomPortrait, deleteCustomPortrait, replaceCustomPortraits, parseImportedPortraits } from "./store.js";
+export { PATHS, COACHES, PLAYSTYLES, MANAGER_FORMATIONS, MANAGER_PHILOSOPHIES, findPath, playstyleLabel, coachProfile, coachCurrentClub, coachReputation, reputationLabel, coachPhilosophy, coachBaseStyles } from "./data-coaches.js";
+export { loadCareer, saveCareer, deleteCareer, exportCareerJson, parseImportedCareer, loadCustomPortraits, saveCustomPortrait, deleteCustomPortrait, replaceCustomPortraits, parseImportedPortraits, loadCustomManagers, saveCustomManagers, parseImportedCustomManagers } from "./store.js";
 export { LEAGUES, findLeague, findClub, searchClubs, starsLabel, totalClubs, leaguesByDivision } from "./data-leagues.js";

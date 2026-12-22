@@ -1,5 +1,5 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
-import { clubBudgetEUR, playerValueEUR, askingPriceEUR, collectionFeeEUR, affordableStaffTargets, isStar, windowId, evaluateOffer, analyzeSquad, directionPriority, applyEventChoice, MAX_NEGOTIATION_ROUNDS, playerMatchesStyle, styleRecruitmentBonus, mortPool, gpCostForCollection, addTarget, app, career, closeSheet, clubAnywhere, crestHtml, currentLeagueOfClub, currentWindow, currentWindowId, dataCrestHtml, ensureBudget, ensurePlayers, ensurePortraitAtlas, ensureSquad, ensureWindowContent, esc, evaluateMissions, expirePromises, findClub, formatEUR, inMySquad, isTarget, moneyHtml, myClubInfo, openSheet, persist, playedThisSeason, playersModule, render, roleBadgesHtml, seasonLabel, sheet, sheetBody, showToast, signPlayer, snapshotOf, viewNeedCareer } from "./app.js";
+import { clubBudgetEUR, playerValueEUR, askingPriceEUR, collectionFeeEUR, affordableStaffTargets, isStar, windowId, evaluateOffer, analyzeSquad, directionPriority, applyEventChoice, MAX_NEGOTIATION_ROUNDS, playerMatchesCoachProfile, styleRecruitmentBonus, mortPool, gpCostForCollection, addTarget, app, career, closeSheet, clubAnywhere, confirmSheet, crestHtml, currentLeagueOfClub, currentWindow, currentWindowId, dataCrestHtml, ensureBudget, ensurePlayers, ensurePortraitAtlas, ensureSquad, ensureWindowContent, esc, evaluateMissions, expirePromises, findClub, formatEUR, inMySquad, isTarget, moneyHtml, myClubInfo, openSheet, persist, playedThisSeason, playersModule, render, roleBadgesHtml, seasonLabel, sheet, sheetBody, showToast, signPlayer, snapshotOf, viewNeedCareer } from "./app.js";
 import { bindPlayersRetry, playerAvatarHtml, playerMetaText, playerSheet, playersLoadingHtml, positionChipsHtml } from "./screen-players.js";
 
 export const mercatoFilter = { q: "", pos: "" };
@@ -387,9 +387,16 @@ export function bindMercatoActions(mod, records) {
   app.querySelectorAll("[data-untarget]").forEach((b) => {
     if (b.dataset.bound) return;
     b.dataset.bound = "1";
-    b.addEventListener("click", async () => {
-      career.mercato.targets = career.mercato.targets.filter((t) => t.key !== b.dataset.untarget);
-      await persist(); render();
+    b.addEventListener("click", () => {
+      const target = career.mercato.targets.find((t) => t.key === b.dataset.untarget);
+      if (!target) return;
+      confirmSheet("Retirer cette cible mercato ?",
+        `${target.name} sera retiré de tes cibles${target.source === "collection" ? " de collection" : ""}. Tu pourras le rajouter plus tard.`,
+        async () => {
+          career.mercato.targets = career.mercato.targets.filter((t) => t.key !== target.key);
+          await persist(); closeSheet(); render();
+          showToast(`${target.name} retiré de tes cibles`);
+        }, "Oui, retirer la cible");
     });
   });
   app.querySelectorAll("[data-negotiate]").forEach((b) => {
@@ -485,7 +492,7 @@ export function negotiationSheet(mod, record) {
           <label for="n-shirt">Dossard promis au joueur (optionnel, fait partie des négociations)</label>
           <input id="n-shirt" type="number" inputmode="numeric" min="1" max="99" value="${esc(shirtValue)}"
             placeholder="Ex. ${record.shirt || 10} — son numéro préféré${record.shirt ? ` : ${record.shirt}` : ""}">
-          <div class="hint">${playerMatchesStyle(record, career.coachStyle && career.coachStyle.terrain)
+          <div class="hint">${playerMatchesCoachProfile(career, record)
             ? "🎯 C'est ton profil préféré : il pousse pour venir chez toi, négociation plus facile."
             : "Promettre son numéro préféré aide à le convaincre et booste son moral à la signature."}</div>
         </div>
