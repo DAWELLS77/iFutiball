@@ -19,6 +19,9 @@ import { LEAGUES, findLeague, findClub, searchClubs, starsLabel, totalClubs, lea
 // l'accueil pour les résumés. Bindings mutables assignés par
 // ensureLogic(), exportés pour les modules d'écran.
 export let formatEUR, clubBudgetEUR, startingBudgetEUR, seasonEnvelopeEUR, playerValueEUR, askingPriceEUR, isStar, windowState, windowId, evaluateOffer, analyzeSquad, directionPriority, generateIncomingOffers, generateEvents, applyEventChoice, MAX_NEGOTIATION_ROUNDS, collectionFeeEUR, affordableStaffTargets, createWorld, advanceWorldDay, adjustWorldUserResult, prepareSeasonReview, applySeasonReview, standings, clubLeagueId, userLeaguePosition, NATIONAL_TEAMS, LEAGUE_PAIRS, ensureInternationalWorld, teamMorale, nextInternationalEvent, internationalClashForMatch, monthOfRound, nextCeremonyRound, ROUNDS_PER_MONTH, ensureMonthlyAwardsData, computeScorers, parseScorersText, COACH_STYLES_TERRAIN, COACH_STYLES_HORS, findStyleTerrain, findStyleHors, playerMatchesStyle, styleRecruitmentBonus, suggestedShirt, shirtCoherence, validateDossards, OWNER_TYPES, findOwnerType, defaultOwners, ownerObjectives, updateOwnerPatience, contractDemandsDefault, evaluateContract, applyCoachVote, applyRoleChoices, jealousyAfterMatch, mortPool, gateReceiptsEUR, gpCostForCollection, directionShirtChangeDecision, pickBalanced23;
+// Étape 11 : les camps vivants (presse, direction, fans), module
+// chargé à la demande comme les autres logiques, rien au démarrage.
+export let ensureCamps, campsAfterMatch, campsBeforeMatch, buildConference, applyConferenceAnswers, applyCampDecision, blockProgress, mediaCredibility, journalistForMedia, FAN_ARCHETYPES, JOURNALIST_STYLES;
 export let logicReady = false;
 export let logicPromise = null;
 export function ensureLogic() {
@@ -27,7 +30,8 @@ export function ensureLogic() {
     logicPromise = Promise.all([
       import("./mercato.js"), import("./world.js"),
       import("./monthly.js"), import("./vestiaire.js"),
-    ]).then(([mercato, world, monthly, vestiaire]) => {
+      import("./camps.js"),
+    ]).then(([mercato, world, monthly, vestiaire, camps]) => {
       ({ formatEUR, clubBudgetEUR, startingBudgetEUR, seasonEnvelopeEUR,
         playerValueEUR, askingPriceEUR, isStar, windowState, windowId,
         evaluateOffer, analyzeSquad, directionPriority, generateIncomingOffers,
@@ -47,6 +51,10 @@ export function ensureLogic() {
         evaluateContract, applyCoachVote, applyRoleChoices, jealousyAfterMatch,
         mortPool, gateReceiptsEUR, gpCostForCollection,
         directionShirtChangeDecision, pickBalanced23 } = vestiaire);
+      ({ ensureCamps, campsAfterMatch, campsBeforeMatch, buildConference,
+        applyConferenceAnswers, applyCampDecision, blockProgress,
+        mediaCredibility, journalistForMedia, FAN_ARCHETYPES,
+        JOURNALIST_STYLES } = camps);
       logicReady = true;
     });
   }
@@ -1090,6 +1098,22 @@ export async function applyMatchEffects(match) {
     const fav = career.squad.find((x) => x.key === career.vestiaire.fansFavoriteKey);
     if (fav) messages.push(`📣 Les fans ont leur chouchou : ${fav.name}, celui qui les a fait vibrer.`);
   }
+  // Étape 11 : les camps vivent après chaque match — révélations de
+  // rumeurs, commentaire presse, posts fans, rumeur éventuelle,
+  // jugement de la direction tous les 5 matchs. Ne bloque jamais.
+  try {
+    const round = career.world ? career.world.round : playedThisSeason();
+    const seasonMatches = seasonMatchesChronological();
+    const blockStart = Math.floor(Math.max(0, round - 1) / 5) * 5;
+    const res = campsAfterMatch(career, match, outcome, round, {
+      clubForce: myClubInfo().club.force,
+      blockMatches: seasonMatches.slice(blockStart, blockStart + 5),
+    });
+    messages.push(...res.messages);
+    if (res.decision) {
+      messages.push("⚖️ Les camps s'agitent : une décision t'attend dans l'écran Presse.");
+    }
+  } catch { /* les camps ne doivent jamais casser la saisie */ }
   return messages;
 }
 

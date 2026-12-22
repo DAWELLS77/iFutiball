@@ -1,5 +1,5 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
-import { monthProgressHtml, adjustWorldUserResult, ROUNDS_PER_MONTH, setSelectedLeagueId, LEAGUES, PLAYER_LEAGUE_IDS, app, applyMatchEffects, career, closeSheet, clubAnywhere, clubSubLabel, compLogoHtml, compTitleHtml, confirmSheet, createMatch, crestHtml, currentLeagueOfClub, dataCrestHtml, dossardsReady, effectiveLeague, ensureSquad, ensureWorld, esc, findClub, findLeague, honoursHtml, initialsFromName, internationalClashHtml, leaguesByDivision, leaguesQuery, matchMeta, matchTitle, openSheet, persist, render, searchClubs, selectedLeagueId, setLeaguesQuery, setPendingClub, sheetBody, showToast, starsLabel, totalClubs, userResultOf, viewNeedCareer } from "./app.js";
+import { monthProgressHtml, adjustWorldUserResult, ROUNDS_PER_MONTH, setSelectedLeagueId, LEAGUES, PLAYER_LEAGUE_IDS, app, applyMatchEffects, career, closeSheet, clubAnywhere, clubSubLabel, compLogoHtml, compTitleHtml, confirmSheet, createMatch, crestHtml, currentLeagueOfClub, dataCrestHtml, dossardsReady, effectiveLeague, ensureSquad, ensureWorld, esc, findClub, findLeague, honoursHtml, initialsFromName, internationalClashHtml, leaguesByDivision, leaguesQuery, matchMeta, matchTitle, openSheet, persist, render, searchClubs, selectedLeagueId, setLeaguesQuery, setPendingClub, sheetBody, showToast, starsLabel, totalClubs, userResultOf, viewNeedCareer, campsBeforeMatch, myClubInfo } from "./app.js";
 
 export function scheduleRowHtml(match, journee, isNext) {
   const home = match.venue !== "exterieur";
@@ -31,7 +31,8 @@ export function scheduleRowHtml(match, journee, isNext) {
     <div class="match-actions">
       ${match.played
         ? `<button class="btn btn-ghost btn-small" data-act="result" type="button">✍️ Modifier le résultat</button>`
-        : `<button class="btn ${isNext ? "btn-primary" : "btn-ghost"} btn-small" data-act="result" type="button">🏁 Fin du match : saisir le score</button>`}
+        : `<button class="btn ${isNext ? "btn-primary" : "btn-ghost"} btn-small" data-act="result" type="button">🏁 Fin du match : saisir le score</button>
+           ${isNext ? `<button class="btn btn-ghost btn-small" data-act="conference-avant" type="button">🎙️ Conférence d'avant-match</button>` : ""}`}
       <button class="btn btn-ghost btn-small" data-act="edit" type="button">Modifier</button>
       <button class="btn btn-ghost btn-small" data-act="delete" type="button">Supprimer</button>
     </div>
@@ -72,6 +73,23 @@ export function viewCalendar() {
   app.querySelectorAll("[data-match]").forEach((card) => {
     const match = career.matches.find((m) => m.id === card.dataset.match);
     card.querySelector('[data-act="result"]').addEventListener("click", () => resultSheet(match));
+    const confAvant = card.querySelector('[data-act="conference-avant"]');
+    if (confAvant) confAvant.addEventListener("click", async () => {
+      // Étape 11 : prono presse + objectif rappelé, puis conférence
+      // d'avant-match. Skippable sans punition, comme après le match.
+      try {
+        const oppFound = match.opponentClubId ? clubAnywhere(match.opponentClubId) : null;
+        const res = campsBeforeMatch(career, match,
+          (career.world ? career.world.round : 0) + 1, {
+            clubForce: myClubInfo().club.force,
+            myForce: myClubInfo().club.force,
+            oppForce: oppFound ? oppFound.club.force : 2.5,
+          });
+        if (res.messages.length) showToast(res.messages[res.messages.length - 1]);
+        await persist();
+      } catch { /* les camps ne bloquent jamais le calendrier */ }
+      (await import("./screen-monde.js")).conferenceSheet("avant", match);
+    });
     card.querySelector('[data-act="edit"]').addEventListener("click", () => matchFormSheet(match));
     card.querySelector('[data-act="delete"]').addEventListener("click", () => confirmSheet(
       "Supprimer ce match ?",

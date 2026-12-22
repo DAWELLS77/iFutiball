@@ -202,7 +202,23 @@ au démarrage), leur ligne éditoriale et leur logique de vote propre
 O Jogo plutôt Porto, Bild sensationnel, The Athletic analytique…).
 La voix presse du vote du joueur du mois est portée par un média du
 championnat de Dawells, en rotation mois après mois. Écran Presse
-dédié dans le menu. Scénarios de presse : plus tard, à la demande de
-Dawells. Logos et noms : marques de leurs propriétaires, jeu de fan
-non commercial, sources sites officiels des médias et Wikimedia,
-aucun asset Konami, retrait sur demande.
+dédié dans le menu. Logos et noms : marques de leurs propriétaires,
+jeu de fan non commercial, sources sites officiels des médias et
+Wikimedia, aucun asset Konami, retrait sur demande.
+
+**Étape 11 — les camps vivants (2026-12-22)** : presse, direction et
+fans comme des camps avec intérêts, mémoire et logique propre,
+intégrés au rythme du jeu (saisie de match, mois tous les 5 matchs).
+Presse : journalistes récurrents inventés avec style (sérieux,
+provocateur, pro-club, rancunier), ragots, rumeurs à vérité secrète
+(vraie / exagérée / fausse, révélée 2 à 4 matchs plus tard,
+crédibilité qui évolue), pronos avant match, résultats commentés,
+conférence de presse avant ET après chaque match (3 choix + réponse
+libre, skippable sans punition). Direction : objectif de saison +
+objectif par bloc de 5 matchs, jugement à chaque bloc
+(félicitations, avertissement, budget modifié, confiance,
+licenciement après 3 avertissements). Fans : posts sur les réseaux,
+pseudos récurrents (ultra, optimiste, analyste, troll…), humeur des
+réseaux. Les camps s'influencent (rumeur → fans agités → direction
+inquiète) et les décisions du coach ont des conséquences parfois
+différées. Module camps.js chargé à la demande, rien au démarrage.

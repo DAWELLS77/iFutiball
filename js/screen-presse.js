@@ -1,9 +1,14 @@
 // iFutiball — écran Presse (2026-12-22, demande de Dawells, Portugal
-// inclus). Vrais médias des 6 championnats suivis, vrais logos,
-// ligne éditoriale et logique de vote de chacun. L'atlas des logos
-// n'est chargé qu'à l'ouverture de cet écran (ou de la cérémonie).
-// Les scénarios de presse viendront plus tard.
-import { app, career, clubAnywhere, esc, initPresseLogos, presseLogoHtml, PRESSE_LOGO_COVERAGE } from "./app.js";
+// inclus). Étape 11 : les camps vivants — fil presse (ragots,
+// rumeurs, pronos, résultats commentés, conférences), journalistes
+// récurrents et leur crédibilité, objectifs et jugements de la
+// direction, posts des fans sur les réseaux, décision des camps en
+// 3 choix + réponse libre. L'atlas des logos n'est chargé qu'à
+// l'ouverture de cet écran (ou de la cérémonie), jamais au démarrage.
+import { app, career, clubAnywhere, esc, initPresseLogos, presseLogoHtml, PRESSE_LOGO_COVERAGE,
+  ensureCamps, applyCampDecision, mediaCredibility, journalistForMedia,
+  blockProgress, persist, render, showToast, viewNeedCareer,
+  seasonMatchesChronological } from "./app.js";
 import { PRESSE, PRESSE_CHAMPIONNATS, presseForLeague, presseLeagueId, presseVoiceMedia } from "./presse.js";
 
 function biaisLabel(media) {
@@ -27,48 +32,207 @@ function profilLabel(media) {
   return traits.join(" · ");
 }
 
+const FEED_ICONS = {
+  rumeur: "🗞️", revelation: "🔎", prono: "🔮", resultat: "📰",
+  conference: "🎙️", decision: "⚖️",
+};
+
+function feedHtml(camps) {
+  if (!camps.feed.length) {
+    return `<section class="card empty">Le fil presse démarre à ton prochain match :
+      prono avant, conférence avant et après, résultat commenté, et les rumeurs
+      arriveront quand les rédactions auront quelque chose à se mettre sous la dent.</section>`;
+  }
+  return `<section class="card club-list">
+    ${camps.feed.slice(0, 20).map((item) => `
+      <div class="presse-row">
+        ${item.mediaId ? presseLogoHtml(item.mediaId, item.mediaNom, 96) : ""}
+        <div class="club-info">
+          <strong>${FEED_ICONS[item.kind] || "📰"} ${esc(item.titre)}</strong>
+          <small>${esc(item.texte)}</small>
+          <small class="club-meta">${esc(item.mediaNom)}${item.journaliste ? ` · ${esc(item.journaliste)}` : ""}
+          · journée ${item.round}${item.kind === "revelation" && item.verite ? ` · vérité : ${esc(item.verite)}` : ""}</small>
+        </div>
+      </div>`).join("")}
+  </section>`;
+}
+
+function directionHtml(camps) {
+  const dir = camps.direction;
+  if (!dir.seasonObjective && !dir.blockObjective) {
+    return `<section class="card empty">La direction annoncera ton objectif de saison
+      et ton objectif par bloc de 5 matchs dès ton prochain match.</section>`;
+  }
+  let blockLine = "";
+  if (dir.blockObjective) {
+    const seasonMatches = seasonMatchesChronological();
+    const start = dir.blockObjective.blockIndex * 5;
+    const prog = blockProgress(dir.blockObjective,
+      seasonMatches.slice(start, start + 5));
+    blockLine = `<p style="margin:8px 0 0">🎯 <strong>Bloc en cours</strong> (matchs
+      ${dir.blockObjective.fromRound}-${dir.blockObjective.toRound}) :
+      ${esc(dir.blockObjective.label)}<br>
+      <span class="club-meta">Progression : <strong>${prog.progress}/${prog.target}</strong>
+      · ${prog.played}/5 matchs joués · jugement à la fin du bloc :
+      félicitations, avertissement, budget modifié…</span></p>`;
+  }
+  const judgments = (dir.judgments || []).slice(0, 4).map((j) => `
+    <p class="club-meta" style="margin:6px 0">
+      ${j.verdict === "reussi" ? "✅" : j.verdict === "partiel" ? "🟡" : "⚠️"}
+      Bloc ${j.blockIndex + 1} (saison ${j.season}) : ${esc(j.objectiveLabel)} —
+      <strong>${j.progress}/${j.target}</strong>
+      ${j.budgetDeltaEUR ? ` · budget ${j.budgetDeltaEUR > 0 ? "+" : ""}${Math.round(j.budgetDeltaEUR / 100000) / 10} M€` : ""}
+      ${j.fired ? " · 🚪 licenciement" : ""}</p>`).join("");
+  return `<section class="card">
+    ${dir.seasonObjective ? `<p style="margin:0">🏛️ <strong>Objectif de saison</strong> :
+      ${esc(dir.seasonObjective.label)}<br>
+      <span class="club-meta">${esc(dir.seasonObjective.raison)}</span></p>` : ""}
+    ${blockLine}
+    <p class="club-meta" style="margin:8px 0 0">Avertissements en cours :
+      <strong>${dir.warnings}/3</strong> — trois avertissements et c'est le licenciement
+      (sauf reconstruction mort, où on ne licencie pas le sauveur).</p>
+    ${judgments}
+  </section>`;
+}
+
+function fansHtml(camps) {
+  const mood = Math.round(camps.fanMood || 0);
+  const moodLabel = mood >= 40 ? "les réseaux t'adorent"
+    : mood >= 10 ? "les réseaux sont plutôt contents"
+    : mood > -10 ? "les réseaux observent"
+    : mood > -40 ? "les réseaux grondent"
+    : "les réseaux sont en ébullition contre toi";
+  if (!camps.fanPosts.length) {
+    return `<section class="card empty">Les fans parleront sur les réseaux dès ton
+      prochain match : l'ultra, l'optimiste, l'analyste, le troll…</section>`;
+  }
+  return `<section class="card club-list">
+    <p class="club-meta" style="margin:0 0 8px">Humeur des réseaux :
+      <strong>${mood > 0 ? "+" : ""}${mood}</strong> — ${moodLabel}.</p>
+    ${camps.fanPosts.slice(0, 12).map((post) => `
+      <div class="presse-row">
+        <div class="club-info">
+          <strong>${esc(post.icon)} ${esc(post.pseudo)}</strong>
+          <small class="club-meta">${esc(post.nom)} · journée ${post.round}</small>
+          <small>${esc(post.texte)}</small>
+        </div>
+      </div>`).join("")}
+  </section>`;
+}
+
+function decisionHtml(camps) {
+  const decision = camps.pendingDecision;
+  if (!decision) return "";
+  return `<section class="card">
+    <h2 style="margin-top:0">${esc(decision.titre)}</h2>
+    <p class="lead">${esc(decision.texte)}</p>
+    <p class="club-meta">3 choix, ou ta propre réponse. Personne ne décide à ta place, coach.</p>
+    <div class="match-actions" style="flex-direction:column;align-items:stretch">
+      ${decision.choices.map((c) => `
+        <button class="btn btn-ghost" type="button" data-decision="${esc(c.id)}">${esc(c.label)}</button>`).join("")}
+    </div>
+    <div class="field">
+      <label for="decision-free">Ou ta réponse libre</label>
+      <input id="decision-free" type="text" placeholder="Écris ta ligne, avec tes mots">
+    </div>
+    <button class="btn btn-primary" type="button" id="decision-free-send">Envoyer ma réponse</button>
+    <button class="btn btn-ghost" type="button" id="decision-postpone">Reporter la décision</button>
+  </section>`;
+}
+
 export function viewPresse() {
   initPresseLogos();
-  const myLeague = career && career.club ? presseLeagueId(career.club.leagueId) : null;
-  const myMedia = career && career.world
+  if (!career) {
+    viewNeedCareer("📰 Presse, direction & fans",
+      "Les camps vivants de ta carrière : rumeurs à vérité secrète, conférences avant et après chaque match, objectifs de la direction par bloc de 5 matchs, fans sur les réseaux.");
+    return;
+  }
+  const camps = ensureCamps(career);
+  const myLeague = presseLeagueId(career.club.leagueId);
+  const myMedia = career.world
     ? presseVoiceMedia(career.club.leagueId, career.season, career.world.round || 5)
     : null;
   const coverage = PRESSE_LOGO_COVERAGE
     ? `${PRESSE_LOGO_COVERAGE.withLogo}/${PRESSE_LOGO_COVERAGE.total} logos réels`
     : `${PRESSE.length} médias`;
+  const activeRumors = camps.rumors.filter((r) => !r.revealed);
 
   app.innerHTML = `
-    <h1>📰 Presse sportive européenne</h1>
-    <p class="lead">Les vraies rédactions des championnats que tu suis, avec leur ligne et leur logique propre.
-    Au vote du joueur du mois, la voix « presse » est portée par un média de ton championnat, en rotation mois après mois :
-    Marca ne vote pas comme Mundo Deportivo, Bild ne vote pas comme The Athletic.</p>
-    <p class="club-meta">${coverage} · les scénarios de presse arriveront plus tard, comme tu l'as demandé.</p>
+    <h1>📰 Presse, direction & fans</h1>
+    <p class="lead">Trois camps, chacun ses intérêts, sa mémoire et sa logique.
+    La presse publie ragots, rumeurs et pronos — parfois elle ment, et sa crédibilité
+    évolue quand la vérité sort. La direction juge par bloc de 5 matchs.
+    Les fans parlent sur les réseaux. Et toi, tu tranches.</p>
+    <p class="club-meta">${coverage} · conférences avant et après chaque match, skippables sans punition.</p>
+    ${decisionHtml(camps)}
+    <h2>🏛️ La direction</h2>
+    ${directionHtml(camps)}
+    <h2>🗞️ Le fil presse</h2>
+    ${activeRumors.length ? `<p class="club-meta">Rumeur${activeRumors.length > 1 ? "s" : ""} en cours :
+      ${activeRumors.map((r) => `« ${esc(r.titre)} » (${esc(r.mediaNom)}, crédibilité ${mediaCredibility(camps, r.mediaId)}/100)`).join(" · ")}
+      — la vérité sortira dans quelques matchs.</p>` : ""}
+    ${feedHtml(camps)}
+    <h2>📣 Les fans sur les réseaux</h2>
+    ${fansHtml(camps)}
     ${myMedia ? `<section class="card">
       <h2 style="margin-top:0">🎙️ La voix presse de ta carrière ce mois-ci</h2>
       <div class="presse-row">
         ${presseLogoHtml(myMedia.id, myMedia.nom, 128)}
         <div class="club-info"><strong>${esc(myMedia.nom)}</strong>
-        <small>${esc(myMedia.ligne)}<br>Ton : ${esc(myMedia.ton)} · ${esc(biaisLabel(myMedia))}</small></div>
+        <small>${esc(myMedia.ligne)}<br>Ton : ${esc(myMedia.ton)} · ${esc(biaisLabel(myMedia))}
+        <br>Crédibilité : <strong>${mediaCredibility(camps, myMedia.id)}/100</strong></small></div>
       </div>
       <p class="club-meta">Elle portera la voix presse à la prochaine cérémonie du mois, puis une autre rédaction prendra le relais.</p>
-    </section>` : career
-      ? `<section class="card"><p class="club-meta">Ton championnat n'est pas dans les 6 suivis par la presse du jeu : la voix presse du vote suivra les chiffres, sans rédaction dédiée.</p></section>`
-      : `<section class="card"><p class="club-meta">Crée une carrière dans un des 6 championnats pour qu'une de ces rédactions porte la voix presse de ton vote du mois.</p></section>`}
+    </section>` : `<section class="card"><p class="club-meta">Ton championnat n'est pas dans les 6 suivis par la presse du jeu : pas de rédaction dédiée, mais la direction et les fans vivent quand même.</p></section>`}
     ${PRESSE_CHAMPIONNATS.map((champ) => `
       <h2>${esc(champ.pays)} — ${esc(champ.championnat)}${champ.leagueId === myLeague ? " ⭐ ton championnat" : ""}</h2>
       <section class="card club-list">
-        ${presseForLeague(champ.leagueId).map((media) => `
+        ${presseForLeague(champ.leagueId).map((media) => {
+          const journalist = journalistForMedia(media.id);
+          const memory = camps.journalistMemory[media.id] || {};
+          return `
           <div class="presse-row${myMedia && media.id === myMedia.id ? " presse-row-active" : ""}">
             ${presseLogoHtml(media.id, media.nom, 112)}
             <div class="club-info">
-              <strong>${esc(media.nom)}</strong> <small class="club-meta">${esc(media.type)}</small>
+              <strong>${esc(media.nom)}</strong> <small class="club-meta">${esc(media.type)} · crédibilité ${mediaCredibility(camps, media.id)}/100</small>
               <small>${esc(media.ligne)}</small>
               <small>Ton : ${esc(media.ton)} · ${esc(biaisLabel(media))}<br>Vote : ${esc(profilLabel(media))}</small>
+              ${journalist ? `<small>${esc(journalist.style.icon)} <strong>${esc(journalist.nom)}</strong> — ${esc(journalist.style.nom.toLowerCase())} : ${esc(journalist.style.desc)}
+              ${memory.scoops ? ` · ${memory.scoops} scoop${memory.scoops > 1 ? "s" : ""} confirmé${memory.scoops > 1 ? "s" : ""}` : ""}
+              ${memory.faux ? ` · ${memory.faux} faux ragots` : ""}
+              ${memory.rancune ? ` · 🐍 rancune contre toi (${memory.rancune})` : ""}</small>` : ""}
             </div>
-          </div>`).join("")}
+          </div>`;
+        }).join("")}
       </section>`).join("")}
     <section class="card">
       <p class="club-meta">Logos et noms des médias : marques de leurs propriétaires respectifs, affichés dans un jeu de fan non commercial.
-      Sources : sites officiels des médias et Wikimedia. Aucun asset extrait d'eFootball/Konami. Retrait sur demande des ayants droit.</p>
+      Sources : sites officiels des médias et Wikimedia. Aucun asset extrait d'eFootball/Konami. Retrait sur demande des ayants droit.
+      Les journalistes sont des personnages inventés du jeu.</p>
     </section>`;
+
+  const round = career.world ? career.world.round : 0;
+  app.querySelectorAll("[data-decision]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const res = applyCampDecision(career, { choiceId: btn.dataset.decision }, round);
+      await persist();
+      render();
+      showToast(res.messages[0] || "⚖️ Décision tenue");
+    }));
+  const freeSend = document.getElementById("decision-free-send");
+  if (freeSend) freeSend.addEventListener("click", async () => {
+    const text = document.getElementById("decision-free").value.trim();
+    if (!text) { showToast("Écris ta réponse, ou choisis une des trois lignes"); return; }
+    const res = applyCampDecision(career, { freeText: text }, round);
+    await persist();
+    render();
+    showToast(res.messages[0] || "⚖️ Décision tenue");
+  });
+  const postpone = document.getElementById("decision-postpone");
+  if (postpone) postpone.addEventListener("click", async () => {
+    const res = applyCampDecision(career, null, round);
+    await persist();
+    render();
+    showToast(res.messages[0] || "⚖️ Décision reportée");
+  });
 }

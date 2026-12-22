@@ -5,6 +5,7 @@
 
 import { defaultMercato, formatEUR } from "./mercato.js";
 import { defaultVestiaire, defaultOwners, findStyleTerrain, findStyleHors } from "./vestiaire.js";
+import { defaultCamps, ensureCamps } from "./camps.js";
 
 export const SCHEMA_VERSION = 6;
 
@@ -185,6 +186,8 @@ export function createCareer({ manager, clubName, color, difficulty, seasonStart
       ? { active: true, departed: [], loansUsed: 0, gateTotalEUR: 0, promises: [] }
       : null,
     fired: false,
+    // Étape 11 : les camps vivants (presse, direction, fans).
+    camps: defaultCamps(),
   };
 }
 
@@ -540,6 +543,12 @@ export function normalizeCareer(raw) {
     if (!Number.isInteger(career.mort.loansUsed)) career.mort.loansUsed = 0;
   }
   career.fired = Boolean(raw.fired);
+  // Étape 11 : migration douce des camps (presse, direction, fans).
+  // Les anciennes carrières démarrent les camps à leur prochain
+  // match, rien n'est perdu ni réécrit.
+  career.camps = raw.camps && typeof raw.camps === "object"
+    ? JSON.parse(JSON.stringify(raw.camps)) : defaultCamps();
+  ensureCamps(career);
   career.mercato.fans = Number.isFinite(career.mercato.fans)
     ? Math.max(0, Math.min(100, career.mercato.fans)) : 55;
   for (const k of ["targets", "transfers", "offers", "events",

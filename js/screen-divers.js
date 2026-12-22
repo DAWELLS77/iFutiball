@@ -150,7 +150,7 @@ export function viewSettings() {
       <small>Efface définitivement ${esc(career.club.name)} et tout son calendrier de cet appareil.</small>
       <button class="btn btn-danger" id="s-delete" type="button">🗑️ Supprimer la carrière</button>
     </section>` : ""}
-    <p class="lead" style="text-align:center">iFutiball — Master League · Étape 10 · correctif mercato v19 · presse v20</p>`;
+    <p class="lead" style="text-align:center">iFutiball — Master League · Étape 11 · camps vivants v21</p>`;
   const exp = document.getElementById("s-export");
   if (exp) exp.addEventListener("click", () => {
     const blob = new Blob([exportCareerJson(career, customPortraits)], { type: "application/json" });

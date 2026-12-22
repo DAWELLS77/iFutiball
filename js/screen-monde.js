@@ -1,5 +1,5 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
-import { monthProgressHtml, seasonEnvelopeEUR, prepareSeasonReview, applySeasonReview, standings, clubLeagueId, userLeaguePosition, NATIONAL_TEAMS, LEAGUE_PAIRS, teamMorale, monthOfRound, nextCeremonyRound, ROUNDS_PER_MONTH, ensureMonthlyAwardsData, computeScorers, ownerObjectives, applyCoachVote, COMP_LOGO_COVERAGE, LEAGUES, app, career, closeSheet, clubAnywhere, coachAvatarHtml, compLogoHtml, compTitleHtml, initPresseLogos, presseLogoHtml, currentLeagueOfClub, currentWindow, dataCrestHtml, ensureBudget, ensurePlayers, ensurePortraitAtlas, ensureSquad, ensureWorld, esc, evaluateMissions, findCoach, findLeague, findScenario, formatEUR, leaguesByDivision, matchOutcome, myClubInfo, openSheet, persist, playedThisSeason, playedTotal, render, renewMissions, seasonLabel, showToast, viewNeedCareer, worldSummaryHtml } from "./app.js";
+import { monthProgressHtml, seasonEnvelopeEUR, prepareSeasonReview, applySeasonReview, standings, clubLeagueId, userLeaguePosition, NATIONAL_TEAMS, LEAGUE_PAIRS, teamMorale, monthOfRound, nextCeremonyRound, ROUNDS_PER_MONTH, ensureMonthlyAwardsData, computeScorers, ownerObjectives, applyCoachVote, COMP_LOGO_COVERAGE, LEAGUES, app, career, closeSheet, clubAnywhere, coachAvatarHtml, compLogoHtml, compTitleHtml, initPresseLogos, presseLogoHtml, currentLeagueOfClub, currentWindow, dataCrestHtml, ensureBudget, ensurePlayers, ensurePortraitAtlas, ensureSquad, ensureWorld, esc, evaluateMissions, findCoach, findLeague, findScenario, formatEUR, leaguesByDivision, matchOutcome, myClubInfo, openSheet, persist, playedThisSeason, playedTotal, render, renewMissions, seasonLabel, showToast, viewNeedCareer, worldSummaryHtml, ensureCamps, buildConference, applyConferenceAnswers, blockProgress, seasonMatchesChronological, sheetBody } from "./app.js";
 import { playerAvatarHtml } from "./screen-players.js";
 
 /* ---------- Monde vivant (étape 8) ---------- */
@@ -236,6 +236,87 @@ export async function viewCeremony() {
     }
   });
 }
+// Étape 11 : conférence de presse avant ET après chaque match
+// (Dawells), rapide, skippable sans punition. Questions des
+// journalistes récurrents, réponses du coach en 3 choix + libre.
+export function conferenceSheet(kind, match, options = {}) {
+  initPresseLogos();
+  const camps = ensureCamps(career);
+  const round = career.world ? career.world.round : playedThisSeason();
+  const dir = camps.direction;
+  let prog = null;
+  if (dir.blockObjective) {
+    const seasonMatches = seasonMatchesChronological();
+    const start = dir.blockObjective.blockIndex * 5;
+    prog = blockProgress(dir.blockObjective, seasonMatches.slice(start, start + 5));
+  }
+  const conference = buildConference(career, kind, {
+    round: kind === "avant" ? round + 1 : round,
+    matchId: match.id,
+    opponent: match.opponent,
+    venue: match.venue,
+    outcome: options.outcome || matchOutcome(match),
+    score: `${match.scoreFor}–${match.scoreAgainst}`,
+    blockProgress: prog,
+  });
+  const answers = conference.questions.map(() => null);
+  openSheet(kind === "avant" ? "🎙️ Conférence d'avant-match" : "🎙️ Conférence d'après-match", `
+    <p class="lead">${kind === "avant"
+      ? `Avant ${esc(career.club.name)} – ${esc(match.opponent)} : les journalistes ont leurs questions.`
+      : `Après le match contre ${esc(match.opponent)} : les journalistes attendent tes réponses.`}</p>
+    <p class="club-meta">3 choix par question, ou ta réponse libre. Tu peux aussi passer : aucune punition.</p>
+    ${conference.questions.map((q, i) => `
+      <section class="card">
+        <div class="presse-row">
+          ${q.mediaId ? presseLogoHtml(q.mediaId, q.mediaNom, 96) : ""}
+          <div class="club-info">
+            <strong>${esc(q.journaliste)}</strong>
+            <small class="club-meta">${esc(q.mediaNom)}</small>
+            <small>« ${esc(q.question)} »</small>
+          </div>
+        </div>
+        <div class="match-actions" style="flex-direction:column;align-items:stretch">
+          ${q.choices.map((c) => `
+            <button class="btn btn-ghost conf-choice" type="button"
+              data-q="${i}" data-choice="${esc(c.id)}">${esc(c.label)}</button>`).join("")}
+        </div>
+        <div class="field">
+          <label for="conf-free-${i}">Ou ta réponse libre</label>
+          <input id="conf-free-${i}" type="text" placeholder="Avec tes mots, coach">
+        </div>
+      </section>`).join("")}
+    <button class="btn btn-primary" type="button" id="conf-send">🎙️ Envoyer mes réponses</button>
+    <button class="btn btn-ghost" type="button" id="conf-skip">Passer la conférence (sans punition)</button>`);
+  sheetBody.querySelectorAll(".conf-choice").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const i = Number(btn.dataset.q);
+      answers[i] = { choiceId: btn.dataset.choice };
+      sheetBody.querySelectorAll(`.conf-choice[data-q="${i}"]`).forEach((b) =>
+        b.classList.toggle("btn-primary", b === btn));
+    }));
+  document.getElementById("conf-skip").addEventListener("click", async () => {
+    const res = applyConferenceAnswers(career, conference, [], round);
+    await persist();
+    closeSheet();
+    showToast(res.messages[0]);
+    render();
+  });
+  document.getElementById("conf-send").addEventListener("click", async () => {
+    conference.questions.forEach((q, i) => {
+      const free = document.getElementById(`conf-free-${i}`).value.trim();
+      if (free) answers[i] = { freeText: free };
+    });
+    const given = answers.filter(Boolean);
+    const res = applyConferenceAnswers(career, conference,
+      given.length ? answers : [], round);
+    await persist();
+    closeSheet();
+    render();
+    showToast(res.messages[0] || "🎙️ Conférence terminée");
+    if (res.messages[1]) setTimeout(() => showToast(res.messages[1]), 2600);
+  });
+}
+
 // Fin de match : ton score, puis les scores finaux des autres
 // équipes de ton championnat — dévoilés uniquement maintenant.
 export async function endMatchSheet(match, effectMessages = []) {
@@ -271,10 +352,14 @@ export async function endMatchSheet(match, effectMessages = []) {
     ${ceremonyDue ? `<p class="lead">🎉 <strong>Un mois vient de passer !</strong>
       Buteurs actualisés, vote du joueur du mois à 5 voix, jeune joueur et entraîneur du mois t'attendent. À toi de voter, entraîneur.</p>
       <a class="btn btn-primary" href="#/ceremonie" id="end-ceremony">🗳️ Voter et voir la cérémonie</a>` : ""}
+    <button class="btn btn-primary" type="button" id="end-conference">🎙️ Conférence d'après-match</button>
+    <a class="btn btn-ghost" href="#/presse" id="end-presse">📰 Presse, direction & fans</a>
     <a class="btn btn-ghost" href="#/monde" id="end-world">🌍 Classements et monde vivant</a>
     <button class="btn btn-ghost" id="end-close" type="button">Retour au calendrier</button>`);
+  document.getElementById("end-conference").addEventListener("click", () =>
+    conferenceSheet("apres", match, { outcome: o }));
   document.getElementById("end-close").addEventListener("click", closeSheet);
-  for (const id of ["end-ceremony", "end-world"]) {
+  for (const id of ["end-ceremony", "end-world", "end-presse"]) {
     const link = document.getElementById(id);
     if (link) link.addEventListener("click", closeSheet);
   }
