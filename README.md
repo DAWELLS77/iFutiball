@@ -7,6 +7,19 @@ sauvegarde automatique (IndexedDB + export/import JSON), calendrier personnel
 (ajoute tes matchs, rien que les tiens), saisie facile des résultats et
 statistiques simples.
 
+**Étape 2** : les ligues présentes dans eFootball par défaut (15 ligues,
+292 clubs) avec les noms affichés dans le jeu — noms réels sous licence,
+faux noms Konami sinon (Manchester City = « Manchester B », Real Madrid =
+« Madrid Chamartin B », Inter Miami = « Miami BP »…). Écran « Ligues »,
+choix du club à la création de carrière (le club libre reste possible),
+adversaire choisi dans la liste des clubs lors de l'ajout d'un match.
+Données dans `js/data-leagues.js`, faciles à corriger. Aucun logo officiel :
+écussons générés (initiales + couleur). La force en étoiles est une
+estimation pour le futur moteur de match, pas une note officielle Konami.
+Note : eFootball n'a pas de ligue allemande ; les clubs allemands présents
+dans le jeu sont assemblés en une ligue, et 5 noms allemands restent à
+vérifier dans le jeu.
+
 À venir, étape par étape : base de données joueurs, effectif puisé dans ta
 collection, moteur de match, connexion Google.
 

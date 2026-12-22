@@ -192,3 +192,34 @@ input[type="text"], input[type="date"], select, textarea {
 }
 .settings-row { display: flex; flex-direction: column; gap: 4px; }
 .settings-row small { color: var(--muted); line-height: 1.4; }
+
+/* Ligues eFootball (étape 2) */
+input[type="search"] {
+  width: 100%; padding: 14px; border-radius: 12px; min-height: 52px;
+  background: #0a1130; color: var(--text); border: 1px solid var(--line);
+  font: inherit; font-size: 1rem;
+}
+.league-card {
+  display: flex; flex-direction: column; gap: 3px; width: 100%;
+  text-align: left; color: var(--text); font: inherit; cursor: pointer;
+  min-height: 76px;
+}
+.league-card strong { font-size: 1.12rem; }
+.league-card small { color: var(--cyan); font-weight: 700; }
+.league-top { color: var(--muted); font-size: .9rem; }
+.club-list { padding: 6px 14px; }
+.club-row {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 12px 2px; min-height: 64px; text-align: left;
+  background: transparent; color: var(--text); font: inherit;
+  border: 0; border-bottom: 1px solid rgba(34, 48, 110, .55);
+}
+.club-row:last-child { border-bottom: 0; }
+button.club-row { cursor: pointer; }
+.club-row .crest { font-size: 1rem; border-radius: 12px; }
+.club-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.club-info strong { font-size: 1.02rem; }
+.club-info small { color: var(--muted); line-height: 1.35; }
+.stars { color: var(--amber); white-space: nowrap; font-size: .9rem; letter-spacing: 1px; }
+.club-results { margin-top: 6px; }
+.club-results:empty { margin-top: 0; }

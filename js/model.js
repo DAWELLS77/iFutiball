@@ -3,7 +3,7 @@
 // Les étapes suivantes (joueurs, effectif, moteur de match) s'ajouteront ici
 // sans casser les sauvegardes : schemaVersion + migrations.
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const DIFFICULTIES = ["Amateur", "Pro", "Légende"];
 
@@ -35,16 +35,19 @@ function uid() {
 }
 
 export function initialsFromName(name) {
+  const generic = new Set(["FC", "CF", "SC", "CA", "CD", "GD", "RC", "AS", "AC", "SL", "CR", "SE", "EC", "SK", "JK", "FK", "AFC", "1."]);
   const words = String(name || "")
     .trim()
     .split(/\s+/)
-    .filter(Boolean);
+    .filter((w) => w && !generic.has(w.toUpperCase()));
   if (!words.length) return "FC";
   if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
   return (words[0][0] + words[1][0]).toUpperCase();
 }
 
-export function createCareer({ manager, clubName, color, difficulty, seasonStartYear }) {
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+export function createCareer({ manager, clubName, color, difficulty, seasonStartYear, leagueId, clubId }) {
   const now = new Date().toISOString();
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -55,7 +58,11 @@ export function createCareer({ manager, clubName, color, difficulty, seasonStart
     club: {
       name: String(clubName || "").trim() || "Mon Club",
       initials: initialsFromName(clubName),
-      color: CLUB_COLORS.includes(color) ? color : CLUB_COLORS[0],
+      color: HEX_COLOR.test(color || "") ? color : CLUB_COLORS[0],
+      // Étape 2 : club choisi dans la base eFootball (optionnel).
+      // null = club libre / carrière étape 1, qui continue de fonctionner.
+      leagueId: typeof leagueId === "string" && leagueId ? leagueId : null,
+      clubId: typeof clubId === "string" && clubId ? clubId : null,
     },
     difficulty: DIFFICULTIES.includes(difficulty) ? difficulty : "Pro",
     seasonStartYear: Number.isInteger(seasonStartYear) ? seasonStartYear : 2026,
@@ -71,10 +78,12 @@ export function seasonLabel(career) {
   return `${start}-${start + 1}`;
 }
 
-export function createMatch({ opponent, venue, date, matchday, competition }) {
+export function createMatch({ opponent, venue, date, matchday, competition, opponentLeagueId, opponentClubId }) {
   return {
     id: uid(),
     opponent: String(opponent || "").trim(),
+    opponentLeagueId: typeof opponentLeagueId === "string" && opponentLeagueId ? opponentLeagueId : null,
+    opponentClubId: typeof opponentClubId === "string" && opponentClubId ? opponentClubId : null,
     venue: venue === "exterieur" ? "exterieur" : "domicile",
     date: String(date || "").trim(),
     matchday: String(matchday || "").trim(),
@@ -159,6 +168,8 @@ export function normalizeCareer(raw) {
     color: raw.club.color,
     difficulty: raw.difficulty,
     seasonStartYear: raw.seasonStartYear,
+    leagueId: raw.club.leagueId,
+    clubId: raw.club.clubId,
   });
   career.id = typeof raw.id === "string" ? raw.id : career.id;
   career.createdAt = raw.createdAt || career.createdAt;
