@@ -122,7 +122,7 @@ export function viewCreate() {
         <input id="f-salaire" type="number" inputmode="decimal" min="0" step="0.1">
         <label for="f-annees" style="margin-top:10px">Années de contrat</label>
         <input id="f-annees" type="number" inputmode="numeric" min="1" max="6" step="1">
-        <label for="f-budget-garanti" style="margin-top:10px">Budget mercato garanti (millions d'euros)</label>
+        <label for="f-budget-garanti" style="margin-top:10px">Budget mercato garanti minimum (millions d'euros)</label>
         <input id="f-budget-garanti" type="number" inputmode="decimal" min="0" step="1">
         <label for="f-pouvoir" style="margin-top:10px">Pouvoir sur les transferts</label>
         <select id="f-pouvoir">

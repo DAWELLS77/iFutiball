@@ -30,8 +30,10 @@ export function formatEUR(n) {
   const abs = Math.abs(v);
   if (abs >= 1000000) {
     const m = abs / 1000000;
-    const text = m >= 100 ? String(Math.round(m))
-      : m.toFixed(1).replace(".", ",").replace(/,0$/, "");
+    // Montant exact à 0,1 M€ près, même au-delà de 100 M€ : une
+    // contre-proposition de 166,6 M€ ne doit jamais s'afficher
+    // « 167 M€ » (test mercato du 2026-12-22).
+    const text = m.toFixed(1).replace(".", ",").replace(/,0$/, "");
     return `${sign}${text} M€`;
   }
   if (abs >= 1000) return `${sign}${Math.round(abs / 1000)} k€`;
@@ -74,23 +76,34 @@ export function seasonEnvelopeEUR(club, league, confidence, scenarioFactor = 1) 
 const POSITION_FACTOR = [0.7, 0.95, 0.9, 0.95, 1.0, 1.05, 1.25, 1.1, 1.1, 1.3, 1.3, 1.35, 1.5];
 
 function ageFactor(age) {
-  if (!age) return 0.9;
-  if (age <= 20) return 1.05;        // pépite : le potentiel se paie
-  if (age <= 23) return 1.15;
-  if (age <= 29) return 1.25;        // prime
-  if (age <= 32) return 0.8;
-  if (age <= 35) return 0.5;         // vétéran abordable
-  return 0.3;
+  if (!age) return 0.85;
+  // Courbe continue, année par année : deux stars de 24 et 25 ans ne
+  // valent plus exactement pareil (test du 2026-12-22 : Doku,
+  // Rodrygo et Kvaratskhelia tous à 141 M€).
+  if (age <= 18) return 0.92 + age * 0.004;          // ~0,99 à 18 ans
+  if (age <= 23) return 1.0 + (age - 18) * 0.035;    // 1,18 à 23 ans
+  if (age <= 29) return 1.18 + (age - 23) * 0.012;   // prime, pic ~1,25
+  if (age <= 32) return 1.25 - (age - 29) * 0.15;    // 0,80 à 32 ans
+  if (age <= 35) return 0.8 - (age - 32) * 0.1;      // vétéran abordable
+  return Math.max(0.22, 0.5 - (age - 35) * 0.05);
 }
+
+// Prestige du numéro parmi les titulaires : un n°10 ou un n°9 de
+// grand club n'a pas le même poids qu'un n°11.
+const SHIRT_PRESTIGE = { 1: 1.02, 7: 1.05, 8: 1.03, 9: 1.06, 10: 1.08, 11: 1.0 };
 
 function shirtFactor(shirt) {
   // Sans notes de jeu (choix de Dawells), le dossard sert de signal :
   // un n°1-11 dans un grand club est un titulaire, souvent une star.
-  if (!shirt) return 0.9;
-  if (shirt <= 11) return 1.45;
-  if (shirt <= 19) return 1.1;
-  if (shirt <= 29) return 0.95;
-  return 0.8;
+  // À l'inverse, un joueur sans numéro ou au-delà du n°29 est un
+  // joueur de rotation : sa valeur chute franchement (avant, un
+  // réserviste de Manchester United valait 41 M€ et recevait des
+  // offres à 44,9 M€).
+  if (!shirt) return 0.5;
+  if (shirt <= 11) return 1.45 * (SHIRT_PRESTIGE[shirt] || 1);
+  if (shirt <= 19) return 1.0;
+  if (shirt <= 29) return 0.75;
+  return 0.45;
 }
 
 // Valeur estimée d'un joueur en euros : âge, poste, force du club
@@ -98,14 +111,28 @@ function shirtFactor(shirt) {
 export function playerValueEUR(player, club, league) {
   const force = club && Number.isFinite(club.force) ? club.force : 2.5;
   const division = league && league.division === 2 ? 2 : 1;
-  let value = 5800000;
+  let value = 5450000;
   value *= Math.pow(force / 2.5, 3.2);            // club d'origine
   if (division === 2) value *= 0.55;
   value *= ageFactor(player.age);
   value *= POSITION_FACTOR[player.pos] || 1;
   value *= shirtFactor(player.shirt);
-  value *= 1 + 0.04 * Math.min((player.alt || []).length, 3); // polyvalence
+  // Polyvalence : chaque sous-poste compte, mais un sous-poste de
+  // buteur ou de meneur vaut plus qu'un dépannage latéral.
+  const altBonus = (player.alt || []).slice(0, 3).reduce((sum, pos) =>
+    sum + (pos === 12 ? 0.07 : pos === 6 || pos === 11 ? 0.06
+      : pos >= 9 ? 0.05 : 0.035), 0);
+  value *= 1 + altBonus;
   return roundEUR(value, 100000);
+}
+
+// Signature d'un joueur de la collection de Dawells : il possède déjà
+// la carte, il ne paie que 20 % de la valeur. Une seule fonction pour
+// l'affichage, le débit, l'historique et le budget : avant, la ligne
+// affichait les 20 % comme « valeur », puis l'effectif réaffichait la
+// valeur pleine, cinq fois plus (test du 2026-12-22).
+export function collectionFeeEUR(player, club, league) {
+  return roundEUR(playerValueEUR(player, club, league) * 0.2, 100000);
 }
 
 // Un joueur est-il une « star » pour son club ? Titulaire (dossard
@@ -186,10 +213,15 @@ export function windowId(season, phase) {
 //   négocie plus pour cette fenêtre.
 // - Offre proche : acceptée (seuil caché entre 92 % et 100 % du prix
 //   demandé, plus dur pour les stars et en fin de fenêtre de mi-saison).
-// - Entre les deux : contre-proposition, allers-retours limités.
+// - Entre les deux : contre-proposition CONVERGENTE. La première est
+//   à mi-chemin, les suivantes descendent toujours par rapport à la
+//   contre-proposition précédente (jamais l'inverse : avant, monter
+//   son offre faisait monter la contre-proposition, négociation
+//   ingagnable — test Mbappé du 2026-12-22). Une offre qui atteint
+//   ou dépasse la dernière contre-proposition est acceptée.
 export function evaluateOffer({ offerEUR, player, sellerClub, sellerLeague,
   buyerClub, buyerLeague, attempts = 0, phase = "mi", rng = Math.random,
-  styleBonus = 0 }) {
+  styleBonus = 0, previousCounterEUR = null }) {
   const asking = askingPriceEUR(player, sellerClub, sellerLeague);
   const sellerForce = sellerClub && Number.isFinite(sellerClub.force) ? sellerClub.force : 2.5;
   const buyerForce = buyerClub && Number.isFinite(buyerClub.force) ? buyerClub.force : 2.5;
@@ -204,6 +236,12 @@ export function evaluateOffer({ offerEUR, player, sellerClub, sellerLeague,
       message: `${sellerClub.nom} en a assez des allers-retours : négociations rompues pour cette fenêtre.` };
   }
   const ratio = offerEUR / asking;
+  // Le vendeur a déjà contre-proposé ce montant : l'atteindre, c'est
+  // conclure. Il ne peut pas déplacer les poteaux ensuite.
+  if (previousCounterEUR && offerEUR >= previousCounterEUR - 200000) {
+    return { outcome: "accepte", askingEUR: asking,
+      message: `${sellerClub.nom} tient sa contre-proposition : ton offre de ${formatEUR(offerEUR)} pour ${player.name} est acceptée !` };
+  }
   if (ratio < 0.4) {
     return { outcome: "rupture", askingEUR: asking,
       message: `Offre jugée insultante par ${sellerClub.nom}. Ils claquent la porte pour cette fenêtre.` };
@@ -220,10 +258,20 @@ export function evaluateOffer({ offerEUR, player, sellerClub, sellerLeague,
     return { outcome: "accepte", askingEUR: asking,
       message: `${sellerClub.nom} accepte ton offre de ${formatEUR(offerEUR)} pour ${player.name} !` };
   }
-  if (ratio >= 0.62) {
-    const counter = roundEUR(Math.max(offerEUR * 1.08, (offerEUR + asking) / 2), 100000);
-    return { outcome: "contre", askingEUR: asking, counterEUR: Math.min(counter, asking),
-      message: `${sellerClub.nom} refuse ${formatEUR(offerEUR)} mais contre-propose : ${formatEUR(Math.min(counter, asking))}.` };
+  if (ratio >= 0.62 || previousCounterEUR) {
+    let counter;
+    if (previousCounterEUR) {
+      // Concession du vendeur : il descend d'au moins 0,5 M€ et d'un
+      // quart de l'écart restant, sans jamais passer sous ton offre.
+      const concession = Math.max(500000, (previousCounterEUR - offerEUR) * 0.25);
+      counter = Math.max(offerEUR + 100000, previousCounterEUR - concession);
+    } else {
+      counter = Math.max(offerEUR * 1.08, (offerEUR + asking) / 2);
+    }
+    counter = Math.min(roundEUR(counter, 100000), asking);
+    if (previousCounterEUR) counter = Math.min(counter, previousCounterEUR - 100000);
+    return { outcome: "contre", askingEUR: asking, counterEUR: counter,
+      message: `${sellerClub.nom} refuse ${formatEUR(offerEUR)} mais contre-propose : ${formatEUR(counter)}. Accepte leur contre-proposition ou fais une dernière offre.` };
   }
   return { outcome: "refuse", askingEUR: asking,
     message: `${sellerClub.nom} refuse ton offre. Ils demandent ${formatEUR(asking)} pour ${player.name}.` };
@@ -291,6 +339,26 @@ export function directionPriority(missionsEvaluation) {
   return null;
 }
 
+// Cibles suggérées par le staff : « abordables avec ton budget »
+// veut dire prix DEMANDÉ dans le budget, pas seulement la valeur
+// (avant, des cibles demandées à 183 et 211 M€ étaient suggérées
+// pour un budget de 155 M€). Liste dédupliquée et stable : tri par
+// prix demandé décroissant, puis nom, donc identique à chaque rendu.
+export function affordableStaffTargets(entries, { budgetEUR, myClubId,
+  inSquadKeys = new Set(), unavailableKeys = [], limit = 3 } = {}) {
+  const seen = new Set();
+  return (entries || [])
+    .filter((e) => e.club.id !== myClubId && !inSquadKeys.has(e.player.key) &&
+      !unavailableKeys.includes(e.player.key) && !seen.has(e.player.key) &&
+      seen.add(e.player.key))
+    .map((e) => ({ e, asking: askingPriceEUR(e.player, e.club, e.league) }))
+    .filter((x) => x.asking <= budgetEUR)
+    .sort((a, b) => b.asking - a.asking ||
+      String(a.e.player.name).localeCompare(String(b.e.player.name)))
+    .slice(0, limit)
+    .map((x) => x.e);
+}
+
 // Offres reçues de clubs IA pour tes joueurs, pendant une fenêtre.
 // 1 à 3 offres, clubs acheteurs avec un budget suffisant, prix autour
 // de la valeur du joueur. Les joueurs mis sur la liste des transferts
@@ -310,9 +378,21 @@ export function generateIncomingOffers({ squad, myClub, myLeague, allClubs,
   for (const player of pool) {
     if (offers.length >= maxOffers) break;
     const value = playerValueEUR(player, myClub, myLeague);
-    const fee = roundEUR(value * (0.85 + rng() * 0.4), 100000);
+    // Recalibré le 2026-12-22 : un réserviste sans numéro ou au-delà
+    // du n°29 ne part pas au prix d'un titulaire. Les offres IA
+    // tournent sous la valeur, sauf joueur mis en vente (le marché
+    // sait qu'on veut vendre, mais la concurrence joue un peu).
+    const fringe = !player.shirt || player.shirt > 29;
+    const factor = player.transferListed
+      ? 0.8 + rng() * 0.3
+      : fringe ? 0.55 + rng() * 0.3
+      : 0.75 + rng() * 0.35;
+    const fee = roundEUR(value * factor, 100000);
+    // L'acheteur doit pouvoir payer sans y laisser tout son budget :
+    // une offre ne dépasse pas le tiers du budget de l'acheteur
+    // (avant, Kawasaki proposait 44,9 M€ pour un réserviste).
     const buyers = allClubs.filter(({ club, league }) =>
-      club.id !== (myClub && myClub.id) && clubBudgetEUR(club, league) >= fee);
+      club.id !== (myClub && myClub.id) && clubBudgetEUR(club, league) >= fee * 3);
     if (!buyers.length) continue;
     const buyer = buyers[Math.floor(rng() * buyers.length)];
     offers.push({

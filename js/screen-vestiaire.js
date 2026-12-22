@@ -1,5 +1,5 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
-import { findStyleTerrain, findStyleHors, playerMatchesStyle, suggestedShirt, shirtCoherence, validateDossards, OWNER_TYPES, defaultOwners, ownerObjectives, contractDemandsDefault, evaluateContract, applyRoleChoices, directionShirtChangeDecision, SCENARIOS, app, career, dossardsReady, ensureBudget, ensurePlayers, ensureSquad, ensureWorld, esc, findLeague, findScenario, initialsFromName, jealousyLabel, leaguesByDivision, loadMarket, marketKeyOf, persist, playedThisSeason, playedTotal, playersModule, render, renewMissions, roleBadgesHtml, saveMarket, showToast, vestiaireSummaryHtml, viewNeedCareer } from "./app.js";
+import { findStyleTerrain, findStyleHors, playerMatchesStyle, suggestedShirt, shirtCoherence, validateDossards, pickBalanced23, playerValueEUR, myClubInfo, OWNER_TYPES, defaultOwners, ownerObjectives, contractDemandsDefault, evaluateContract, applyRoleChoices, directionShirtChangeDecision, SCENARIOS, app, career, dossardsReady, ensureBudget, ensurePlayers, ensureSquad, ensureWorld, esc, findLeague, findScenario, initialsFromName, jealousyLabel, leaguesByDivision, loadMarket, marketKeyOf, persist, playedThisSeason, playedTotal, playersModule, render, renewMissions, roleBadgesHtml, saveMarket, showToast, vestiaireSummaryHtml, viewNeedCareer } from "./app.js";
 import { bindPlayersRetry, playersLoadingHtml } from "./screen-players.js";
 
 /* ---------- Vestiaire (étape 10) ---------- */
@@ -47,7 +47,7 @@ export async function viewVestiaire() {
         <input id="job-salaire" type="number" inputmode="decimal" min="0" step="0.1"></div>
       <div class="field"><label for="job-annees">Années de contrat</label>
         <input id="job-annees" type="number" inputmode="numeric" min="1" max="6"></div>
-      <div class="field"><label for="job-budget">Budget garanti (M€)</label>
+      <div class="field"><label for="job-budget">Budget garanti minimum (M€)</label>
         <input id="job-budget" type="number" inputmode="decimal" min="0" step="1"></div>
       <div class="field"><label for="job-pouvoir">Pouvoir sur les transferts</label>
         <select id="job-pouvoir"><option value="total">Total</option><option value="partage">Partagé</option><option value="direction">Direction</option></select></div>
@@ -81,6 +81,7 @@ export async function viewVestiaire() {
         <button class="btn btn-ghost btn-small" id="dossards-auto" type="button">✨ Remplir automatiquement (23 + numéros préférés)</button>
       </div>
       <p class="club-meta" id="dossards-count"></p>
+      <p class="club-meta">Effectif complet : ${career.squad.length} joueurs. Le vrai 23 ci-dessous est ton groupe de match ; les autres restent dans l'effectif, avec un dossard unique aussi.</p>
       <div id="dossards-list">
       ${squad.map((pl) => {
         const preferred = pl.shirtPreferred || pl.shirt || suggestedShirt(pl, taken);
@@ -143,12 +144,12 @@ export async function viewVestiaire() {
   });
 
   document.getElementById("dossards-auto").addEventListener("click", async () => {
-    // 23 premiers par ligne d'équipe, numéros préférés ou suggérés.
-    const linesOrder = { Gardiens: 0, Défense: 1, Milieu: 2, Attaque: 3 };
-    const sorted = [...career.squad].sort((a, b) =>
-      (linesOrder[mod.POSITIONS[a.pos].line] - linesOrder[mod.POSITIONS[b.pos].line]) ||
-      (a.shirt || 99) - (b.shirt || 99));
-    const chosen = sorted.slice(0, 23);
+    // Équilibré par poste, meilleurs profils d'abord (avant : 4
+    // gardiens et aucun attaquant). Numéros préférés ou suggérés,
+    // uniques dans TOUT l'effectif, pas seulement les 23.
+    const { club: myClub, league: myLeague } = myClubInfo();
+    const chosen = pickBalanced23(career.squad, mod.POSITIONS,
+      (pl) => playerValueEUR(pl, myClub, myLeague));
     v.vrai23 = chosen.map((pl) => pl.key);
     const used = new Set();
     for (const pl of chosen) {
@@ -157,6 +158,11 @@ export async function viewVestiaire() {
       else pl.shirt = suggestedShirt(pl, used);
       used.add(pl.shirt);
       if (!pl.shirtPreferred) pl.shirtPreferred = pl.shirt;
+    }
+    for (const pl of career.squad) {
+      if (chosen.includes(pl)) continue;
+      if (!pl.shirt || used.has(pl.shirt)) pl.shirt = suggestedShirt(pl, used);
+      used.add(pl.shirt);
     }
     await persist();
     render();

@@ -172,3 +172,19 @@ Calendrier façon Schedule eFootball : uniquement son équipe, journée par
 journée, logos et score au centre, saisie depuis le prochain match.
 Classements des buteurs et des passeurs limités au top 20, actualisés
 chaque mois (les passeurs simulés sont attribués aux milieux/ailiers).
+
+**Correctif mercato (2026-12-22, test réel Manchester United)** :
+négociation convergente (la contre-proposition descend toujours, bouton
+« Accepter leur contre-proposition » visible en haut du dialogue, offre
+et dossard promis conservés entre les tours, montants exacts à 0,1 M€) ;
+collection affichée à sa valeur pleine avec signature à 20 % débitée
+exactement ; budget garanti minimum aligné sur le budget réel ;
+effectif complet et vrai 23 distingués partout ; dossards uniques dans
+tout l'effectif ; remplissage automatique du vrai 23 équilibré par
+poste (3 gardiens, meilleurs profils) ; cibles du staff vraiment
+abordables (prix demandé dans le budget) ; offres IA recalibrées pour
+les réservistes ; recherche insensible aux accents et au collage, état
+propre à l'ouverture ; valeurs différenciées (âge continu, prestige du
+numéro, qualité des sous-postes) ; âge de Mbappé corrigé à 27 ans
+(base joueurs renommée data-players-v2.js pour contourner le cache
+données) ; textes des cartes qui se replient au lieu de se tronquer.

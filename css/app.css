@@ -454,3 +454,13 @@ button.club-row { cursor: pointer; }
 }
 .check-row { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; }
 .check-row input[type="checkbox"] { width: 26px; height: 26px; flex: none; accent-color: var(--blue); }
+
+/* Correctif 2026-12-22 : textes des cartes accueil/mercato tronqués.
+   Les lignes longues se replient au lieu de déborder, et la hauteur
+   intrinsèque des lignes virtualisées couvre le contenu réel. */
+.card, .club-head > div, .match-teams, .club-info, .club-meta,
+.lead, .nego-message { min-width: 0; overflow-wrap: anywhere; }
+.club-info strong, .club-info small { overflow-wrap: anywhere; }
+.player-row { contain-intrinsic-size: auto 104px; }
+.club-row { contain-intrinsic-size: auto 96px; }
+.stat-box span { overflow-wrap: anywhere; }

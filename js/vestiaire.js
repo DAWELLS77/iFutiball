@@ -306,7 +306,84 @@ export function validateDossards(squad, vrai23Keys) {
       warnings.push(`${player.name} voulait le n°${player.shirtPreferred}, il aura le n°${player.shirt} : son moral en prend un petit coup.`);
     }
   }
+  // Unicité dans TOUT l'effectif, pas seulement le vrai 23 : un
+  // joueur hors des 23 ne peut pas porter le même numéro qu'un
+  // titulaire (doublon n°11 vu au test du 2026-12-22).
+  const squadShirtOwner = new Map();
+  for (const player of squad || []) {
+    if (!Number.isInteger(player.shirt)) continue;
+    if (squadShirtOwner.has(player.shirt)) {
+      const msg = `Dossard n°${player.shirt} en double dans l'effectif : ${squadShirtOwner.get(player.shirt)} et ${player.name}. Change l'un des deux (le remplissage automatique règle ça).`;
+      if (!errors.includes(msg) &&
+          !errors.some((e) => e.startsWith(`Dossard n°${player.shirt} en double`))) {
+        errors.push(msg);
+      }
+    } else {
+      squadShirtOwner.set(player.shirt, player.name);
+    }
+  }
   return { ok: errors.length === 0, errors, warnings };
+}
+
+// Remplissage automatique du vrai 23, équilibré par poste. Avant :
+// les 23 premiers par ligne (4 gardiens, tous les défenseurs et
+// milieux, aucun attaquant — Rashford, Šeško, Zirkzee et Mainoo
+// dehors au test du 2026-12-22). Maintenant : minimums par poste
+// (3 gardiens, couverture de chaque ligne), puis les meilleurs
+// profils restants, jamais plus de 3 gardiens.
+export function pickBalanced23(squad, positions, scoreFn = null) {
+  const players = [...(squad || [])];
+  const profileScore = (pl) => {
+    let score = 0;
+    if (scoreFn) score += Math.log10(Math.max(100000, scoreFn(pl) || 0));
+    if (pl.age) {
+      if (pl.age <= 21) score += 0.08;        // pépite à protéger
+      else if (pl.age <= 29) score += 0.1;    // prime
+      else if (pl.age >= 34) score -= 0.12;   // vétéran en fin de course
+    }
+    if (pl.shirt && pl.shirt <= 11) score += 0.14;       // titulaire
+    else if (pl.shirt && pl.shirt <= 19) score += 0.05;
+    else if (pl.shirt) score += 0.03;         // numéro attribué : dans les plans
+    else score -= 0.06;                       // sans numéro : loin du groupe
+    score += Math.min((pl.alt || []).length, 3) * 0.02;  // polyvalence
+    return score;
+  };
+  const ranked = players
+    .map((pl) => ({ pl, score: profileScore(pl) }))
+    .sort((a, b) => b.score - a.score ||
+      String(a.pl.name).localeCompare(String(b.pl.name)));
+  const lineOf = (pl) => (positions && positions[pl.pos]
+    ? positions[pl.pos].line : "?");
+  const chosen = [];
+  const chosenKeys = new Set();
+  const take = (pl) => { chosen.push(pl); chosenKeys.add(pl.key); };
+  // 1) Minimums par poste : la couverture d'abord.
+  const minimums = { 0: 3, 1: 2, 2: 4, 3: 2, 4: 2, 5: 2, 6: 1, 7: 1, 8: 1, 9: 1, 12: 2 };
+  for (const [pos, count] of Object.entries(minimums)) {
+    let taken = 0;
+    for (const { pl } of ranked) {
+      if (taken >= count || chosen.length >= 23) break;
+      if (pl.pos === Number(pos) && !chosenKeys.has(pl.key)) { take(pl); taken++; }
+    }
+  }
+  // 2) Les meilleurs profils restants, plafonds par ligne.
+  const lineCaps = { Gardiens: 3, Défense: 9, Milieu: 10, Attaque: 6 };
+  const lineCount = {};
+  for (const pl of chosen) lineCount[lineOf(pl)] = (lineCount[lineOf(pl)] || 0) + 1;
+  for (const { pl } of ranked) {
+    if (chosen.length >= 23) break;
+    if (chosenKeys.has(pl.key)) continue;
+    const line = lineOf(pl);
+    if (lineCaps[line] && (lineCount[line] || 0) >= lineCaps[line]) continue;
+    take(pl);
+    lineCount[line] = (lineCount[line] || 0) + 1;
+  }
+  // 3) Effectif déséquilibré (que des gardiens…) : on complète quand même.
+  for (const { pl } of ranked) {
+    if (chosen.length >= 23) break;
+    if (!chosenKeys.has(pl.key)) take(pl);
+  }
+  return chosen;
 }
 
 // La direction accepte-t-elle un changement de dossard ? Un scandale
@@ -571,13 +648,19 @@ export function contractDemandsDefault(club, league, scenarioId) {
   }
   if (scenarioId === "argent") {
     const salaireEUR = Math.max(1000000, roundTo(budget * 0.03, 100000));
+    // Aligné sur le facteur budget du scénario (×3,2) : le garanti
+    // par défaut est le budget que le club donne vraiment.
     return { salaireEUR, annees: 4,
-      budgetGarantiEUR: roundTo(budget * 1.5, 500000),
+      budgetGarantiEUR: roundTo(budget * 3.2, 500000),
       pouvoirTransferts: "direction", clauseDepartEUR: salaireEUR * 3 };
   }
   const salaireEUR = Math.max(120000, roundTo(budget * 0.012, 50000));
-  const budgetFactor = scenarioId === "perilleux" ? 0.5
-    : scenarioId === "defi" ? 1.1 : 0.8;
+  // Aligné sur les facteurs budget des scénarios (model.js) : avant,
+  // un contrat « budget garanti 124 M€ » donnait un budget réel de
+  // 155 M€ sans explication. Le garanti est un minimum honoré ; le
+  // parcours et la difficulté peuvent donner plus, et c'est affiché.
+  const budgetFactor = scenarioId === "perilleux" ? 0.45
+    : scenarioId === "defi" ? 1.35 : 1;
   return { salaireEUR, annees: 3,
     budgetGarantiEUR: roundTo(budget * budgetFactor, 500000),
     pouvoirTransferts: "partage", clauseDepartEUR: salaireEUR * 2 };

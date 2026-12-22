@@ -1,8 +1,18 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
-import { clubBudgetEUR, playerValueEUR, askingPriceEUR, isStar, windowId, evaluateOffer, analyzeSquad, directionPriority, applyEventChoice, MAX_NEGOTIATION_ROUNDS, playerMatchesStyle, styleRecruitmentBonus, mortPool, gpCostForCollection, addTarget, app, career, closeSheet, clubAnywhere, crestHtml, currentLeagueOfClub, currentWindow, currentWindowId, dataCrestHtml, ensureBudget, ensurePlayers, ensurePortraitAtlas, ensureSquad, ensureWindowContent, esc, evaluateMissions, expirePromises, findClub, formatEUR, inMySquad, isTarget, moneyHtml, myClubInfo, openSheet, persist, playedThisSeason, playersModule, render, roleBadgesHtml, scheduleAtlasRender, seasonLabel, sheetBody, showToast, signPlayer, snapshotOf, viewNeedCareer } from "./app.js";
+import { clubBudgetEUR, playerValueEUR, askingPriceEUR, collectionFeeEUR, affordableStaffTargets, isStar, windowId, evaluateOffer, analyzeSquad, directionPriority, applyEventChoice, MAX_NEGOTIATION_ROUNDS, playerMatchesStyle, styleRecruitmentBonus, mortPool, gpCostForCollection, addTarget, app, career, closeSheet, clubAnywhere, crestHtml, currentLeagueOfClub, currentWindow, currentWindowId, dataCrestHtml, ensureBudget, ensurePlayers, ensurePortraitAtlas, ensureSquad, ensureWindowContent, esc, evaluateMissions, expirePromises, findClub, formatEUR, inMySquad, isTarget, moneyHtml, myClubInfo, openSheet, persist, playedThisSeason, playersModule, render, roleBadgesHtml, scheduleAtlasRender, seasonLabel, sheet, sheetBody, showToast, signPlayer, snapshotOf, viewNeedCareer } from "./app.js";
 import { bindPlayersRetry, playerAvatarHtml, playerMetaText, playerSheet, playersLoadingHtml, positionChipsHtml } from "./screen-players.js";
 
 export const mercatoFilter = { q: "", pos: "" };
+// État propre à l'ouverture : quitter le mercato efface la recherche,
+// elle ne fausse plus la visite suivante (test du 2026-12-22).
+if (typeof window !== "undefined" && !window.__mercatoFilterReset) {
+  window.__mercatoFilterReset = true;
+  window.addEventListener("hashchange", () => {
+    if (!location.hash.startsWith("#/mercato")) {
+      mercatoFilter.q = ""; mercatoFilter.pos = "";
+    }
+  });
+}
 
 export function recordEntry(record) {
   // Retrouve club/ligue d'origine d'un snapshot (cible, effectif).
@@ -17,14 +27,16 @@ export function recordEntry(record) {
 export function mercatoRowHtml(mod, record, actionsHtml) {
   const { club, league } = recordEntry(record);
   const value = record.source === "collection"
-    ? Math.round(playerValueEUR(record, myClubInfo().club, myClubInfo().league) * 0.2 / 100000) * 100000
+    ? playerValueEUR(record, myClubInfo().club, myClubInfo().league)
     : playerValueEUR(record, club, league);
-  const asking = record.source === "collection" ? value : askingPriceEUR(record, club, league);
+  const asking = record.source === "collection"
+    ? collectionFeeEUR(record, myClubInfo().club, myClubInfo().league)
+    : askingPriceEUR(record, club, league);
   return `<div class="player-row static">
     ${playerAvatarHtml(record, club, record.leagueId, 52)}
     <span class="club-info"><strong>${record.shirt ? `<span class="shirt-no">${record.shirt}</span> ` : ""}${esc(record.name)}</strong>
     <small>${record.source === "collection" ? "🃏 Ta collection" : `${esc(club.nom)} · ${esc(league.nom)}`}${playerMetaText(record) ? ` · ${esc(playerMetaText(record))}` : ""}<br>
-    Valeur ${esc(formatEUR(value))} · demandé <strong>${esc(formatEUR(asking))}</strong></small></span>
+    Valeur ${esc(formatEUR(value))} · ${record.source === "collection" ? "signature collection (20 %)" : "demandé"} <strong>${esc(formatEUR(asking))}</strong></small></span>
     <span class="pos-chips">${positionChipsHtml(mod, record)}</span>
     <span class="club-actions">${actionsHtml}</span>
   </div>`;
@@ -50,19 +62,17 @@ export async function viewMercato() {
   const needs = analyzeSquad(career.squad, mod.POSITIONS);
   const dirPos = directionPriority(evaluateMissions(career));
   // Cibles suggérées par le staff : poste à renforcer, abordables.
-  const suggested = [];
+  // « Abordables » = prix demandé dans le budget, liste dédupliquée
+  // et stable d'un rendu à l'autre.
+  const staffEntries = [];
   for (const need of needs.slice(0, 2)) {
-    const { entries } = mod.searchPlayers({ position: need.pos, limit: 400 });
-    const affordable = entries
-      .filter((e) => e.club.id !== myClub.id && !inMySquad(e.player.key) &&
-        !m.unavailableKeys.includes(e.player.key))
-      .map((e) => ({ e, value: playerValueEUR(e.player, e.club, e.league) }))
-      .filter((x) => x.value <= m.budgetEUR)
-      .sort((a, b) => b.value - a.value)
-      .slice(0, 3)
-      .map((x) => x.e);
-    suggested.push(...affordable);
+    staffEntries.push(...mod.searchPlayers({ position: need.pos, limit: 400 }).entries);
   }
+  const suggested = affordableStaffTargets(staffEntries, {
+    budgetEUR: m.budgetEUR, myClubId: myClub.id,
+    inSquadKeys: new Set(career.squad.map((pl) => pl.key)),
+    unavailableKeys: m.unavailableKeys, limit: 6,
+  });
   for (const leagueId of new Set([...career.squad, ...m.targets].map((p) => p.leagueId).filter(Boolean))) {
     ensurePortraitAtlas(leagueId, () => {
       if (location.hash.startsWith("#/mercato")) {
@@ -80,8 +90,9 @@ export async function viewMercato() {
         <div>
           <strong style="font-size:1.15rem">${esc(career.club.name)}</strong>
           <div class="club-meta">Budget : ${moneyHtml(m.budgetEUR)}<br>
-          Budget de référence du club : ${esc(formatEUR(clubBudgetEUR(myClub, myLeague)))} ·
-          Effectif : ${career.squad.length} joueurs</div>
+          Budget de référence du club : ${esc(formatEUR(clubBudgetEUR(myClub, myLeague)))}${career.contract ? ` ·
+          Budget garanti minimum au contrat : ${esc(formatEUR(career.contract.budgetGarantiEUR))}` : ""}<br>
+          Effectif complet : ${career.squad.length} joueurs · vrai 23 de match : ${(career.vestiaire.vrai23 || []).length}/23${(career.vestiaire.vrai23 || []).length === 23 ? " (validé dans le Vestiaire)" : ""}</div>
         </div>
       </div>
       <p style="margin:12px 0 0">${win.open ? "🟢" : "🔒"} <strong>${esc(win.label)}</strong><br>
@@ -220,11 +231,18 @@ export async function viewMercato() {
   };
   renderMarket();
   let mercatoDebounce = null;
-  document.getElementById("mercato-q").addEventListener("input", (e) => {
-    mercatoFilter.q = e.target.value;
+  const mercatoQ = document.getElementById("mercato-q");
+  const onMercatoSearch = () => {
+    mercatoFilter.q = mercatoQ.value;
     clearTimeout(mercatoDebounce);
     mercatoDebounce = setTimeout(renderMarket, 220);
-  });
+  };
+  // Frappe, collage (le champ collé ne filtrait pas au test) et
+  // effacement du champ de recherche : tous les chemins filtrent.
+  mercatoQ.addEventListener("input", onMercatoSearch);
+  mercatoQ.addEventListener("paste", () => setTimeout(onMercatoSearch, 0));
+  mercatoQ.addEventListener("change", onMercatoSearch);
+  mercatoQ.addEventListener("search", onMercatoSearch);
   document.getElementById("mercato-pos").addEventListener("change", (e) => {
     mercatoFilter.pos = e.target.value; renderMarket();
   });
@@ -404,13 +422,13 @@ export function bindMercatoActions(mod, records) {
         render();
         return;
       }
-      const fee = Math.round(playerValueEUR(record, myClubInfo().club, myClubInfo().league) * 0.2 / 100000) * 100000;
+      const fee = collectionFeeEUR(record, myClubInfo().club, myClubInfo().league);
       if (career.mercato.budgetEUR < fee) {
         showToast(`Pas assez d'euros : il faut ${formatEUR(fee)} de frais de signature`);
         return;
       }
       await signPlayer(record, fee, "Ta collection 🃏", record.shirt || null);
-      showToast(`🃏 ${record.name} rejoint ton effectif depuis ta collection !`);
+      showToast(`🃏 ${record.name} rejoint ton effectif depuis ta collection pour ${formatEUR(fee)} (20 % de sa valeur) !`);
       render();
     });
   });
@@ -422,15 +440,22 @@ export function negotiationSheet(mod, record) {
   const m = career.mercato;
   const win = currentWindow();
   const wid = currentWindowId();
-  const nego = m.negotiations[record.key] || { attempts: 0, blockedWindow: null, windowId: wid };
-  if (nego.windowId !== wid) { nego.attempts = 0; nego.windowId = wid; }
+  const nego = m.negotiations[record.key] || { attempts: 0, blockedWindow: null, windowId: wid, counterEUR: null };
+  if (nego.windowId !== wid) { nego.attempts = 0; nego.windowId = wid; nego.counterEUR = null; nego.blockedWindow = null; }
   m.negotiations[record.key] = nego;
   const asking = askingPriceEUR(record, sellerClub, sellerLeague);
   const value = playerValueEUR(record, sellerClub, sellerLeague);
-  let message = "";
+  let message = nego.counterEUR
+    ? `${sellerClub.nom} contre-propose : ${formatEUR(nego.counterEUR)}. Accepte leur contre-proposition ou fais une autre offre.`
+    : "";
+  // Les champs survivent aux allers-retours : offre et dossard promis
+  // ne se vident plus à chaque tour (test du 2026-12-22).
+  let offerValue = Math.round(Math.min(m.budgetEUR, asking * 0.85) / 100000) / 10;
+  let shirtValue = "";
   const draw = () => {
     const blocked = nego.blockedWindow === wid ||
       nego.attempts >= MAX_NEGOTIATION_ROUNDS;
+    const counter = nego.counterEUR || null;
     openSheet(`Négocier : ${record.name}`, `
       <div class="club-head">
         ${playerAvatarHtml(record, sellerClub, record.leagueId, 72)}
@@ -443,21 +468,24 @@ export function negotiationSheet(mod, record) {
         <p style="margin:0">Valeur estimée : ${moneyHtml(value)}<br>
         ${esc(sellerClub.nom)} demande : <strong>${esc(formatEUR(asking))}</strong>${isStar(record, sellerClub) ? " ⭐ (star du club : ça va être dur)" : ""}<br>
         Ton budget : ${moneyHtml(m.budgetEUR)} · Allers-retours restants : ${Math.max(0, MAX_NEGOTIATION_ROUNDS - nego.attempts)}</p>
-        ${message ? `<p class="nego-message">${esc(message)}</p>` : ""}
+        ${message ? `<p class="nego-message" id="n-message">${esc(message)}</p>` : ""}
+        ${counter ? (counter <= m.budgetEUR
+          ? `<button class="btn btn-primary" id="n-accept-counter" type="button" style="margin-top:12px">✅ Accepter leur contre-proposition : ${esc(formatEUR(counter))}</button>`
+          : `<p class="club-meta" style="margin:10px 0 0">Leur contre-proposition (${esc(formatEUR(counter))}) dépasse ton budget (${esc(formatEUR(m.budgetEUR))}) : fais une offre plus basse, ils descendront.</p>`) : ""}
       </section>
-      ${blocked ? `<p class="lead">🚪 ${esc(sellerClub.nom)} ne négocie plus pour ce joueur pendant cette fenêtre${nego.attempts >= MAX_NEGOTIATION_ROUNDS ? " (allers-retours épuisés)" : ""}.</p>
+      ${blocked ? `<p class="lead">🚪 ${esc(sellerClub.nom)} ne négocie plus pour ce joueur pendant cette fenêtre${nego.attempts >= MAX_NEGOTIATION_ROUNDS ? " (allers-retours épuisés)" : ""}.${counter && counter <= m.budgetEUR ? " Leur dernière contre-proposition ci-dessus reste acceptable." : ""}</p>
         <button class="btn btn-ghost" id="n-close" type="button">Fermer</button>`
       : `<div class="field">
           <label for="n-offer">Ton offre (en millions d'euros)</label>
-          <input id="n-offer" type="number" inputmode="decimal" min="0" step="0.5"
-            value="${Math.round(Math.min(m.budgetEUR, asking * 0.85) / 100000) / 10}">
+          <input id="n-offer" type="number" inputmode="decimal" min="0" step="0.1"
+            value="${offerValue}">
           <div class="chips">
             ${[0.7, 0.85, 1].map((f) => `<button type="button" class="chip" data-offer-frac="${f}">${Math.round(f * 100)} % du prix demandé</button>`).join("")}
           </div>
         </div>
         <div class="field">
           <label for="n-shirt">Dossard promis au joueur (optionnel, fait partie des négociations)</label>
-          <input id="n-shirt" type="number" inputmode="numeric" min="1" max="99"
+          <input id="n-shirt" type="number" inputmode="numeric" min="1" max="99" value="${esc(shirtValue)}"
             placeholder="Ex. ${record.shirt || 10} — son numéro préféré${record.shirt ? ` : ${record.shirt}` : ""}">
           <div class="hint">${playerMatchesStyle(record, career.coachStyle && career.coachStyle.terrain)
             ? "🎯 C'est ton profil préféré : il pousse pour venir chez toi, négociation plus facile."
@@ -465,27 +493,48 @@ export function negotiationSheet(mod, record) {
         </div>
         <button class="btn btn-primary" id="n-send" type="button">📨 Envoyer l'offre</button>
         <button class="btn btn-ghost" id="n-close" type="button">Plus tard</button>`}`);
+    // Le dialogue se voit sans défiler : on remonte la feuille sur le
+    // message et le bouton d'acceptation à chaque tour.
+    if (sheet) sheet.scrollTop = 0;
     document.getElementById("n-close").addEventListener("click", closeSheet);
+    const acceptCounter = document.getElementById("n-accept-counter");
+    if (acceptCounter) acceptCounter.addEventListener("click", async () => {
+      const promisedShirt = Number(shirtValue) || null;
+      const fee = nego.counterEUR;
+      nego.counterEUR = null;
+      await signPlayer(record, fee, sellerClub.nom, promisedShirt);
+      closeSheet();
+      showToast(`✅ ${record.name} signe chez toi pour ${formatEUR(fee)} !`);
+      render();
+    });
     sheetBody.querySelectorAll("[data-offer-frac]").forEach((b) =>
       b.addEventListener("click", () => {
-        document.getElementById("n-offer").value =
-          Math.round(Math.min(m.budgetEUR, asking * Number(b.dataset.offerFrac)) / 100000) / 10;
+        offerValue = Math.round(Math.min(m.budgetEUR, asking * Number(b.dataset.offerFrac)) / 100000) / 10;
+        document.getElementById("n-offer").value = offerValue;
       }));
+    const shirtInput = document.getElementById("n-shirt");
+    if (shirtInput) shirtInput.addEventListener("input", () => { shirtValue = shirtInput.value; });
+    const offerInput = document.getElementById("n-offer");
+    if (offerInput) offerInput.addEventListener("input", () => { offerValue = offerInput.value; });
     const send = document.getElementById("n-send");
     if (send) send.addEventListener("click", async () => {
-      const offer = Math.round((Number(document.getElementById("n-offer").value) || 0) * 1000000 / 100000) * 100000;
+      offerValue = document.getElementById("n-offer").value;
+      shirtValue = document.getElementById("n-shirt")?.value || "";
+      const offer = Math.round((Number(offerValue) || 0) * 1000000 / 100000) * 100000;
       if (offer <= 0) { showToast("Entre une offre en millions d'euros"); return; }
       if (offer > m.budgetEUR) { showToast(`Pas assez d'euros : ton budget est de ${formatEUR(m.budgetEUR)}`); return; }
-      const promisedShirt = Number(document.getElementById("n-shirt")?.value) || null;
+      const promisedShirt = Number(shirtValue) || null;
       const verdict = evaluateOffer({
         offerEUR: offer, player: record, sellerClub, sellerLeague,
         buyerClub: myClub, buyerLeague: myLeague,
         attempts: nego.attempts, phase: win.phase,
+        previousCounterEUR: nego.counterEUR || null,
         styleBonus: styleRecruitmentBonus(career, record) +
           (promisedShirt && promisedShirt === record.shirt ? 0.02 : 0),
       });
       nego.attempts += 1;
       if (verdict.outcome === "accepte") {
+        nego.counterEUR = null;
         await signPlayer(record, offer, sellerClub.nom, promisedShirt);
         closeSheet();
         showToast(`✅ ${record.name} signe chez toi pour ${formatEUR(offer)} !`);
@@ -494,23 +543,13 @@ export function negotiationSheet(mod, record) {
       }
       if (verdict.outcome === "rupture" || verdict.outcome === "joueur-refuse") {
         nego.blockedWindow = wid;
+        nego.counterEUR = null;
+      } else if (verdict.outcome === "contre") {
+        nego.counterEUR = verdict.counterEUR;
       }
       message = verdict.message;
       await persist();
       draw();
-      if (verdict.outcome === "contre" && verdict.counterEUR <= m.budgetEUR) {
-        const acceptBtn = document.createElement("button");
-        acceptBtn.className = "btn btn-primary";
-        acceptBtn.type = "button";
-        acceptBtn.textContent = `✅ Accepter leur contre-proposition : ${formatEUR(verdict.counterEUR)}`;
-        acceptBtn.addEventListener("click", async () => {
-          await signPlayer(record, verdict.counterEUR, sellerClub.nom, promisedShirt);
-          closeSheet();
-          showToast(`✅ ${record.name} signe chez toi pour ${formatEUR(verdict.counterEUR)} !`);
-          render();
-        });
-        sheetBody.insertBefore(acceptBtn, document.getElementById("n-close"));
-      }
     });
   };
   draw();
@@ -592,7 +631,7 @@ export async function viewMySquad() {
   }
   app.innerHTML = `
     <h1>👥 Mon effectif</h1>
-    <p class="lead">${esc(career.club.name)} · ${career.squad.length} joueurs ·
+    <p class="lead">${esc(career.club.name)} · effectif complet : ${career.squad.length} joueurs · vrai 23 de match : ${(career.vestiaire.vrai23 || []).length}/23 ·
     Budget mercato : ${moneyHtml(career.mercato.budgetEUR)}<br>
     ${win.open ? "🟢 " + esc(win.label) : "🔒 " + esc(win.label) + " — " + esc(win.detail)}</p>
     ${career.squad.length ? lines.map((line) => {
@@ -604,7 +643,7 @@ export async function viewMySquad() {
             ${playerAvatarHtml(player, myClub, player.leagueId, 52)}
             <span class="club-info"><strong>${player.shirt ? `<span class="shirt-no">${player.shirt}</span> ` : ""}${esc(player.name)}${player.transferListed ? " 🏷️" : ""}</strong>
             <small>${player.source === "collection" ? "🃏 Ta collection" : player.source === "recrue" ? "↙️ Recrue" : player.source === "pret-ancien" ? `↩️ Ancien prêté (${player.loanMatchesLeft ?? 10} matchs)` : player.salaryFree ? "🙋 Salaire gratuit et promesse" : esc(myClub.nom)} · moral ${Math.round(player.morale ?? 55)} %${roleBadgesHtml(player)}${playerMetaText(player) ? ` · ${esc(playerMetaText(player))}` : ""}${player.fatigue ? ` · 🌍 fatigue sélection ${player.fatigue} %` : ""}${player.injuredUntilRound && career.world && player.injuredUntilRound > career.world.round ? " · 🚑 blessé (sélection)" : ""}${player.unavailableReason ? ` · 🚫 indisponible (${esc(player.unavailableReason)}, jusqu'au ${esc(player.unavailableUntilDate)})` : ""}${player.moodValue ? ` · 💭 humeur ${esc(player.moodLabel || "")}` : ""}<br>
-            Valeur ${esc(formatEUR(playerValueEUR(player, myClub, myLeague)))}</small></span>
+            Valeur ${esc(formatEUR(playerValueEUR(player, myClub, myLeague)))} · ${(career.vestiaire.vrai23 || []).includes(player.key) ? "👕 vrai 23" : "hors vrai 23"}</small></span>
             <span class="pos-chips">${positionChipsHtml(mod, player)}</span>
             <span class="club-actions">
               <button class="btn btn-ghost btn-small" type="button" data-myplayer="${esc(player.key)}">Fiche</button>

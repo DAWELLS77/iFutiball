@@ -18,7 +18,7 @@ import { LEAGUES, findLeague, findClub, searchClubs, starsLabel, totalClubs, lea
 // cérémonie arrivent quand on ouvre l'écran, ou au repos après
 // l'accueil pour les résumés. Bindings mutables assignés par
 // ensureLogic(), exportés pour les modules d'écran.
-export let formatEUR, clubBudgetEUR, startingBudgetEUR, seasonEnvelopeEUR, playerValueEUR, askingPriceEUR, isStar, windowState, windowId, evaluateOffer, analyzeSquad, directionPriority, generateIncomingOffers, generateEvents, applyEventChoice, MAX_NEGOTIATION_ROUNDS, createWorld, advanceWorldDay, adjustWorldUserResult, prepareSeasonReview, applySeasonReview, standings, clubLeagueId, userLeaguePosition, NATIONAL_TEAMS, LEAGUE_PAIRS, ensureInternationalWorld, teamMorale, nextInternationalEvent, internationalClashForMatch, monthOfRound, nextCeremonyRound, ROUNDS_PER_MONTH, ensureMonthlyAwardsData, computeScorers, parseScorersText, COACH_STYLES_TERRAIN, COACH_STYLES_HORS, findStyleTerrain, findStyleHors, playerMatchesStyle, styleRecruitmentBonus, suggestedShirt, shirtCoherence, validateDossards, OWNER_TYPES, findOwnerType, defaultOwners, ownerObjectives, updateOwnerPatience, contractDemandsDefault, evaluateContract, applyCoachVote, applyRoleChoices, jealousyAfterMatch, mortPool, gateReceiptsEUR, gpCostForCollection, directionShirtChangeDecision;
+export let formatEUR, clubBudgetEUR, startingBudgetEUR, seasonEnvelopeEUR, playerValueEUR, askingPriceEUR, isStar, windowState, windowId, evaluateOffer, analyzeSquad, directionPriority, generateIncomingOffers, generateEvents, applyEventChoice, MAX_NEGOTIATION_ROUNDS, collectionFeeEUR, affordableStaffTargets, createWorld, advanceWorldDay, adjustWorldUserResult, prepareSeasonReview, applySeasonReview, standings, clubLeagueId, userLeaguePosition, NATIONAL_TEAMS, LEAGUE_PAIRS, ensureInternationalWorld, teamMorale, nextInternationalEvent, internationalClashForMatch, monthOfRound, nextCeremonyRound, ROUNDS_PER_MONTH, ensureMonthlyAwardsData, computeScorers, parseScorersText, COACH_STYLES_TERRAIN, COACH_STYLES_HORS, findStyleTerrain, findStyleHors, playerMatchesStyle, styleRecruitmentBonus, suggestedShirt, shirtCoherence, validateDossards, OWNER_TYPES, findOwnerType, defaultOwners, ownerObjectives, updateOwnerPatience, contractDemandsDefault, evaluateContract, applyCoachVote, applyRoleChoices, jealousyAfterMatch, mortPool, gateReceiptsEUR, gpCostForCollection, directionShirtChangeDecision, pickBalanced23;
 export let logicReady = false;
 export let logicPromise = null;
 export function ensureLogic() {
@@ -31,7 +31,8 @@ export function ensureLogic() {
       ({ formatEUR, clubBudgetEUR, startingBudgetEUR, seasonEnvelopeEUR,
         playerValueEUR, askingPriceEUR, isStar, windowState, windowId,
         evaluateOffer, analyzeSquad, directionPriority, generateIncomingOffers,
-        generateEvents, applyEventChoice, MAX_NEGOTIATION_ROUNDS } = mercato);
+        generateEvents, applyEventChoice, MAX_NEGOTIATION_ROUNDS,
+        collectionFeeEUR, affordableStaffTargets } = mercato);
       ({ createWorld, advanceWorldDay, adjustWorldUserResult,
         prepareSeasonReview, applySeasonReview, standings, clubLeagueId,
         userLeaguePosition, NATIONAL_TEAMS, LEAGUE_PAIRS,
@@ -45,7 +46,7 @@ export function ensureLogic() {
         ownerObjectives, updateOwnerPatience, contractDemandsDefault,
         evaluateContract, applyCoachVote, applyRoleChoices, jealousyAfterMatch,
         mortPool, gateReceiptsEUR, gpCostForCollection,
-        directionShirtChangeDecision } = vestiaire);
+        directionShirtChangeDecision, pickBalanced23 } = vestiaire);
       logicReady = true;
     });
   }
@@ -192,7 +193,7 @@ export const playersFilter = { q: "", pos: "", leagueId: "", clubId: "" };
 export async function ensurePlayers() {
   if (playersModule) return playersModule;
   try {
-    playersModule = await import("./data-players.js");
+    playersModule = await import("./data-players-v2.js");
     playersLoadError = false;
     // v17 : construire l'index de recherche au repos, pas à la
     // première frappe au clavier dans le mercato.
@@ -731,8 +732,14 @@ export async function ensureSquad() {
     career.owners.objectives = ownerObjectives(club, league, career.owners.type);
   }
   // Dossard préféré initial : celui du joueur s'il est cohérent.
+  // Unicité dès le départ : si la base donne le même numéro à deux
+  // joueurs, le second le perd (sa préférence est gardée, le
+  // Vestiaire lui en attribuera un libre).
+  const takenShirts = new Set();
   for (const pl of career.squad) {
     if (!pl.shirtPreferred && pl.shirt) pl.shirtPreferred = pl.shirt;
+    if (pl.shirt && takenShirts.has(pl.shirt)) pl.shirt = null;
+    else if (pl.shirt) takenShirts.add(pl.shirt);
     if (!Number.isFinite(pl.morale)) pl.morale = 55;
   }
   career.mercato.squadInitialized = true;
@@ -779,6 +786,13 @@ export async function signPlayer(record, feeEUR, fromClubName, promisedShirt = n
       signed.morale = 42;
       showToast(`👕 Le ${promisedShirt} promis à ${record.name} est déjà pris : règle ça dans le Vestiaire, son moral en prend un coup.`);
     }
+  }
+  // Unicité des dossards dans tout l'effectif : une recrue dont le
+  // numéro d'origine est déjà porté en reçoit un libre cohérent
+  // (sa préférence reste affichée dans le Vestiaire).
+  if (signed.shirt && career.squad.some((pl) => pl.shirt === signed.shirt)) {
+    signed.shirt = suggestedShirt(signed,
+      new Set(career.squad.map((pl) => pl.shirt).filter(Boolean)));
   }
   if (playerMatchesStyle(signed, career.coachStyle && career.coachStyle.terrain)) {
     signed.morale = Math.min(90, (signed.morale || 55) + 8);
@@ -876,7 +890,7 @@ export function mercatoSummaryHtml() {
     <p class="club-meta" style="margin:8px 0 0">${win.open ? "🟢" : "🔒"} ${esc(win.label)} — ${esc(win.detail)}</p>
     <div class="match-actions">
       <a class="btn btn-ghost btn-small" href="#/mercato">Ouvrir le mercato</a>
-      <a class="btn btn-ghost btn-small" href="#/mon-effectif">👥 Mon effectif (${career.squad.length})</a>
+      <a class="btn btn-ghost btn-small" href="#/mon-effectif">👥 Effectif complet (${career.squad.length}) · vrai 23 : ${(career.vestiaire && career.vestiaire.vrai23 ? career.vestiaire.vrai23.length : 0)}/23</a>
     </div>
   </section>`;
 }
@@ -944,7 +958,7 @@ export function vestiaireSummaryHtml() {
     <div class="confidence"><div class="confidence-bar jealousy-bar" style="width:${Math.min(100, v.jealousy || 0)}%"></div></div>
     ${dossardsReady() ? `<p class="club-meta" style="margin:8px 0 0">👕 Vrai 23 validé, dossards attribués pour la saison.</p>`
       : `<p style="margin:8px 0 0">👕 <strong>Donne ton vrai 23 et ses dossards avant de jouer tes matchs.</strong></p>`}
-    ${career.contract ? `<p class="club-meta" style="margin:8px 0 0">📝 Contrat : ${esc(formatEUR(career.contract.salaireEUR))}/an · ${career.contract.annees} an${career.contract.annees > 1 ? "s" : ""} · budget garanti ${esc(formatEUR(career.contract.budgetGarantiEUR))} · pouvoir transferts : ${esc(career.contract.pouvoirTransferts)} · clause de départ ${esc(formatEUR(career.contract.clauseDepartEUR))}</p>` : ""}
+    ${career.contract ? `<p class="club-meta" style="margin:8px 0 0">📝 Contrat : ${esc(formatEUR(career.contract.salaireEUR))}/an · ${career.contract.annees} an${career.contract.annees > 1 ? "s" : ""} · budget garanti minimum ${esc(formatEUR(career.contract.budgetGarantiEUR))} (budget mercato actuel : ${esc(formatEUR(career.mercato.budgetEUR || 0))}) · pouvoir transferts : ${esc(career.contract.pouvoirTransferts)} · clause de départ ${esc(formatEUR(career.contract.clauseDepartEUR))}</p>` : ""}
     ${owners ? `<p style="margin:10px 0 0">💰 <strong>${esc(owners.nom || findOwnerType(owners.type).nom)}</strong> — patience des propriétaires : <strong>${Math.round(owners.patience)} %</strong></p>
     <div class="confidence"><div class="confidence-bar patience-bar" style="width:${Math.max(0, Math.min(100, owners.patience))}%"></div></div>
     ${(owners.objectives || []).length ? `<p class="club-meta" style="margin:8px 0 0">Objectifs des propriétaires : ${owners.objectives.map((o) => `${esc(o.icon || "🎯")} ${esc(o.label)}`).join(" · ")}</p>` : ""}
