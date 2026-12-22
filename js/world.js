@@ -1257,6 +1257,7 @@ export function applySeasonReview(career, leagues, promotedOverride = null) {
   const compositions = JSON.parse(JSON.stringify(world.compositions));
   const clubs = clubMap(leagues);
   const movements = [];
+  const movementNews = [];
   for (const pair of review.pairs) {
     let promoted = pair.promoted;
     const isMyPair = review.myLeagueId === pair.d1 || review.myLeagueId === pair.d2;
@@ -1269,11 +1270,13 @@ export function applySeasonReview(career, leagues, promotedOverride = null) {
     compositions[pair.d2] = compositions[pair.d2]
       .filter((id) => !promoted.includes(id)).concat(pair.relegated);
     movements.push({ ...pair, promoted });
+    // Étape 9 : ces nouvelles partent dans le NOUVEAU monde (avant,
+    // poussées dans l'ancien puis jetées, jamais vues).
     for (const id of promoted) {
-      pushNews(world, "⬆️", `${clubs.get(id)?.club.nom} monte en ${leagueMap(leagues).get(pair.d1)?.nom}.`);
+      movementNews.push(["⬆️", `${clubs.get(id)?.club.nom} monte en ${leagueMap(leagues).get(pair.d1)?.nom}.`]);
     }
     for (const id of pair.relegated) {
-      pushNews(world, "⬇️", `${clubs.get(id)?.club.nom} descend en ${leagueMap(leagues).get(pair.d2)?.nom}.`);
+      movementNews.push(["⬇️", `${clubs.get(id)?.club.nom} descend en ${leagueMap(leagues).get(pair.d2)?.nom}.`]);
     }
   }
   const previousTables = world.tables;
@@ -1303,6 +1306,9 @@ export function applySeasonReview(career, leagues, promotedOverride = null) {
     compositions, previousTables, history, nationalForm, internationalHistory,
   });
   career.world.selections = selections;
+  for (const [icon, text] of movementNews.reverse()) {
+    pushNews(career.world, icon, text);
+  }
   // Le club de Dawells peut avoir monté ou descendu.
   const newLeagueId = career.club.clubId
     ? clubLeagueId(career.world, career.club.clubId) : null;

@@ -42,16 +42,22 @@ function idbOp(storeName, mode, run) {
 }
 
 export async function loadCareer() {
+  // Étape 9 : comparer les deux copies par updatedAt — si IndexedDB a
+  // échoué une fois, la copie localStorage plus récente ne doit pas
+  // être ignorée (rollback silencieux de la carrière).
+  let fromIdb = null, fromLs = null;
   try {
-    const raw = await idbOp(DB_STORE, "readonly", (s) => s.get(KEY));
-    const career = normalizeCareer(raw);
-    if (career) return career;
+    fromIdb = normalizeCareer(await idbOp(DB_STORE, "readonly", (s) => s.get(KEY)));
   } catch (_) { /* repli ci-dessous */ }
   try {
     const text = localStorage.getItem(LS_KEY);
-    if (text) return normalizeCareer(JSON.parse(text));
+    if (text) fromLs = normalizeCareer(JSON.parse(text));
   } catch (_) { /* stockage indisponible */ }
-  return null;
+  if (fromIdb && fromLs) {
+    return String(fromLs.updatedAt || "") > String(fromIdb.updatedAt || "")
+      ? fromLs : fromIdb;
+  }
+  return fromIdb || fromLs;
 }
 
 export async function saveCareer(career) {

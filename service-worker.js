@@ -10,7 +10,7 @@
 // - skipWaiting + clients.claim : le nouveau SW prend le contrôle dès
 //   l'installation ; le script inline de index.html écoute
 //   controllerchange et recharge une fois (voir index.html).
-const CACHE_VERSION = "ifutiball-v12";
+const CACHE_VERSION = "ifutiball-v13";
 // Cache données PERSISTANT (étape 7, lenteur A15) : les gros fichiers
 // de données (atlas logos/portraits, base joueurs) vivent ici et ne
 // sont PAS purgés à chaque nouvelle version. Servis en
@@ -51,8 +51,13 @@ self.addEventListener("install", (event) => {
         throw err;
       }
       await Promise.allSettled(OPTIONAL.map(async (url) => {
-        const previous = await caches.match(url);
-        if (previous) { await cache.put(url, previous); return; }
+        // Étape 9 : le code est toujours précaché en frais (sinon hors
+        // ligne juste après mise à jour = vieux JS + nouvel index).
+        // Seules les icônes, inchangées, sont reprises de l'ancien cache.
+        if (url.startsWith("icons/")) {
+          const previous = await caches.match(url);
+          if (previous) { await cache.put(url, previous); return; }
+        }
         await cache.add(fresh(url));
       }));
       await self.skipWaiting();

@@ -100,6 +100,16 @@ Real Madrid [logo LDC] ×15, [logo Liga] ×36 — et les trophées gagnés
 pendant la carrière s'ajoutent au palmarès du club au fil des saisons
 simulées.
 
+**Étape 9** : correction des défauts et polish. Logos Europa League et
+Conférence League (et autres wordmarks sombres) éclaircis pour le fond
+noir, logos de palmarès agrandis. Plus de redirection silencieuse sans
+carrière : Mercato, Monde vivant, Missions, Mon effectif, Calendrier et
+Statistiques expliquent « Crée d'abord une carrière » avec bouton direct.
+Re-rendus qui préservent le défilement et le menu, recherche des ligues
+sans perdre le clavier, badges de forme et de mission à la bonne taille,
+classements lisibles sur mobile, feuille fermable au bouton ✕ et à la
+touche Échap, double signature de recrue impossible au mercato.
+
 Logos des clubs et des compétitions : **football-logos.cc** et **TheSportsDB**. Portraits des entraîneurs :
 cartes manager eFootball via la base communautaire **PesLig** (51
 entraîneurs) et photos **TheSportsDB** (13 entraîneurs dont la carte du

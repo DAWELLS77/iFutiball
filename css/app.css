@@ -147,7 +147,7 @@ input[type="text"], input[type="date"], input[type="number"], select, textarea {
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
 .chip {
   background: #0a1130; color: var(--text); border: 1px solid var(--line);
-  border-radius: 999px; padding: 9px 14px; min-height: 40px;
+  border-radius: 999px; padding: 10px 14px; min-height: 44px;
 }
 .swatches { display: flex; flex-wrap: wrap; gap: 10px; }
 .swatch {
@@ -183,6 +183,13 @@ input[type="text"], input[type="date"], input[type="number"], select, textarea {
 }
 .sheet-handle { width: 48px; height: 5px; border-radius: 3px; background: var(--line); margin: 2px auto 12px; }
 .sheet h2 { margin-top: 0; }
+.sheet-head { display: flex; align-items: flex-start; gap: 12px; }
+.sheet-head h2 { flex: 1; min-width: 0; }
+.sheet-close {
+  flex: none; width: 44px; height: 44px; border-radius: 50%;
+  background: #0a1130; color: var(--cyan); border: 1px solid var(--line);
+  font-size: 1.1rem; font-weight: 900;
+}
 .score-entry { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; margin: 8px 0 16px; }
 .score-side { text-align: center; }
 .score-side .team { font-weight: 800; margin-bottom: 10px; min-height: 2.4em; display: grid; place-items: center; }
@@ -250,11 +257,16 @@ button.club-row { cursor: pointer; }
 .confidence { height: 12px; border-radius: 999px; background: rgba(255,255,255,.10); overflow: hidden; margin-top: 10px; }
 .confidence-bar { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #00c2ff, #00ff9d); transition: width .4s ease; }
 .mission-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.mission-top .badge {
+  width: auto; height: auto; min-height: 32px; padding: 5px 12px;
+  border-radius: 999px; white-space: nowrap; flex: none;
+}
 .mission-accomplie { outline: 1px solid rgba(0,255,157,.45); }
 .mission-echouee { opacity: .75; }
 
 /* Étape 6 : joueurs (Europe), effectifs, portraits */
 .club-actions { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.club-actions .btn-small { padding: 9px 10px; white-space: nowrap; }
 .players-filters { display: grid; grid-template-columns: 1fr; gap: 0; }
 @media (min-width: 640px) {
   .players-filters { grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
@@ -294,11 +306,19 @@ button.club-row { cursor: pointer; }
 }
 
 /* Listes longues : le navigateur ne rend que les lignes visibles. */
-.player-row, .club-row { content-visibility: auto; contain-intrinsic-size: auto 68px; }
+.player-row { content-visibility: auto; contain-intrinsic-size: auto 72px; }
+.club-row { content-visibility: auto; contain-intrinsic-size: auto 88px; }
+.standing-row, .bracket-match, .selection-row, .coach-row {
+  content-visibility: auto; contain-intrinsic-size: auto 44px;
+}
 
 /* Étape 8 : monde vivant, classements, coupes/Europe/international,
    logos de compétitions, sélections et humeur */
-.comp-logo { background-color: rgba(255,255,255,.06); }
+.comp-logo {
+  display: inline-grid; vertical-align: middle;
+  background-color: rgba(255,255,255,.09);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.14);
+}
 .comp-logo-fallback {
   background: linear-gradient(150deg, var(--blue), #05070d 170%);
   font-size: 1rem;
@@ -318,8 +338,14 @@ button.club-row { cursor: pointer; }
 .standing-row.mine { background: rgba(0, 102, 255, .22); border-radius: 10px; }
 .standing-club { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .standing-club strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 520px) {
+  .standing-row { grid-template-columns: 24px 1fr 22px 36px 96px; gap: 5px; padding: 7px 2px; }
+  .standing-row > span:nth-child(5) { display: none; } /* Diff masquée sur mobile */
+}
 .form-mini { display: inline-flex; gap: 3px; }
-.form-mini .badge { padding: 2px 6px; font-size: .7rem; }
+.form-mini .badge {
+  width: 18px; height: 18px; padding: 0; font-size: .62rem; font-style: normal;
+}
 .bracket { display: flex; flex-direction: column; gap: 6px; }
 .bracket-match {
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
@@ -327,6 +353,7 @@ button.club-row { cursor: pointer; }
   background: rgba(0, 102, 255, .10); border: 1px solid rgba(34, 48, 110, .6);
   font-size: .94rem;
 }
+.bracket-match span { min-width: 0; overflow-wrap: anywhere; }
 .bracket-match span:last-child { text-align: right; }
 .bracket-match.mine { border-color: var(--cyan); background: rgba(0, 194, 255, .16); }
 .bracket-match small { grid-column: 1 / -1; color: var(--muted); text-align: center; }
@@ -346,5 +373,40 @@ button.club-row { cursor: pointer; }
 }
 .selection-row:last-child { border-bottom: 0; }
 .honours-line { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-top: 8px; align-items: center; }
-.honour-item { display: inline-flex; align-items: center; gap: 5px; font-size: .95rem; }
+.honour-item { display: inline-flex; align-items: center; gap: 6px; font-size: 1rem; }
+.honour-item strong { font-size: 1.05rem; }
 .honour-career { color: var(--cyan); font-weight: 800; }
+
+/* Étape 9 : correctifs d'audit mobile A15 */
+.main-menu { max-height: calc(100dvh - 57px); overflow-y: auto; }
+.brand { min-height: 44px; }
+.save-indicator { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 430px) {
+  .save-indicator { font-size: .72rem; }
+  .brand-name { font-size: 1.1rem; }
+}
+.stepper button { flex: none; }
+@media (max-width: 430px) {
+  .stepper { gap: 6px; }
+  .stepper button { width: 48px; height: 48px; }
+  .stepper output { min-width: 38px; font-size: 2rem; }
+  .score-entry { gap: 4px; }
+}
+/* Lignes mercato / mon effectif : actions en pleine largeur sous la
+   ligne sur mobile, le nom n'est plus écrasé à 360 px. */
+@media (max-width: 520px) {
+  .player-row { flex-wrap: wrap; }
+  .player-row .club-info { flex: 1 1 140px; min-width: 0; }
+  .player-row .pos-chips { max-width: 96px; }
+  .player-row .club-actions {
+    flex-direction: row; width: 100%; flex-wrap: wrap;
+  }
+  .player-row .club-actions .btn-small { flex: 1 1 auto; }
+  .club-row { flex-wrap: wrap; }
+  .club-row .club-actions { flex-direction: row; width: 100%; flex-wrap: wrap; }
+  .club-row .club-actions .btn-small { flex: 1 1 auto; }
+  .form-mini .badge { width: 16px; height: 16px; font-size: .56rem; }
+}
+@media (max-width: 400px) {
+  .standing-club .crest, .standing-club img { display: none; }
+}

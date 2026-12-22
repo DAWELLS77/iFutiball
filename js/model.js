@@ -269,8 +269,16 @@ export function computeStats(career) {
 // La confiance de la direction part de 50 % : +12 par mission accomplie,
 // -10 par mission échouée, bornée entre 0 et 100.
 export function evaluateMissions(career) {
-  const stats = computeStats(career);
-  const played = career.matches.filter((m) => m.played);
+  // Étape 9 : les missions se jugent sur la saison en cours, pas sur
+  // toute la carrière (sinon saison 2 : missions nées accomplies/échouées).
+  const seasonStart = Math.max(
+    (career.mercato && career.mercato.seasonStartPlayed) || 0,
+    (career.mercato && career.mercato.missionStartPlayed) || 0);
+  const seasonCareer = { ...career,
+    matches: career.matches.filter((m) => m.played).slice(seasonStart)
+      .concat(career.matches.filter((m) => !m.played)) };
+  const stats = computeStats(seasonCareer);
+  const played = seasonCareer.matches.filter((m) => m.played);
   const chrono = [...played].sort((a, b) =>
     String(a.date || "9999").localeCompare(String(b.date || "9999"))
   );
@@ -312,6 +320,11 @@ export function evaluateMissions(career) {
 // redonne des objectifs adaptés au parcours et à la difficulté.
 export function renewMissions(career) {
   const nextSeason = Math.max(1, ...((career.missions || []).map((m) => m.season || 1))) + 1;
+  // Nouvelle série = nouveau compteur : on repart des matchs déjà joués.
+  if (career.mercato) {
+    career.mercato.missionStartPlayed =
+      career.matches.filter((m) => m.played).length;
+  }
   career.missions = generateMissions(career.pathId, career.difficulty, nextSeason, career.scenarioId, career.trophyTarget);
   return career.missions;
 }
@@ -366,8 +379,10 @@ export function normalizeCareer(raw) {
     ? raw.squad.filter((p) => p && typeof p.name === "string" && Number.isInteger(p.pos))
         .map((p) => ({
           key: typeof p.key === "string" ? p.key : `collection|${p.name.toLowerCase()}`,
-          name: p.name, pos: p.pos,
-          alt: Array.isArray(p.alt) ? p.alt.filter(Number.isInteger) : [],
+          name: p.name,
+          pos: Math.max(0, Math.min(12, p.pos)),
+          alt: Array.isArray(p.alt)
+            ? p.alt.filter((i) => Number.isInteger(i) && i >= 0 && i <= 12) : [],
           age: Number.isInteger(p.age) ? p.age : null,
           shirt: Number.isInteger(p.shirt) ? p.shirt : null,
           nat: typeof p.nat === "string" ? p.nat : "",
@@ -438,6 +453,23 @@ export function normalizeCareer(raw) {
   career.world = raw.world && typeof raw.world === "object" &&
     raw.world.compositions && raw.world.tables
     ? JSON.parse(JSON.stringify(raw.world)) : null;
+  if (career.world) {
+    // Import abîmé : garantir les tableaux/objets lus par les écrans.
+    for (const k of ["competitions", "selections", "news", "history",
+                     "internationalWindows", "internationalCompetitions",
+                     "internationalHistory"]) {
+      if (!Array.isArray(career.world[k])) career.world[k] = [];
+    }
+    if (!career.world.lastResults || typeof career.world.lastResults !== "object") {
+      career.world.lastResults = {};
+    }
+    if (!career.world.nationalForm || typeof career.world.nationalForm !== "object") {
+      career.world.nationalForm = {};
+    }
+    if (!Number.isInteger(career.world.round) || career.world.round < 0) {
+      career.world.round = 0;
+    }
+  }
   career.mercato.fans = Number.isFinite(career.mercato.fans)
     ? Math.max(0, Math.min(100, career.mercato.fans)) : 55;
   for (const k of ["targets", "transfers", "offers", "events",
@@ -446,6 +478,18 @@ export function normalizeCareer(raw) {
   }
   if (!career.mercato.negotiations || typeof career.mercato.negotiations !== "object") {
     career.mercato.negotiations = {};
+  }
+  // Cibles importées : mêmes bornes que l'effectif, pas de crash d'écran.
+  career.mercato.targets = career.mercato.targets
+    .filter((t) => t && typeof t.name === "string" && Number.isInteger(t.pos))
+    .map((t) => ({ ...t, pos: Math.max(0, Math.min(12, t.pos)),
+      alt: Array.isArray(t.alt)
+        ? t.alt.filter((i) => Number.isInteger(i) && i >= 0 && i <= 12) : [] }));
+  for (const k of ["fanPromisePos", "ownerTargetPos"]) {
+    if (!Number.isInteger(career.mercato[k]) ||
+        career.mercato[k] < 0 || career.mercato[k] > 12) {
+      career.mercato[k] = null;
+    }
   }
   // Missions : relues si valides, sinon régénérées (carrières étapes 1-2
   // sans missions : la direction leur en donne à la première ouverture).

@@ -75,7 +75,7 @@ async function initCoachPortraits() {
 }
 async function initCompetitionLogos() {
   try {
-    const mod = await import("./data-competition-logos.js");
+    const mod = await import("./data-competition-logos-v2.js");
     COMP_LOGO_INDEX = mod.COMP_LOGO_INDEX || {};
     COMP_LOGO_COLS = mod.COMP_LOGO_COLS || 0;
     COMP_LOGO_ROWS = mod.COMP_LOGO_ROWS || 0;
@@ -139,15 +139,21 @@ async function ensurePlayers() {
 function ensurePortraitAtlas(leagueId, onReady) {
   if (!PLAYER_LEAGUE_IDS.includes(leagueId)) return;
   const existing = portraitAtlases.get(leagueId);
-  if (existing) return; // déjà chargé ou en cours : pas de re-rendu en boucle
-  const entry = { url: null, cols: 0, rows: 0, ready: false };
+  if (existing) {
+    // Étape 9 : ne pas perdre le callback d'un second écran pendant
+    // le chargement (les portraits n'apparaissaient qu'au re-rendu suivant).
+    if (existing.ready) { if (onReady) onReady(); }
+    else if (onReady) existing.waiters.push(onReady);
+    return;
+  }
+  const entry = { url: null, cols: 0, rows: 0, ready: false, waiters: onReady ? [onReady] : [] };
   portraitAtlases.set(leagueId, entry);
   import(`./data-portraits-${leagueId}.js`).then(async (mod) => {
     entry.url = await base64BlobUrl(mod.ATLAS);
     entry.cols = mod.COLS;
     entry.rows = mod.ROWS;
     const img = new Image();
-    img.onload = () => { entry.ready = true; if (onReady) onReady(); };
+    img.onload = () => { entry.ready = true; entry.waiters.splice(0).forEach((fn) => fn()); };
     img.onerror = () => { entry.ready = false; };
     img.src = entry.url;
   }).catch(() => { entry.ready = false; });
@@ -286,7 +292,7 @@ function honoursHtml(league, club, size) {
     return { ...item, total: realCount + careerCount, careerCount };
   }).filter((item) => item.total > 0);
   if (!items.length) return "";
-  const px = size || 30;
+  const px = size || 36;
   return `<span class="honours-line" title="Palmarès${real ? ` réel de ${esc(real.name || club.nom)}` : ""}${items.some((i) => i.careerCount) ? " + trophées gagnés pendant ta carrière" : ""}">
     ${items.map((item) => `<span class="honour-item">${compLogoHtml(item.logoId, item.label, px)}<strong>×${item.total}</strong>${item.careerCount ? `<small class="honour-career">+${item.careerCount} en carrière</small>` : ""}</span>`).join("")}
   </span>`;
@@ -389,6 +395,16 @@ function closeSheet() {
   sheetBody.innerHTML = "";
 }
 sheetBackdrop.addEventListener("click", closeSheet);
+const sheetClose = document.getElementById("sheet-close");
+if (sheetClose) sheetClose.addEventListener("click", closeSheet);
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (!sheet.hidden) closeSheet();
+  else if (!menu.hidden) {
+    menu.hidden = true;
+    menuButton.setAttribute("aria-expanded", "false");
+  }
+});
 
 
 /* ---------- Mercato (étape 7) ---------- */
@@ -466,6 +482,40 @@ function ensureWorld() {
   if (ensureInternationalWorld(career)) changed = true;
   const target = Math.min(20, playedThisSeason());
   const seasonMatches = seasonMatchesChronological();
+  // Étape 9 : suppression / remise « à venir » / saisie hors ordre
+  // chronologique désynchronisaient le monde (journée sautée ou match
+  // compté deux fois). Le monde est déterministe (graines par saison) :
+  // en cas d'écart entre les matchs appliqués et la journée du monde,
+  // on le reconstruit et on rejoue les résultats de la saison, en
+  // restaurant les effets de bord déjà vécus (fatigue, humeurs,
+  // sélections, fans, confiance, trophée) pour ne rien perdre.
+  if (!career.world.completed && career.world.round > 0) {
+    const applied = seasonMatches.filter((m) =>
+      m.worldApplied && m.worldSeason === career.season);
+    const expected = seasonMatches.slice(0, target);
+    const mismatch = career.world.round !== target ||
+      applied.length !== target ||
+      expected.some((m) => !m.worldApplied || m.worldSeason !== career.season ||
+        m.worldScoreFor !== m.scoreFor || m.worldScoreAgainst !== m.scoreAgainst ||
+        (m.worldOpponentClubId || null) !== (m.opponentClubId || null) ||
+        (m.worldVenue || null) !== (m.venue || null));
+    if (mismatch) {
+      const old = career.world;
+      const squadState = (career.squad || []).map((pl) => ({ ...pl }));
+      const fans = career.mercato.fans;
+      const confidenceDelta = career.mercato.confidenceDelta;
+      career.world = createWorld(LEAGUES, career, {
+        compositions: old.compositions, history: old.history,
+        internationalHistory: old.internationalHistory,
+        nationalForm: old.nationalForm,
+      });
+      for (const m of seasonMatches) m.worldApplied = false;
+      changed = true;
+      // Rejeu ci-dessous, puis restauration des effets de bord.
+      career._worldRebuilt = { squadState, fans, confidenceDelta,
+        selections: old.selections, trophyAchieved: old.trophyAchieved };
+    }
+  }
   while (career.world.round < target && !career.world.completed) {
     const match = seasonMatches[career.world.round] || null;
     advanceWorldDay(career, LEAGUES, userResultOf(match));
@@ -479,6 +529,17 @@ function ensureWorld() {
       match.worldVenue = match.venue;
     }
     changed = true;
+  }
+  if (career._worldRebuilt) {
+    const saved = career._worldRebuilt;
+    delete career._worldRebuilt;
+    career.squad = saved.squadState;
+    career.mercato.fans = saved.fans;
+    career.mercato.confidenceDelta = saved.confidenceDelta;
+    if (saved.selections && saved.selections.length) {
+      career.world.selections = saved.selections;
+    }
+    if (saved.trophyAchieved) career.world.trophyAchieved = true;
   }
   return changed;
 }
@@ -578,6 +639,7 @@ async function addTarget(entry) {
 // Signature d'une recrue : euros débités, effectif, historique, fans,
 // missions propriétaire/fans honorées si le poste correspond.
 async function signPlayer(record, feeEUR, fromClubName) {
+  if (inMySquad(record.key)) { showToast("Il est déjà dans ton effectif"); return; }
   const m = career.mercato;
   m.budgetEUR -= feeEUR;
   career.squad.push({ ...record, source: record.source === "collection" ? "collection" : "recrue",
@@ -589,7 +651,7 @@ async function signPlayer(record, feeEUR, fromClubName) {
     playerName: record.name, fromClub: fromClubName, toClub: career.club.name,
     feeEUR, date: new Date().toISOString(),
   });
-  const seller = record.clubId ? findClub(record.leagueId, record.clubId) : null;
+  const seller = record.clubId ? clubAnywhere(record.clubId) : null;
   if (seller && isStar(record, seller.club)) m.fans = Math.min(100, m.fans + 6);
   if (m.ownerTargetPos !== null && record.pos === m.ownerTargetPos) {
     m.confidenceDelta += 6; m.fans = Math.min(100, m.fans + 4); m.ownerTargetPos = null;
@@ -605,6 +667,13 @@ async function signPlayer(record, feeEUR, fromClubName) {
 async function expirePromises() {
   const m = career.mercato;
   if (currentWindow().open) return false;
+  // Étape 9 : une promesse née hors fenêtre ne doit pas être pénalisée
+  // avant qu'une fenêtre ait eu lieu. Avant la mi-saison (matchs < 10),
+  // elle attend la fenêtre de mi-saison ; entre mi-saison et fin de
+  // saison, elle attend la fenêtre de fin de saison (matchs >= 20,
+  // gérée par le bilan). On n'expire donc qu'après la mi-saison fermée.
+  const played = playedThisSeason();
+  if (played < 15) return false;
   let changed = false;
   if (m.fanPromisePos !== null) {
     m.fans = Math.max(0, m.fans - 8); m.fanPromisePos = null; changed = true;
@@ -613,6 +682,9 @@ async function expirePromises() {
   if (m.ownerTargetPos !== null) {
     m.confidenceDelta -= 8; m.ownerTargetPos = null; changed = true;
     showToast("👔 Le propriétaire n'a pas eu sa recrue. Il est furieux.");
+  }
+  if (m.protectedPlayerKey && played >= 15) {
+    m.protectedPlayerKey = null; changed = true;
   }
   if (changed) await persist();
   return changed;
@@ -662,6 +734,22 @@ function mercatoSummaryHtml() {
 }
 
 /* ---------- Écrans ---------- */
+// Étape 9 : plus de redirection silencieuse. Les écrans qui exigent une
+// carrière expliquent pourquoi et mènent directement à la création.
+function viewNeedCareer(title, desc) {
+  app.innerHTML = `
+    <h1>${esc(title)}</h1>
+    <section class="card hero">
+      <div class="big-ball" aria-hidden="true"></div>
+      <h2 style="margin-top:0">Crée d'abord une carrière</h2>
+      <p class="lead">${esc(desc)}</p>
+      <a class="btn btn-primary" href="#/nouvelle">⚽ Nouvelle carrière</a>
+      <a class="btn btn-ghost" href="#/ligues">🏆 Voir les ligues eFootball</a>
+      <button class="btn btn-ghost" id="need-import" type="button">Importer une carrière</button>
+    </section>`;
+  document.getElementById("need-import").addEventListener("click", () => importCareerFlow());
+}
+
 function viewHome() {
   if (!career) {
     app.innerHTML = `
@@ -692,7 +780,7 @@ function viewHome() {
         </div>
       </div>
       ${career.coachId && findCoach(career.coachId) ? `<div class="coach-home">${coachCardHtml(findCoach(career.coachId))}</div>` : ""}
-      ${career.club.clubId && clubAnywhere(career.club.clubId) ? honoursHtml(clubAnywhere(career.club.clubId).league, clubAnywhere(career.club.clubId).club, 34) : ""}
+      ${career.club.clubId && clubAnywhere(career.club.clubId) ? honoursHtml(clubAnywhere(career.club.clubId).league, clubAnywhere(career.club.clubId).club, 40) : ""}
       ${statsRow(stats)}
       ${stats.form.length ? `<p style="margin:16px 0 0">Forme : <span class="form-badges" style="display:inline-flex;vertical-align:middle">${stats.form.map((o) => `<span class="badge badge-${o}">${o}</span>`).join("")}</span></p>` : ""}
     </section>
@@ -724,7 +812,10 @@ function viewHome() {
 }
 
 function viewCreate() {
-  if (career) { location.hash = "#/accueil"; return; }
+  if (career) {
+    showToast(`Tu as déjà une carrière : ${career.club.name}. Supprime-la dans Réglages pour en créer une autre.`);
+    location.hash = "#/accueil"; return;
+  }
   let mode = "efootball"; // "efootball" | "libre"
   let color = CLUB_COLORS[0];
   let difficulty = "Pro";
@@ -981,9 +1072,11 @@ function matchCard(match) {
   </article>`;
 }
 
+let calendarShowAllPlayed = false;
 function viewCalendar() {
-  if (!career) { location.hash = "#/accueil"; return; }
+  if (!career) { viewNeedCareer("📅 Mon calendrier", "Ton calendrier personnel, tes matchs et tes résultats vivent dans ta carrière. Crée-la pour commencer à jouer."); return; }
   const { upcoming, played } = sortMatches(career.matches);
+  const shownPlayed = calendarShowAllPlayed ? played : played.slice(0, 40);
   app.innerHTML = `
     <h1>Mon calendrier</h1>
     <p class="lead">Ton calendrier, rien que le tien : ajoute tes matchs et saisis les résultats quand ils sont joués.</p>
@@ -991,8 +1084,11 @@ function viewCalendar() {
     <h2>À venir (${upcoming.length})</h2>
     ${upcoming.length ? upcoming.map(matchCard).join("") : `<div class="card empty">Aucun match à venir.<br>Appuie sur « Ajouter un match » pour commencer.</div>`}
     <h2>Joués (${played.length})</h2>
-    ${played.length ? played.map(matchCard).join("") : `<div class="card empty">Aucun résultat pour l'instant.</div>`}`;
+    ${played.length ? shownPlayed.map(matchCard).join("") : `<div class="card empty">Aucun résultat pour l'instant.</div>`}
+    ${played.length > shownPlayed.length ? `<button class="btn btn-ghost" id="calendar-more" type="button">Afficher les ${played.length - shownPlayed.length} résultats plus anciens</button>` : ""}`;
   document.getElementById("add-match").addEventListener("click", () => matchFormSheet(null));
+  const moreBtn = document.getElementById("calendar-more");
+  if (moreBtn) moreBtn.addEventListener("click", () => { calendarShowAllPlayed = true; render(); });
   app.querySelectorAll("[data-match]").forEach((card) => {
     const match = career.matches.find((m) => m.id === card.dataset.match);
     card.querySelector('[data-act="result"]').addEventListener("click", () => resultSheet(match));
@@ -1177,10 +1273,10 @@ function resultSheet(match) {
   });
 }
 
-function confirmSheet(title, text, onConfirm) {
+function confirmSheet(title, text, onConfirm, confirmLabel) {
   openSheet(title, `
     <p class="lead">${esc(text)}</p>
-    <button class="btn btn-danger" id="c-yes" type="button">Oui, supprimer</button>
+    <button class="btn btn-danger" id="c-yes" type="button">${esc(confirmLabel || "Oui, supprimer")}</button>
     <button class="btn btn-ghost" id="c-no" type="button">Annuler</button>`);
   document.getElementById("c-no").addEventListener("click", closeSheet);
   document.getElementById("c-yes").addEventListener("click", onConfirm);
@@ -1201,7 +1297,7 @@ function clubRowHtml(league, club) {
     ${dataCrestHtml(club, 48)}
     <span class="club-info"><strong>${esc(club.nom)}</strong>
     <small>${esc(clubSubLabel(league, club))}</small>
-    ${honoursHtml(league, club, 26)}</span>
+    ${honoursHtml(league, club, 32)}</span>
     <span class="stars" title="Force estimée">${starsLabel(club.force)}</span>
     <span class="club-actions">${action}${squadBtn}</span>
   </div>`;
@@ -1211,10 +1307,13 @@ function bindClubActions() {
   app.querySelectorAll("[data-add-match]").forEach((b) =>
     b.addEventListener("click", () => {
       const [leagueId, clubId] = b.dataset.addMatch.split(":");
-      const found = findClub(leagueId, clubId);
-      if (!found) return;
-      matchFormSheet(null, { opponent: found.club.nom, competition: found.league.nom,
-        opponentLeagueId: leagueId, opponentClubId: clubId });
+      // Étape 9 : club promu/relégué — la ligue affichée n'est plus sa
+      // ligue d'origine dans la base statique, findClub échouait en silence.
+      const found = clubAnywhere(clubId) || findClub(leagueId, clubId);
+      if (!found) { showToast("Club introuvable"); return; }
+      const league = currentLeagueOfClub(clubId) || found.league;
+      matchFormSheet(null, { opponent: found.club.nom, competition: league.nom,
+        opponentLeagueId: league.id, opponentClubId: clubId });
     }));
   app.querySelectorAll("[data-squad]").forEach((b) =>
     b.addEventListener("click", () => {
@@ -1229,6 +1328,7 @@ function bindClubActions() {
     }));
 }
 
+let leaguesDebounce = null;
 function viewLeagues() {
   if (career) ensureWorld();
   const league = selectedLeagueId ? effectiveLeague(findLeague(selectedLeagueId)) : null;
@@ -1239,11 +1339,10 @@ function viewLeagues() {
       <p class="lead">${esc(league.pays)}${league.division === 2 ? " · deuxième division" : ""} · ${league.clubs.length} clubs · noms tels qu'affichés dans eFootball.
       La force en étoiles est une estimation pour le futur moteur, pas une note officielle Konami.</p>
       <section class="card club-list">${league.clubs.map((c) => clubRowHtml(league, c)).join("")}</section>`;
-    document.getElementById("leagues-back").addEventListener("click", () => { selectedLeagueId = null; render(); });
+    document.getElementById("leagues-back").addEventListener("click", () => { selectedLeagueId = null; render(); window.scrollTo(0, 0); });
     bindClubActions();
     return;
   }
-  const results = leaguesQuery ? searchClubs(leaguesQuery, 30) : [];
   app.innerHTML = `
     <h1>Ligues eFootball</h1>
     <p class="lead">${LEAGUES.length} ligues · ${totalClubs()} clubs, avec les noms du jeu${career ? " et les compositions actuelles de ta carrière (montées/descentes comprises)" : ""} :
@@ -1254,7 +1353,13 @@ function viewLeagues() {
       <label for="leagues-search">Rechercher un club</label>
       <input id="leagues-search" type="search" value="${esc(leaguesQuery)}" placeholder="Ex. Man Blue, Real Madrid, Miami, Flamengo…" autocomplete="off">
     </div>
-    ${leaguesQuery
+    <div id="leagues-body"></div>`;
+  const body = document.getElementById("leagues-body");
+  // Mise à jour partielle : la frappe ne re-rend que les résultats,
+  // le champ de recherche (et le clavier du téléphone) reste en place.
+  const renderBody = () => {
+    const results = leaguesQuery ? searchClubs(leaguesQuery, 30) : [];
+    body.innerHTML = leaguesQuery
       ? (results.length
           ? `<section class="card club-list">${results.map(({ league: l, club }) => clubRowHtml(currentLeagueOfClub(club.id) || l, club)).join("")}</section>`
           : `<div class="card empty">Aucun club trouvé pour « ${esc(leaguesQuery)} ».</div>`)
@@ -1266,21 +1371,18 @@ function viewLeagues() {
           <strong>${esc(l.nom)}${div === 2 ? " · D2" : ""}</strong>
           <small>${esc(l.pays)} · ${l.clubs.length} clubs</small>
           <span class="league-top">${l.clubs.slice(0, 3).map((c) => esc(c.nom)).join(" · ")}…</span>
-        </button>`).join("")}` : "").join("")}`;
-  const search = document.getElementById("leagues-search");
-  search.addEventListener("input", () => {
-    leaguesQuery = search.value;
-    const pos = search.selectionStart;
-    render();
-    const again = document.getElementById("leagues-search");
-    again.focus();
-    try { again.setSelectionRange(pos, pos); } catch (_) {}
+        </button>`).join("")}` : "").join("");
+    body.querySelectorAll("[data-league]").forEach((b) =>
+      b.addEventListener("click", () => { selectedLeagueId = b.dataset.league; leaguesQuery = ""; render(); window.scrollTo(0, 0); }));
+    bindClubActions();
+  };
+  renderBody();
+  document.getElementById("leagues-search").addEventListener("input", (e) => {
+    leaguesQuery = e.target.value;
+    clearTimeout(leaguesDebounce);
+    leaguesDebounce = setTimeout(renderBody, 120);
   });
-  app.querySelectorAll("[data-league]").forEach((b) =>
-    b.addEventListener("click", () => { selectedLeagueId = b.dataset.league; render(); }));
-  bindClubActions();
 }
-
 
 /* ---------- Joueurs (étape 6, Europe) ---------- */
 function playerAvatarHtml(player, club, leagueId, size) {
@@ -1302,8 +1404,9 @@ function playerAvatarHtml(player, club, leagueId, size) {
 }
 
 function positionChipsHtml(mod, player) {
+  if (!mod.POSITIONS[player.pos]) return ""; // import abîmé : pas de crash
   const main = mod.POSITIONS[player.pos];
-  const subs = player.alt.map((i) => mod.POSITIONS[i]).filter(Boolean);
+  const subs = (player.alt || []).map((i) => mod.POSITIONS[i]).filter(Boolean);
   return `<span class="pos-chip pos-main" title="${esc(main.label)}">${esc(main.code)}</span>` +
     subs.map((s) => `<span class="pos-chip" title="Peut aussi jouer : ${esc(s.label)}">${esc(s.code)}</span>`).join("");
 }
@@ -1337,16 +1440,16 @@ function bindPlayerRows(mod, entries) {
 
 function playerSheet(mod, entry) {
   const { player, club, league } = entry;
-  const main = mod.POSITIONS[player.pos];
-  const subs = player.alt.map((i) => mod.POSITIONS[i]).filter(Boolean);
+  const main = mod.POSITIONS[player.pos] || mod.POSITIONS[5];
+  const subs = (player.alt || []).map((i) => mod.POSITIONS[i]).filter(Boolean);
   const hasCustom = Boolean(customPortraits[player.key]);
   openSheet(player.name, `
     <div class="club-head">
       ${playerAvatarHtml(player, club, league.id, 96)}
       <div>
         <strong style="font-size:1.2rem">${player.shirt ? `n°${player.shirt} · ` : ""}${esc(player.name)}</strong>
-        <div class="club-meta">${esc(club.nom)}${club.nomReel !== club.nom ? ` (${esc(club.nomReel)})` : ""}<br>
-        ${esc(league.nom)} · ${esc(league.pays)} · saison 2026/27</div>
+        <div class="club-meta">${esc(club.nom)}${club.nomReel && club.nomReel !== club.nom ? ` (${esc(club.nomReel)})` : ""}<br>
+        ${esc(league.nom)}${league.pays ? ` · ${esc(league.pays)}` : ""} · saison 2026/27</div>
       </div>
       ${dataCrestHtml(club, 56)}
     </div>
@@ -1437,16 +1540,24 @@ async function processPortraitImage(file) {
   return webp.startsWith("data:image/webp") ? webp : canvas.toDataURL("image/jpeg", 0.85);
 }
 
-function playersLoadingHtml() {
-  return `<h1>👟 Joueurs</h1>
+function playersLoadingHtml(title) {
+  return `<h1>${esc(title || "👟 Joueurs")}</h1>
     <section class="card empty">${playersLoadError
-      ? "La base joueurs n'a pas pu se charger. Vérifie ta connexion et rouvre cet écran."
+      ? `La base joueurs n'a pas pu se charger. Vérifie ta connexion puis réessaie.<br>
+         <button class="btn btn-primary btn-small" id="players-retry" type="button" style="margin-top:10px">🔄 Réessayer</button>`
       : "⏳ Chargement de la base joueurs…"}</section>`;
+}
+function bindPlayersRetry() {
+  const b = document.getElementById("players-retry");
+  if (b) b.addEventListener("click", () => {
+    playersLoadError = false; playersModule = null; render();
+  });
 }
 
 function viewPlayers() {
   if (!playersModule) {
     app.innerHTML = playersLoadingHtml();
+    bindPlayersRetry();
     ensurePlayers().then(() => { if (location.hash.startsWith("#/joueurs")) render(); });
     return;
   }
@@ -1508,9 +1619,11 @@ function viewPlayers() {
   };
   fillClubs();
   renderList();
+  let playersDebounce = null;
   document.getElementById("players-q").addEventListener("input", (e) => {
     f.q = e.target.value;
-    renderList();
+    clearTimeout(playersDebounce);
+    playersDebounce = setTimeout(renderList, 140);
   });
   document.getElementById("players-pos").addEventListener("change", (e) => {
     f.pos = e.target.value; renderList();
@@ -1525,11 +1638,17 @@ function viewPlayers() {
 
 function viewSquad(param) {
   const [leagueId, clubId] = String(param || "").split(":");
-  const found = leagueId && clubId ? findClub(leagueId, clubId) : null;
-  if (!found) { location.hash = "#/ligues"; return; }
-  const { league, club } = found;
+  // Étape 9 : club promu/relégué, sa ligue actuelle diffère de la base.
+  const found = clubId ? (clubAnywhere(clubId) || findClub(leagueId, clubId)) : null;
+  if (!found) {
+    showToast("Club introuvable, retour aux ligues");
+    location.hash = "#/ligues"; return;
+  }
+  const club = found.club;
+  const league = currentLeagueOfClub(clubId) || found.league;
   if (!playersModule) {
-    app.innerHTML = playersLoadingHtml();
+    app.innerHTML = playersLoadingHtml("👟 Effectif");
+    bindPlayersRetry();
     ensurePlayers().then(() => { if (location.hash.startsWith("#/effectif")) render(); });
     return;
   }
@@ -1550,7 +1669,7 @@ function viewSquad(param) {
     </div>
     ${honoursHtml(league, club, 40) ? `<section class="card"><h2 style="margin-top:0">🏆 Palmarès${CLUB_HONOURS[club.id] ? ` de ${esc(CLUB_HONOURS[club.id].name || club.nom)}` : ""}</h2>${honoursHtml(league, club, 40)}<p class="club-meta">Championnat, coupe nationale, LDC, Europa et Conférence League. Les trophées gagnés pendant ta carrière s'ajoutent au palmarès réel.</p></section>` : ""}
     ${squad.length ? lines.map((line) => {
-      const players = squad.filter((pl) => mod.POSITIONS[pl.pos].line === line);
+      const players = squad.filter((pl) => (mod.POSITIONS[pl.pos] || {}).line === line);
       if (!players.length) return "";
       return `<h2 class="division-title">${line} <small>(${players.length})</small></h2>
         <section class="card club-list">${players.map((player) =>
@@ -1569,8 +1688,10 @@ const mercatoFilter = { q: "", pos: "" };
 
 function recordEntry(record) {
   // Retrouve club/ligue d'origine d'un snapshot (cible, effectif).
-  const found = record.clubId ? findClub(record.leagueId, record.clubId) : null;
-  if (found) return { player: record, club: found.club, league: found.league };
+  const found = record.clubId
+    ? (clubAnywhere(record.clubId) || findClub(record.leagueId, record.clubId)) : null;
+  if (found) return { player: record, club: found.club,
+    league: currentLeagueOfClub(record.clubId) || found.league };
   const mine = myClubInfo();
   return { player: record, club: mine.club, league: mine.league };
 }
@@ -1592,12 +1713,11 @@ function mercatoRowHtml(mod, record, actionsHtml) {
 }
 
 async function viewMercato() {
-  if (!career) { location.hash = "#/accueil"; return; }
+  if (!career) { viewNeedCareer("🔁 Mercato", "Le mercato en euros, les fenêtres de transfert, le staff et les scénarios propriétaire/fans t'attendent dans ta carrière."); return; }
   ensureBudget();
   if (!playersModule) {
-    app.innerHTML = `<h1>🔁 Mercato</h1><section class="card empty">${playersLoadError
-      ? "La base joueurs n'a pas pu se charger. Vérifie ta connexion et rouvre cet écran."
-      : "⏳ Chargement du mercato…"}</section>`;
+    app.innerHTML = playersLoadingHtml("🔁 Mercato");
+    bindPlayersRetry();
     ensurePlayers().then(() => { if (location.hash.startsWith("#/mercato")) render(); });
     return;
   }
@@ -1617,11 +1737,12 @@ async function viewMercato() {
     const { entries } = mod.searchPlayers({ position: need.pos, limit: 400 });
     const affordable = entries
       .filter((e) => e.club.id !== myClub.id && !inMySquad(e.player.key) &&
-        !m.unavailableKeys.includes(e.player.key) &&
-        playerValueEUR(e.player, e.club, e.league) <= m.budgetEUR)
-      .sort((a, b) => playerValueEUR(b.player, b.club, b.league) -
-                      playerValueEUR(a.player, a.club, a.league))
-      .slice(0, 3);
+        !m.unavailableKeys.includes(e.player.key))
+      .map((e) => ({ e, value: playerValueEUR(e.player, e.club, e.league) }))
+      .filter((x) => x.value <= m.budgetEUR)
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 3)
+      .map((x) => x.e);
     suggested.push(...affordable);
   }
   for (const leagueId of new Set([...career.squad, ...m.targets].map((p) => p.leagueId).filter(Boolean))) {
@@ -1671,8 +1792,9 @@ async function viewMercato() {
           <span class="club-info"><strong>${esc(o.playerName)}</strong>
           <small>${esc(o.buyerClubName)} propose ${moneyHtml(o.feeEUR)}${m.protectedPlayerKey === o.playerKey ? "<br>👔 Vente interdite par le propriétaire" : ""}</small></span>
           <span class="club-actions">
-            <button class="btn btn-primary btn-small" type="button" data-offer-accept="${esc(o.id)}">Vendre</button>
-            <button class="btn btn-ghost btn-small" type="button" data-offer-refuse="${esc(o.id)}">Refuser</button>
+            ${win.open ? `<button class="btn btn-primary btn-small" type="button" data-offer-accept="${esc(o.id)}">Vendre</button>
+            <button class="btn btn-ghost btn-small" type="button" data-offer-refuse="${esc(o.id)}">Refuser</button>`
+            : `<span class="club-meta">🔒 fenêtre fermée : vente impossible pour l'instant</span>`}
           </span>
         </div>`;
       }).join("")}
@@ -1725,11 +1847,12 @@ async function viewMercato() {
 
     <h2>🧾 Historique des transferts</h2>
     ${m.transfers.length ? `<section class="card club-list">
-      ${m.transfers.map((t) => `<div class="player-row static">
+      ${m.transfers.slice(0, 60).map((t) => `<div class="player-row static">
         <span class="club-info"><strong>${t.type === "vente" ? "↗️" : "↙️"} ${esc(t.playerName)}</strong>
         <small>${esc(t.fromClub)} → ${esc(t.toClub)} · saison ${esc(seasonLabel({ ...career, season: t.season }))} · fenêtre ${t.window === "mi" ? "mi-saison" : "fin de saison"}</small></span>
         <span class="money">${esc(formatEUR(t.feeEUR))}</span>
       </div>`).join("")}
+      ${m.transfers.length > 60 ? `<p class="club-meta" style="padding:8px 12px">… et ${m.transfers.length - 60} transferts plus anciens (conservés dans ta sauvegarde).</p>` : ""}
     </section>` : `<section class="card empty">Aucun transfert pour l'instant. Le premier s'écrira pendant une fenêtre ouverte.</section>`}
     <p class="lead"><small>Prix et budgets : estimations maison en euros selon la force du club, la division,
     l'âge, le poste et le dossard du joueur. Aucune note de jeu utilisée.</small></p>`;
@@ -1752,8 +1875,11 @@ async function viewMercato() {
     bindMercatoActions(mod, visible.map((e) => snapshotOf(e)));
   };
   renderMarket();
+  let mercatoDebounce = null;
   document.getElementById("mercato-q").addEventListener("input", (e) => {
-    mercatoFilter.q = e.target.value; renderMarket();
+    mercatoFilter.q = e.target.value;
+    clearTimeout(mercatoDebounce);
+    mercatoDebounce = setTimeout(renderMarket, 140);
   });
   document.getElementById("mercato-pos").addEventListener("change", (e) => {
     mercatoFilter.pos = e.target.value; renderMarket();
@@ -1822,11 +1948,14 @@ function bindMercatoActions(mod, records) {
       await addTarget(recordEntry(record));
     });
   });
-  app.querySelectorAll("[data-untarget]").forEach((b) =>
+  app.querySelectorAll("[data-untarget]").forEach((b) => {
+    if (b.dataset.bound) return;
+    b.dataset.bound = "1";
     b.addEventListener("click", async () => {
       career.mercato.targets = career.mercato.targets.filter((t) => t.key !== b.dataset.untarget);
       await persist(); render();
-    }));
+    });
+  });
   app.querySelectorAll("[data-negotiate]").forEach((b) => {
     if (b.dataset.bound) return;
     b.dataset.bound = "1";
@@ -1835,7 +1964,9 @@ function bindMercatoActions(mod, records) {
       if (record) negotiationSheet(mod, record);
     });
   });
-  app.querySelectorAll("[data-sign-collection]").forEach((b) =>
+  app.querySelectorAll("[data-sign-collection]").forEach((b) => {
+    if (b.dataset.bound) return;
+    b.dataset.bound = "1";
     b.addEventListener("click", async () => {
       const record = career.mercato.targets.find((t) => t.key === b.dataset.signCollection);
       if (!record) return;
@@ -1847,7 +1978,8 @@ function bindMercatoActions(mod, records) {
       await signPlayer(record, fee, "Ta collection 🃏");
       showToast(`🃏 ${record.name} rejoint ton effectif depuis ta collection !`);
       render();
-    }));
+    });
+  });
 }
 
 function negotiationSheet(mod, record) {
@@ -1863,7 +1995,8 @@ function negotiationSheet(mod, record) {
   const value = playerValueEUR(record, sellerClub, sellerLeague);
   let message = "";
   const draw = () => {
-    const blocked = nego.blockedWindow === wid;
+    const blocked = nego.blockedWindow === wid ||
+      nego.attempts >= MAX_NEGOTIATION_ROUNDS;
     openSheet(`Négocier : ${record.name}`, `
       <div class="club-head">
         ${playerAvatarHtml(record, sellerClub, record.leagueId, 72)}
@@ -1878,12 +2011,12 @@ function negotiationSheet(mod, record) {
         Ton budget : ${moneyHtml(m.budgetEUR)} · Allers-retours restants : ${Math.max(0, MAX_NEGOTIATION_ROUNDS - nego.attempts)}</p>
         ${message ? `<p class="nego-message">${esc(message)}</p>` : ""}
       </section>
-      ${blocked ? `<p class="lead">🚪 ${esc(sellerClub.nom)} ne négocie plus pour ce joueur pendant cette fenêtre.</p>
+      ${blocked ? `<p class="lead">🚪 ${esc(sellerClub.nom)} ne négocie plus pour ce joueur pendant cette fenêtre${nego.attempts >= MAX_NEGOTIATION_ROUNDS ? " (allers-retours épuisés)" : ""}.</p>
         <button class="btn btn-ghost" id="n-close" type="button">Fermer</button>`
       : `<div class="field">
           <label for="n-offer">Ton offre (en millions d'euros)</label>
           <input id="n-offer" type="number" inputmode="decimal" min="0" step="0.5"
-            value="${Math.min(m.budgetEUR, asking * 0.85) / 1000000}">
+            value="${Math.round(Math.min(m.budgetEUR, asking * 0.85) / 100000) / 10}">
           <div class="chips">
             ${[0.7, 0.85, 1].map((f) => `<button type="button" class="chip" data-offer-frac="${f}">${Math.round(f * 100)} % du prix demandé</button>`).join("")}
           </div>
@@ -1894,7 +2027,7 @@ function negotiationSheet(mod, record) {
     sheetBody.querySelectorAll("[data-offer-frac]").forEach((b) =>
       b.addEventListener("click", () => {
         document.getElementById("n-offer").value =
-          Math.min(m.budgetEUR, asking * Number(b.dataset.offerFrac)) / 1000000;
+          Math.round(Math.min(m.budgetEUR, asking * Number(b.dataset.offerFrac)) / 100000) / 10;
       }));
     const send = document.getElementById("n-send");
     if (send) send.addEventListener("click", async () => {
@@ -1958,8 +2091,8 @@ function collectionFormSheet(mod) {
         <input id="c-nat" type="text" placeholder="Ex. Haïti"></div>
       <button class="btn btn-primary" type="submit">🎯 Ajouter à mes cibles</button>
       <button class="btn btn-ghost" type="button" id="c-cancel">Annuler</button>
-      <p class="club-meta">Tu pourras lui mettre ton propre portrait depuis sa fiche,
-      et le signer pendant une fenêtre ouverte pour 20 % de sa valeur.</p>
+      <p class="club-meta">Après sa signature, tu pourras lui mettre ton propre portrait depuis sa fiche
+      dans Mon effectif. Signature pendant une fenêtre ouverte : 20 % de sa valeur.</p>
     </form>`);
   document.getElementById("c-cancel").addEventListener("click", closeSheet);
   document.getElementById("collection-form").addEventListener("submit", async (e) => {
@@ -1991,10 +2124,11 @@ function collectionFormSheet(mod) {
 }
 
 async function viewMySquad() {
-  if (!career) { location.hash = "#/accueil"; return; }
+  if (!career) { viewNeedCareer("👥 Mon effectif", "Ton effectif, tes recrues et ta collection vivent dans ta carrière."); return; }
   ensureBudget();
   if (!playersModule) {
-    app.innerHTML = `<h1>👥 Mon effectif</h1><section class="card empty">⏳ Chargement…</section>`;
+    app.innerHTML = playersLoadingHtml("👥 Mon effectif");
+    bindPlayersRetry();
     ensurePlayers().then(() => { if (location.hash.startsWith("#/mon-effectif")) render(); });
     return;
   }
@@ -2013,7 +2147,7 @@ async function viewMySquad() {
     Budget mercato : ${moneyHtml(career.mercato.budgetEUR)}<br>
     ${win.open ? "🟢 " + esc(win.label) : "🔒 " + esc(win.label) + " — " + esc(win.detail)}</p>
     ${career.squad.length ? lines.map((line) => {
-      const players = career.squad.filter((pl) => mod.POSITIONS[pl.pos].line === line);
+      const players = career.squad.filter((pl) => (mod.POSITIONS[pl.pos] || {}).line === line);
       if (!players.length) return "";
       return `<h2 class="division-title">${line} <small>(${players.length})</small></h2>
         <section class="card club-list">${players.map((player) => `
@@ -2051,7 +2185,7 @@ async function viewMySquad() {
 }
 
 function viewStats() {
-  if (!career) { location.hash = "#/accueil"; return; }
+  if (!career) { viewNeedCareer("📊 Statistiques", "Victoires, buts et série en cours apparaîtront dès ta première carrière créée."); return; }
   const s = computeStats(career);
   const streakText = s.streak
     ? `${s.streak.count} ${s.streak.type === "V" ? "victoire(s)" : s.streak.type === "N" ? "nul(s)" : "défaite(s)"} de suite`
@@ -2097,7 +2231,7 @@ function importCareerFlow() {
       if (career) {
         confirmSheet("Remplacer la carrière actuelle ?",
           `L'import de « ${imported.club.name} » remplacera ta carrière en cours (${career.club.name}). Pense à exporter l'actuelle d'abord si tu veux la garder.`,
-          apply);
+          apply, "Oui, remplacer");
       } else await apply();
     } catch (_) {
       showToast("Fichier invalide : ce n'est pas une carrière iFutiball");
@@ -2110,7 +2244,8 @@ function viewCoaches() {
   app.innerHTML = `
     <h1>Entraîneurs eFootball</h1>
     <p class="lead">${COACHES.length} entraîneurs réellement présents dans le jeu, classés selon leur vrai parcours.
-    Un entraîneur peut apparaître dans deux parcours. Choisir un entraîneur verrouille sa formation et son style.
+    Un entraîneur peut apparaître dans deux parcours. Le choix se fait à la création de ta carrière :
+    il verrouille sa formation et son style.
     Les légendes sans carte entraîneur dans le jeu (Ancelotti, Simeone, Zidane…) ne sont pas là : pas de faux noms.
     <br><small>Portraits : cartes manager eFootball via PesLig, photos TheSportsDB · jeu fan gratuit, non affilié à Konami.</small></p>
     <div class="field"><input id="coach-q" type="search" placeholder="🔎 Chercher un entraîneur…" aria-label="Chercher un entraîneur"></div>
@@ -2140,7 +2275,7 @@ function viewCoaches() {
 }
 
 function viewMissions() {
-  if (!career) { location.hash = "#/accueil"; return; }
+  if (!career) { viewNeedCareer("🎯 Missions", "La direction te donnera des missions de saison dès ta carrière créée, selon ton parcours d'entraîneur."); return; }
   const ev = evaluateMissions(career);
   const coach = career.coachId ? findCoach(career.coachId) : null;
   const path = career.pathId ? findPath(career.pathId) : null;
@@ -2176,7 +2311,8 @@ function viewMissions() {
   document.getElementById("m-renew").addEventListener("click", () => confirmSheet(
     "Nouvelles missions ?",
     "La direction te donnera de nouvelles missions, adaptées à ton parcours et à ta difficulté. Les missions actuelles seront remplacées.",
-    async () => { renewMissions(career); await persist(); closeSheet(); render(); showToast("Nouvelles missions reçues 🎯"); }
+    async () => { renewMissions(career); await persist(); closeSheet(); render(); showToast("Nouvelles missions reçues 🎯"); },
+    "Oui, nouvelles missions"
   ));
   const mPath = document.getElementById("m-path");
   if (mPath) {
@@ -2211,7 +2347,7 @@ function viewSettings() {
     ${career ? `
     <section class="card settings-row">
       <strong>Exporter ma carrière</strong>
-      <small>Télécharge un fichier JSON avec ton club, ton calendrier et tes résultats.</small>
+      <small>Télécharge un fichier JSON complet : club, calendrier, résultats, mercato, monde vivant et portraits personnalisés.</small>
       <button class="btn btn-primary" id="s-export" type="button">⬇️ Exporter</button>
     </section>` : ""}
     <section class="card settings-row">
@@ -2230,7 +2366,7 @@ function viewSettings() {
       <small>Efface définitivement ${esc(career.club.name)} et tout son calendrier de cet appareil.</small>
       <button class="btn btn-danger" id="s-delete" type="button">🗑️ Supprimer la carrière</button>
     </section>` : ""}
-    <p class="lead" style="text-align:center">iFutiball — Master League · Étape 8</p>`;
+    <p class="lead" style="text-align:center">iFutiball — Master League · Étape 9</p>`;
   const exp = document.getElementById("s-export");
   if (exp) exp.addEventListener("click", () => {
     const blob = new Blob([exportCareerJson(career, customPortraits)], { type: "application/json" });
@@ -2248,6 +2384,8 @@ function viewSettings() {
     `${career.club.name}, son calendrier et tous ses résultats seront effacés de cet appareil. Cette action est définitive.`,
     async () => {
       await deleteCareer();
+      customPortraits = {};
+      await replaceCustomPortraits({});
       career = null;
       saveIndicator.textContent = "";
       closeSheet();
@@ -2321,7 +2459,7 @@ function selectionRecordHtml(sel) {
 }
 
 function viewWorld(param) {
-  if (!career) { location.hash = "#/accueil"; return; }
+  if (!career) { viewNeedCareer("🌍 Monde vivant", "Classements, coupes, Europe et sélections simulées en même temps que ta saison : tout démarre avec ta carrière."); return; }
   ensureWorld();
   const world = career.world;
   if (!worldFilter.leagueId) {
@@ -2442,10 +2580,13 @@ function viewWorld(param) {
   }
 }
 
+let seasonReviewConfirmed = false;
+let seasonValidateBusy = false;
 async function viewSeasonReview() {
-  if (!career) { location.hash = "#/accueil"; return; }
+  if (!career) { viewNeedCareer("🏁 Bilan de saison", "Le bilan de fin de saison, les champions et les montées/descentes arrivent après 20 matchs joués dans ta carrière."); return; }
   ensureBudget();
   await ensureSquad();
+  if (!location.hash.startsWith("#/bilan-saison")) return;
   ensureWorld();
   if (currentWindow().phase !== "fin" && !career.world.pendingReview) {
     app.innerHTML = `<h1>🏁 Bilan de saison</h1>
@@ -2453,6 +2594,23 @@ async function viewSeasonReview() {
       (${playedThisSeason()}/20 pour l'instant). Le monde finira alors ses championnats,
       ses coupes et l'Europe, puis les montées/descentes seront proposées.</section>
       <a class="btn btn-primary" href="#/monde">🌍 Voir le monde vivant</a>`;
+    return;
+  }
+  // Étape 9 : préparer le bilan termine le monde de façon irréversible.
+  // On demande confirmation au lieu de le faire dès l'ouverture.
+  if (!career.world.pendingReview && !seasonReviewConfirmed) {
+    app.innerHTML = `<h1>🏁 Bilan de saison</h1>
+      <section class="card">
+        <p class="lead" style="margin-top:0">Prêt à terminer la saison ${esc(seasonLabel(career))} ?
+        Le monde jouera ses dernières journées, ses coupes et l'Europe, puis les
+        montées/descentes seront proposées. Après ça, les résultats et recrues
+        supplémentaires ne compteront plus pour cette saison.</p>
+        <button class="btn btn-primary" id="review-confirm" type="button">🏁 Terminer la saison et voir le bilan</button>
+        <a class="btn btn-ghost" href="#/mercato">🔁 Pas encore, retour au mercato</a>
+      </section>`;
+    document.getElementById("review-confirm").addEventListener("click", () => {
+      seasonReviewConfirmed = true; render();
+    });
     return;
   }
   const review = prepareSeasonReview(career, LEAGUES);
@@ -2499,13 +2657,19 @@ async function viewSeasonReview() {
     <a class="btn btn-ghost" href="#/mercato">🔁 Retour au mercato</a>
     <p class="club-meta">Validation : compositions D1/D2 mises à jour et sauvegardées, nouvelle enveloppe en euros,
     missions renouvelées, joueurs +1 an, qualifications européennes selon les classements finaux.</p>`;
-  document.getElementById("validate-season").addEventListener("click", async () => {
+  document.getElementById("validate-season").addEventListener("click", async (ev) => {
+    // Étape 9 : anti double-tap (une saison sautée sinon).
+    if (seasonValidateBusy) return;
+    seasonValidateBusy = true;
+    ev.currentTarget.disabled = true;
     let promotedOverride = null;
     if (myPair) {
       promotedOverride = [...app.querySelectorAll("[data-promoted]:checked")]
         .map((x) => x.dataset.promoted);
       if (promotedOverride.length !== myPair.count) {
         showToast(`Choisis exactement ${myPair.count} équipes promues`);
+        seasonValidateBusy = false;
+        document.getElementById("validate-season").disabled = false;
         return;
       }
     }
@@ -2534,6 +2698,8 @@ async function viewSeasonReview() {
     m.fanPromisePos = null;
     m.fans = Math.round(m.fans + (55 - m.fans) * 0.3);
     renewMissions(career);
+    seasonReviewConfirmed = false;
+    seasonValidateBusy = false;
     await persist();
     showToast(`🏁 Nouvelle saison ! Enveloppe reçue : ${formatEUR(envelope)}${result && result.newLeagueId ? ` · ${leagueName(result.newLeagueId)}` : ""}`);
     location.hash = "#/monde";
@@ -2559,14 +2725,61 @@ const routes = {
   reglages: viewSettings,
 };
 
+let lastRouteKey = null;
 function render() {
   const [name, param] = (location.hash.replace("#/", "") || "accueil").split("?");
-  (routes[name] || viewHome)(param);
+  if (!routes[name]) {
+    // Étape 9 : route inconnue expliquée au lieu d'un accueil silencieux.
+    showToast("Écran introuvable, retour à l'accueil");
+    location.hash = "#/accueil";
+    return;
+  }
+  const routeKey = `${name}?${param || ""}`;
+  const sameScreen = routeKey === lastRouteKey;
+  const scrollY = window.scrollY;
+  // Étape 9 : un re-rendu du même écran (atlas qui arrive) ne doit pas
+  // effacer un formulaire en cours de saisie. On capture les champs
+  // et le focus, on les restaure après le rendu synchrone.
+  let savedFields = null, savedFocus = null;
+  if (sameScreen) {
+    savedFields = [...app.querySelectorAll("input[id], select[id], textarea[id]")]
+      .map((el) => [el.id, el.type === "checkbox" ? el.checked : el.value]);
+    if (document.activeElement && app.contains(document.activeElement)) {
+      savedFocus = document.activeElement.id || null;
+    }
+  }
+  routes[name](param);
+  if (savedFields) {
+    for (const [id, value] of savedFields) {
+      const el = document.getElementById(id);
+      if (!el || !app.contains(el)) continue;
+      if (el.type === "checkbox") el.checked = value;
+      else if (el.value !== value && document.activeElement !== el) el.value = value;
+      else if (savedFocus === id) el.value = value;
+    }
+    if (savedFocus) {
+      const el = document.getElementById(savedFocus);
+      if (el && app.contains(el)) el.focus({ preventScroll: true });
+    }
+  }
+  const activeRoute = { effectif: "ligues", "bilan-saison": "mercato" }[name] || name;
   menu.querySelectorAll("a").forEach((a) =>
-    a.classList.toggle("active", a.dataset.route === name));
-  menu.hidden = true;
-  menuButton.setAttribute("aria-expanded", "false");
-  window.scrollTo(0, 0);
+    a.classList.toggle("active", a.dataset.route === activeRoute));
+  if (!sameScreen) {
+    menu.hidden = true;
+    menuButton.setAttribute("aria-expanded", "false");
+    if (name === "monde" && param === "selections") {
+      // Ancre Sélections : après le rendu, pas avant (étape 9).
+      document.getElementById("selections")?.scrollIntoView();
+    } else {
+      window.scrollTo(0, 0);
+    }
+  } else if (scrollY > 0) {
+    // Re-rendu du même écran (atlas prêt, recherche, action) : on ne
+    // renvoie pas Dawells en haut de page ni ne ferme son menu.
+    window.scrollTo(0, scrollY);
+  }
+  lastRouteKey = routeKey;
 }
 
 menuButton.addEventListener("click", () => {
