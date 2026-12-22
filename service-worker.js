@@ -15,7 +15,11 @@
 // - skipWaiting + clients.claim : le nouveau SW prend le contrôle dès
 //   l'installation ; le script inline de index.html écoute
 //   controllerchange et recharge une fois (voir index.html).
-const CACHE_VERSION = "ifutiball-v28";
+// v29 : création par manager incarné (64 managers réels ou manager
+// personnalisé créé puis verrouillé, identité automatique,
+// sous-tactique/sous-philosophie, club actuel pré-rempli) et code
+// aléatoire de 4 chiffres pour tout effacement.
+const CACHE_VERSION = "ifutiball-v29";
 // Cache données PERSISTANT (étape 7, lenteur A15) : les gros fichiers
 // de données (atlas logos/portraits, base joueurs) vivent ici et ne
 // sont PAS purgés à chaque nouvelle version. Servis en
@@ -36,6 +40,7 @@ const OPTIONAL = [
   "js/app.js",
   // Refonte FM : rubriques horizontales + Bientôt disponible.
   "js/navigation.js",
+  "js/deletion-code.js",
   "js/model.js",
   "js/store.js",
   "js/data-leagues.js",
