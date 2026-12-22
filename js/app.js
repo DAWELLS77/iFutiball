@@ -11,8 +11,25 @@ import { loadCareer, saveCareer, deleteCareer, exportCareerJson, parseImportedCa
 import { LEAGUES, findLeague, findClub, searchClubs, starsLabel, totalClubs, leaguesByDivision } from "./data-leagues.js";
 import { LOGO_ATLAS, LOGO_INDEX, LOGO_COLS, LOGO_ROWS } from "./data-logos.js";
 
-// Atlas des logos officiels, posé une seule fois en variable CSS.
-document.documentElement.style.setProperty("--logo-atlas", `url("data:image/webp;base64,${LOGO_ATLAS}")`);
+// Atlas des logos officiels : décodé en Blob URL (URL courte), jamais en
+// variable CSS ni en data URL géante — une valeur CSS de ~2,5 M de
+// caractères est rejetée silencieusement par le navigateur et aucun logo
+// ne s'affiche (bug v5). Tant que l'image n'est pas chargée et décodée,
+// crestHtml() affiche l'écusson généré : jamais d'espace vide.
+let logoAtlasUrl = null;
+let logosReady = false;
+(function initLogos() {
+  try {
+    const bin = atob(LOGO_ATLAS);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    logoAtlasUrl = URL.createObjectURL(new Blob([bytes], { type: "image/webp" }));
+    const img = new Image();
+    img.onload = () => { logosReady = true; try { render(); } catch { /* boot pas fini */ } };
+    img.onerror = () => { logosReady = false; };
+    img.src = logoAtlasUrl;
+  } catch { logosReady = false; }
+})();
 
 const app = document.getElementById("app");
 const menu = document.getElementById("main-menu");
@@ -73,10 +90,10 @@ function crestBackground(color, shape) {
 function crestHtml(club, size) {
   const px = size || 64;
   const logoIndex = club.logoId ? LOGO_INDEX[club.logoId] : undefined;
-  if (logoIndex !== undefined) {
+  if (logoIndex !== undefined && logosReady && logoAtlasUrl) {
     const col = logoIndex % LOGO_COLS;
     const row = Math.floor(logoIndex / LOGO_COLS);
-    const style = `width:${px}px;height:${px}px;background-size:${LOGO_COLS * px}px ${LOGO_ROWS * px}px;background-position:${-col * px}px ${-row * px}px`;
+    const style = `width:${px}px;height:${px}px;background-image:url(${logoAtlasUrl});background-size:${LOGO_COLS * px}px ${LOGO_ROWS * px}px;background-position:${-col * px}px ${-row * px}px`;
     return `<div class="crest crest-logo" style="${style}" aria-hidden="true"></div>`;
   }
   // Repli : écusson généré maison (club libre ou logo manquant).

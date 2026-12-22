@@ -27,8 +27,8 @@ leur vrai parcours, formation et style verrouillés.
 **Étape 4** : les 6 deuxièmes divisions réellement présentes dans
 eFootball (English 2nd Division, Spanish 2nd Division, Italian 2nd
 Division, Ligue 2 BKT, Brazilian 2nd Division, J2 League — 124 clubs),
-et les logos officiels des clubs (414 sur 416, atlas WebP hébergé dans le
-dépôt, repli sur écusson généré pour les manquants).
+et les logos officiels des clubs (416 sur 416, atlas WebP hébergé dans le
+dépôt, repli sur écusson généré si un logo ne charge pas).
 
 Logos des clubs : **football-logos.cc**. iFutiball est un jeu fan gratuit
 et non commercial, non affilié à Konami ni aux clubs ; les logos restent

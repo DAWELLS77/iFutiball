@@ -16,8 +16,9 @@
 //
 // Sources vérifiées le 2026-12-21/22 : listes publiques des équipes eFootball
 // (PesLig, compositions 2026/27 ; FootyLogos, revu le 2026-10-17 ; avis
-// Konami v6.0.0 pour les noms de ligues). Aucun logo ni photo officiel :
-// les écussons sont générés (initiales + couleur).
+// Konami v6.0.0 pour les noms de ligues). Logos officiels des clubs dans
+// js/data-logos.js (source football-logos.cc, usage fan assumé par Dawells) ;
+// écusson généré (initiales + couleur) en repli.
 //
 // Difficulté connue : eFootball n'a pas de ligue allemande (Bundesliga
 // absente du jeu) ; la ligue « German League » ci-dessous est assemblée à
@@ -293,7 +294,7 @@ export const LEAGUES = [
     ["Santiago del Estero BN", "CA Central Córdoba", "Santiago del Estero", "#111111", 2.5],
     ["Mendoza NB", "Godoy Cruz", "Mendoza", "#003da5", 2.5],
     ["Córdoba AB", "Talleres Córdoba", "Córdoba", "#003da5", 3],
-    ["Nueva Pompeya NB", "", "Buenos Aires", "#111111", 2],
+    ["Nueva Pompeya NB", "Deportivo Riestra", "Buenos Aires", "#111111", 2],
     ["Vicente López M", "CA Platense", "Vicente López", "#6b3a1f", 2.5],
     ["Barracas RB", "Barracas Central", "Buenos Aires", "#e30613", 2],
     ["Río Cuarto AB", "Estudiantes Río Cuarto", "Río Cuarto", "#6cb4e4", 2],
@@ -440,7 +441,7 @@ export const LEAGUES = [
     ["Benevento GR", "Benevento Calcio", "Bénévent", "#f5c400", 2],
     ["Catanzaro GR", "US Catanzaro 1929", "Catanzaro", "#f5c400", 2],
     ["Pisa NA", "Pisa SC", "Pise", "#111111", 2.5],
-    ["Arezzo G", "SS Arezzo", "Arezzo", "#6b1f2a", 2, "", false],
+    ["Arezzo G", "SS Arezzo", "Arezzo", "#6b1f2a", 2],
     ["Mantova BR", "Mantova 1911", "Mantoue", "#e2001a", 2],
   ], 2),
   ligue("french2", "Ligue 2 BKT", "France", [
