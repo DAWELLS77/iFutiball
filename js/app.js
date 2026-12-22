@@ -8,7 +8,7 @@ import {
 } from "./model.js";
 import { PATHS, COACHES, findPath, findCoach, coachesByPath, searchCoaches, playstyleLabel } from "./data-coaches.js";
 import { loadCareer, saveCareer, deleteCareer, exportCareerJson, parseImportedCareer } from "./store.js";
-import { LEAGUES, findLeague, findClub, searchClubs, starsLabel, totalClubs } from "./data-leagues.js";
+import { LEAGUES, findLeague, findClub, searchClubs, starsLabel, totalClubs, leaguesByDivision } from "./data-leagues.js";
 
 const app = document.getElementById("app");
 const menu = document.getElementById("main-menu");
@@ -43,13 +43,37 @@ async function persist() {
   saveIndicator.textContent = ok ? `Sauvegardé ✓ ${time}` : "Sauvegarde impossible";
 }
 
+// Écussons générés maison (aucun logo officiel) : forme et motif déterministes
+// selon le club, aux couleurs du club, pour se rapprocher de vrais logos.
+const CREST_SHAPES = ["shield", "round", "sash", "stripes", "band", "split"];
+function crestSeed(text) {
+  let h = 0;
+  for (const ch of String(text || "")) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return h;
+}
+function crestBackground(color, shape) {
+  const dark = "#05070d";
+  switch (shape) {
+    case "sash": // bande diagonale blanche sur couleur du club
+      return `linear-gradient(135deg, ${color} 0 38%, rgba(255,255,255,.92) 38% 62%, ${color} 62% 100%)`;
+    case "stripes": // rayures verticales couleur / blanc
+      return `repeating-linear-gradient(90deg, ${color} 0 18%, rgba(255,255,255,.92) 18% 36%)`;
+    case "band": // bande horizontale centrale
+      return `linear-gradient(180deg, ${color} 0 34%, rgba(255,255,255,.92) 34% 66%, ${color} 66% 100%)`;
+    case "split": // moitié couleur, moitié sombre
+      return `linear-gradient(90deg, ${color} 0 50%, ${dark} 50% 100%)`;
+    default: // shield / round : dégradé couleur du club
+      return `linear-gradient(150deg, ${color}, ${dark} 165%)`;
+  }
+}
 function crestHtml(club, size) {
-  const style = `background:linear-gradient(150deg, ${club.color}, #05070d 160%)${size ? `;width:${size}px;height:${size}px` : ""}`;
-  return `<div class="crest" style="${style}" aria-hidden="true">${esc(club.initials)}</div>`;
+  const shape = club.plain ? "plain" : CREST_SHAPES[crestSeed(club.seed || club.initials) % CREST_SHAPES.length];
+  const style = `background:${crestBackground(club.color, shape)}${size ? `;width:${size}px;height:${size}px` : ""}`;
+  return `<div class="crest crest-${shape}" style="${style}" aria-hidden="true"><span>${esc(club.initials)}</span></div>`;
 }
 
 function dataCrestHtml(club, size) {
-  return crestHtml({ initials: initialsFromName(club.nom), color: club.couleur }, size);
+  return crestHtml({ initials: initialsFromName(club.nom), color: club.couleur, seed: club.id }, size);
 }
 
 function clubSubLabel(league, club) {
@@ -159,7 +183,7 @@ function viewHome() {
   app.innerHTML = `
     <section class="card">
       <div class="club-head">
-        ${crestHtml(career.club)}
+        ${crestHtml({ ...career.club, seed: career.club.clubId || career.club.name })}
         <div>
           <h1>${esc(career.club.name)}</h1>
           <div class="club-meta">Manager : ${esc(career.manager)}<br>
@@ -219,7 +243,9 @@ function viewCreate() {
         <div class="field">
           <label for="f-league">Ligue</label>
           <select id="f-league">
-            ${LEAGUES.map((l) => `<option value="${l.id}" ${l.id === leagueId ? "selected" : ""}>${esc(l.nom)} — ${esc(l.pays)} (${l.clubs.length} clubs)</option>`).join("")}
+            ${[1, 2].map((div) => leaguesByDivision(div).length ? `<optgroup label="${div === 1 ? "Premières divisions" : "Deuxièmes divisions"}">
+              ${leaguesByDivision(div).map((l) => `<option value="${l.id}" ${l.id === leagueId ? "selected" : ""}>${esc(l.nom)} — ${esc(l.pays)} (${l.clubs.length} clubs)</option>`).join("")}
+            </optgroup>` : "").join("")}
           </select>
         </div>
         <div class="field">
@@ -338,7 +364,7 @@ function viewCreate() {
     } else {
       const name = clubInput.value.trim() || "Ton club";
       document.getElementById("f-preview").innerHTML =
-        crestHtml({ initials: initialsFromName(name), color });
+        crestHtml({ initials: initialsFromName(name), color, seed: name });
       document.getElementById("f-preview-name").textContent = name;
       document.getElementById("f-preview-meta").textContent = "Club libre — aperçu de l'écusson";
     }
@@ -624,8 +650,8 @@ function viewLeagues() {
   if (league && !leaguesQuery) {
     app.innerHTML = `
       <button class="btn btn-ghost btn-small" id="leagues-back" type="button">← Toutes les ligues</button>
-      <h1>${esc(league.nom)}</h1>
-      <p class="lead">${esc(league.pays)} · ${league.clubs.length} clubs · noms tels qu'affichés dans eFootball.
+      <h1>${esc(league.nom)}${league.division === 2 ? " · D2" : ""}</h1>
+      <p class="lead">${esc(league.pays)}${league.division === 2 ? " · deuxième division" : ""} · ${league.clubs.length} clubs · noms tels qu'affichés dans eFootball.
       La force en étoiles est une estimation pour le futur moteur, pas une note officielle Konami.</p>
       <section class="card club-list">${league.clubs.map((c) => clubRowHtml(league, c)).join("")}</section>`;
     document.getElementById("leagues-back").addEventListener("click", () => { selectedLeagueId = null; render(); });
@@ -646,12 +672,14 @@ function viewLeagues() {
       ? (results.length
           ? `<section class="card club-list">${results.map(({ league: l, club }) => clubRowHtml(l, club)).join("")}</section>`
           : `<div class="card empty">Aucun club trouvé pour « ${esc(leaguesQuery)} ».</div>`)
-      : LEAGUES.map((l) => `
+      : [1, 2].map((div) => leaguesByDivision(div).length ? `
+        <h2 class="division-title">${div === 1 ? "🏆 Premières divisions" : "🥈 Deuxièmes divisions"}</h2>
+        ${leaguesByDivision(div).map((l) => `
         <button type="button" class="card league-card" data-league="${l.id}">
-          <strong>${esc(l.nom)}</strong>
+          <strong>${esc(l.nom)}${div === 2 ? " · D2" : ""}</strong>
           <small>${esc(l.pays)} · ${l.clubs.length} clubs</small>
           <span class="league-top">${l.clubs.slice(0, 3).map((c) => esc(c.nom)).join(" · ")}…</span>
-        </button>`).join("")}`;
+        </button>`).join("")}` : "").join("")}`;
   const search = document.getElementById("leagues-search");
   search.addEventListener("input", () => {
     leaguesQuery = search.value;

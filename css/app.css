@@ -107,6 +107,11 @@ h2 { font-size: 1.2rem; margin: 22px 0 10px; }
   font-size: 1.5rem; font-weight: 900; color: #fff;
   box-shadow: inset 0 0 0 3px rgba(255,255,255,.35), 0 6px 18px rgba(0,0,0,.45);
 }
+.crest span { text-shadow: 0 1px 4px rgba(0,0,0,.85), 0 0 10px rgba(0,0,0,.55); letter-spacing: .5px; }
+/* Écussons générés maison, formes variées (aucun logo officiel) */
+.crest-shield { border-radius: 10px 10px 26px 26px / 10px 10px 34px 34px; clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); }
+.crest-round { border-radius: 50%; }
+.crest-sash, .crest-stripes, .crest-band, .crest-split { border-radius: 14px; }
 .club-head h1, .club-head h2 { margin: 0; }
 .club-meta { color: var(--muted); margin-top: 3px; line-height: 1.4; }
 
@@ -207,6 +212,7 @@ input[type="search"] {
 .league-card strong { font-size: 1.12rem; }
 .league-card small { color: var(--cyan); font-weight: 700; }
 .league-top { color: var(--muted); font-size: .9rem; }
+.division-title { margin: 22px 0 10px; font-size: 1.15rem; }
 .club-list { padding: 6px 14px; }
 .club-row {
   display: flex; align-items: center; gap: 12px; width: 100%;
@@ -216,7 +222,7 @@ input[type="search"] {
 }
 .club-row:last-child { border-bottom: 0; }
 button.club-row { cursor: pointer; }
-.club-row .crest { font-size: 1rem; border-radius: 12px; }
+.club-row .crest { font-size: 1rem; }
 .club-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .club-info strong { font-size: 1.02rem; }
 .club-info small { color: var(--muted); line-height: 1.35; }

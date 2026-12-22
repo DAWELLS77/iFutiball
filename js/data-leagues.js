@@ -1,4 +1,6 @@
-// iFutiball — base de données des ligues présentes dans eFootball (étape 2).
+// iFutiball — base de données des ligues présentes dans eFootball
+// (étape 2 : premières divisions ; étape 4 : les 6 deuxièmes divisions
+// réellement présentes comme ligues dans le jeu, aucune ligue assemblée).
 //
 // COMMENT CORRIGER UN NOM : chaque club est une ligne
 //   ["Nom dans eFootball", "Nom réel du club", "Ville", "#couleur", force]
@@ -21,11 +23,12 @@
 // absente du jeu) ; la ligue « German League » ci-dessous est assemblée à
 // partir des clubs allemands présents individuellement dans le jeu.
 
-function ligue(id, nom, pays, clubs) {
+function ligue(id, nom, pays, clubs, division = 1) {
   return {
     id,
     nom, // nom de la ligue tel qu'affiché dans eFootball quand il est connu
     pays,
+    division, // 1 = première division, 2 = deuxième division du jeu
     clubs: clubs.map(([nomJeu, nomReel, ville, couleur, force, alias, verifie], i) => ({
       id: `${id}-${i + 1}`,
       nom: nomJeu,
@@ -364,6 +367,146 @@ export const LEAGUES = [
     ["Anyang P", "FC Anyang", "Anyang", "#5b2d86", 2.5],
     ["Bucheon RW", "Bucheon FC 1995", "Bucheon", "#e30613", 2],
   ]),
+  // ---- Deuxièmes divisions présentes comme ligues dans eFootball ----
+  // (étape 4, demande de Dawells : uniquement les D2 du jeu, aucune ligue
+  // assemblée. Liste officielle Konami des licences + compositions PesLig,
+  // correspondances faux nom -> club réel FootyLogos, vérifiées 2026-12-21.)
+  ligue("english2", "English 2nd Division", "Angleterre", [
+    ["West Ham RB", "West Ham United", "Londres", "#7a263a", 3],
+    ["Blackburn BW", "Blackburn Rovers", "Blackburn", "#1d5aa8", 2.5],
+    ["Birmingham B", "Birmingham City", "Birmingham", "#1b3a8f", 2.5],
+    ["Bolton WB", "Bolton Wanderers", "Bolton", "#263c7e", 2.5],
+    ["Charlton RW", "Charlton Athletic", "Londres", "#d71920", 2.5],
+    ["Middlesbrough RW", "Middlesbrough FC", "Middlesbrough", "#e11b22", 3],
+    ["Southampton RW", "Southampton FC", "Southampton", "#d71920", 3],
+    ["Wolverhampton YB", "Wolverhampton Wanderers", "Wolverhampton", "#fdb913", 3, "Wolves"],
+    ["Burnley RB", "Burnley FC", "Burnley", "#6c1d45", 3],
+    ["Cardiff B", "Cardiff City", "Cardiff", "#0070b5", 2.5],
+    ["Derby WB", "Derby County", "Derby", "#111111", 2.5],
+    ["Millwall BW", "Millwall FC", "Londres", "#001d5e", 2.5],
+    ["Norwich YG", "Norwich City", "Norwich", "#f5c400", 2.5],
+    ["Stoke RW", "Stoke City", "Stoke-on-Trent", "#e03a3e", 2.5],
+    ["Watford BY", "Watford FC", "Watford", "#f5c400", 2.5],
+    ["West Bromwich WB", "West Bromwich Albion", "West Bromwich", "#122f67", 2.5, "West Brom"],
+    ["Queen's Park BW", "Queens Park Rangers", "Londres", "#005cab", 2.5, "QPR"],
+    ["Bristol R", "Bristol City", "Bristol", "#e21b23", 2.5],
+    ["Swansea W", "Swansea City", "Swansea", "#111111", 2.5],
+    ["Preston WB", "Preston North End", "Preston", "#14213d", 2.5],
+    ["Sheffield RB", "Sheffield United", "Sheffield", "#ee2737", 3],
+    ["Portsmouth B", "Portsmouth FC", "Portsmouth", "#001489", 2.5],
+    ["Lincoln RW", "Lincoln City", "Lincoln", "#e30613", 2],
+    ["Wrexham RW", "Wrexham AFC", "Wrexham", "#d71920", 2.5],
+  ], 2),
+  ligue("spanish2", "Spanish 2nd Division", "Espagne", [
+    ["Mallorca RN", "RCD Mallorca", "Palma de Majorque", "#e2001a", 3],
+    ["Valladolid MB", "Real Valladolid", "Valladolid", "#5b2d86", 2.5],
+    ["Almería RB", "UD Almería", "Almería", "#e30613", 2.5],
+    ["Córdoba VB", "Córdoba CF", "Cordoue", "#007a33", 2],
+    ["Gijón RB", "Real Sporting de Gijón", "Gijón", "#e2001a", 2.5, "Sporting Gijón"],
+    ["Las Palmas AA", "UD Las Palmas", "Las Palmas", "#f5c400", 2.5],
+    ["Granada RB", "Granada CF", "Grenade", "#c8102e", 2.5],
+    ["Girona R", "Girona FC", "Gérone", "#cd2534", 3],
+    ["Sabadell AB", "CE Sabadell", "Sabadell", "#0057a8", 2],
+    ["Eibar AR", "SD Eibar", "Eibar", "#8a1538", 2],
+    ["Tenerife AB", "CD Tenerife", "Santa Cruz de Tenerife", "#0057a8", 2.5],
+    ["Burgos NB", "Burgos CF", "Burgos", "#111111", 2],
+    ["Vigo AB II", "RC Celta Fortuna", "Vigo", "#8ac3ee", 1.5, "Celta B"],
+    ["Oviedo A", "Real Oviedo", "Oviedo", "#0057a8", 2.5],
+    ["Leganés AB", "CD Leganés", "Leganés", "#0057a8", 2.5],
+    ["Vasco Gipuzkoa AB II", "Real Sociedad B", "Saint-Sébastien", "#0067b1", 1.5],
+    ["Albacete BN", "Albacete Balompié", "Albacete", "#111111", 2],
+    ["Cádiz AA", "Cádiz CF", "Cadix", "#f5c400", 2.5],
+    ["Castellón NB", "CD Castellón", "Castellón", "#111111", 2],
+    ["Elda RA", "CD Eldense", "Elda", "#1b458f", 2, "Eldense"],
+    ["Andorra la Vella AAR", "FC Andorra", "Andorre-la-Vieille", "#0057a8", 2, "FC Andorra"],
+    ["Ceuta BR", "AD Ceuta FC", "Ceuta", "#111111", 2],
+  ], 2),
+  ligue("italian2", "Italian 2nd Division", "Italie", [
+    ["Empoli A", "Empoli FC", "Empoli", "#0057a8", 2.5],
+    ["Modena GB", "Modena FC", "Modène", "#f5c400", 2],
+    ["Palermo RN", "Palermo FC", "Palerme", "#e88bb0", 2.5],
+    ["Liguria B", "UC Sampdoria", "Gênes", "#0057a8", 2.5, "Sampdoria"],
+    ["Ascoli BN", "Ascoli Calcio", "Ascoli Piceno", "#111111", 2],
+    ["Verona GB", "Hellas Verona", "Vérone", "#f5c400", 2.5, "Hellas"],
+    ["Vicenza BR", "LR Vicenza", "Vicence", "#e2001a", 2],
+    ["Cesena BN", "Cesena FC", "Cesena", "#111111", 2],
+    ["Padova BR", "Calcio Padova", "Padoue", "#e2001a", 2],
+    ["Stabia GB", "SS Juve Stabia", "Castellammare di Stabia", "#f5c400", 2, "Juve Stabia"],
+    ["Avellino BV", "US Avellino", "Avellino", "#007a33", 2],
+    ["Carrara AG", "Carrarese Calcio", "Carrara", "#f5c400", 2, "Carrarese"],
+    ["Cremona GR", "US Cremonese", "Crémone", "#8a8d8f", 2.5, "Cremonese"],
+    ["Südtirol BR", "FC Südtirol", "Bolzano", "#e2001a", 2],
+    ["Entella BA", "Virtus Entella", "Chiavari", "#6cabdd", 2, "Virtus Entella"],
+    ["Benevento GR", "Benevento Calcio", "Bénévent", "#f5c400", 2],
+    ["Catanzaro GR", "US Catanzaro 1929", "Catanzaro", "#f5c400", 2],
+    ["Pisa NA", "Pisa SC", "Pise", "#111111", 2.5],
+    ["Arezzo G", "SS Arezzo", "Arezzo", "#6b1f2a", 2, "", false],
+    ["Mantova BR", "Mantova 1911", "Mantoue", "#e2001a", 2],
+  ], 2),
+  ligue("french2", "Ligue 2 BKT", "France", [
+    ["En Avant Guingamp", "EA Guingamp", "Guingamp", "#e2001a", 2.5],
+    ["Montpellier Hérault SC", "Montpellier HSC", "Montpellier", "#e8720c", 2.5],
+    ["FC Nantes", "FC Nantes", "Nantes", "#00a651", 2.5],
+    ["FC Sochaux-Montbéliard", "FC Sochaux-Montbéliard", "Montbéliard", "#f5c400", 2],
+    ["Clermont Foot 63", "Clermont Foot 63", "Clermont-Ferrand", "#b51f2d", 2],
+    ["Stade Lavallois MFC", "Stade Lavallois", "Laval", "#f26522", 2],
+    ["AS Nancy-Lorraine", "AS Nancy-Lorraine", "Nancy", "#e2001a", 2],
+    ["AS Saint-Étienne", "AS Saint-Étienne", "Saint-Étienne", "#009444", 3, "ASSE"],
+    ["Dijon FCO", "Dijon FCO", "Dijon", "#b51f2d", 2],
+    ["Stade de Reims", "Stade de Reims", "Reims", "#e2001a", 2.5],
+    ["FC Metz", "FC Metz", "Metz", "#6b1f2a", 2.5],
+    ["US Boulogne CO", "US Boulogne", "Boulogne-sur-Mer", "#e2001a", 2],
+    ["USL Dunkerque", "USL Dunkerque", "Dunkerque", "#0057a8", 2],
+    ["Red Star FC", "Red Star FC", "Saint-Ouen", "#007a33", 2],
+    ["Grenoble Foot 38", "Grenoble Foot 38", "Grenoble", "#0057a8", 2],
+    ["Rodez Aveyron Football", "Rodez AF", "Rodez", "#f5c400", 2],
+    ["Pau FC", "Pau FC", "Pau", "#f5c400", 2],
+    ["FC Annecy", "FC Annecy", "Annecy", "#e2001a", 2],
+  ], 2),
+  ligue("brazil2", "Brazilian 2nd Division", "Brésil", [
+    ["Goiás V", "Goiás EC", "Goiânia", "#007a33", 2.5],
+    ["Recife Aflitos VB", "Clube Náutico Capibaribe", "Recife", "#e2001a", 2, "Náutico"],
+    ["Recife PV", "Sport Club do Recife", "Recife", "#111111", 2.5, "Sport Recife"],
+    ["Minas Gerais VP", "América Mineiro", "Belo Horizonte", "#007a33", 2.5, "América MG"],
+    ["Goiânia PV", "Atlético Goianiense", "Goiânia", "#e2001a", 2.5],
+    ["Florianópolis AB", "Avaí FC", "Florianópolis", "#0057a8", 2.5, "Avaí"],
+    ["Ceará PB", "Ceará SC", "Fortaleza", "#111111", 2.5],
+    ["Criciúma ABP", "Criciúma EC", "Criciúma", "#f5c400", 2],
+    ["Ponte Preta BP", "AA Ponte Preta", "Campinas", "#111111", 2],
+    ["Vila Nova VB", "Vila Nova FC", "Goiânia", "#e2001a", 2],
+    ["Maceió VB", "CR Brasil", "Maceió", "#e2001a", 2, "CRB"],
+    ["Londrina AB", "Londrina EC", "Londrina", "#6cabdd", 2],
+    ["Caxias do Sul VB", "EC Juventude", "Caxias do Sul", "#007a33", 2, "Juventude"],
+    ["Ribeirão Preto BVP", "Botafogo SP", "Ribeirão Preto", "#e2001a", 2, "Botafogo SP"],
+    ["Cuiabá VA", "Cuiabá EC", "Cuiabá", "#007a33", 2.5],
+    ["Fortaleza AVB", "Fortaleza EC", "Fortaleza", "#0057a8", 3],
+    ["Ponta Grossa PB", "Operário Ferroviário EC", "Ponta Grossa", "#111111", 2, "Operário"],
+    ["Novo Horizonte AP", "Grêmio Novorizontino", "Novo Horizonte", "#f5c400", 2, "Novorizontino"],
+    ["São Bernardo AP", "São Bernardo FC", "São Bernardo do Campo", "#f5c400", 2],
+    ["São João del-Rei PB", "Athletic Club", "São João del-Rei", "#111111", 2, "Athletic"],
+  ], 2),
+  ligue("japan2", "2026/27 MEIJI YASUDA J2 LEAGUE", "Japon", [
+    ["Consadole Sapporo", "Hokkaido Consadole Sapporo", "Sapporo", "#e2001a", 2.5],
+    ["Vegalta Sendai", "Vegalta Sendai", "Sendai", "#f5c400", 2],
+    ["Jubilo Iwata", "Júbilo Iwata", "Iwata", "#6cabdd", 2.5],
+    ["Montedio Yamagata", "Montedio Yamagata", "Yamagata", "#0057a8", 2],
+    ["RB Omiya Ardija", "RB Omiya Ardija", "Saitama", "#f26522", 2],
+    ["Yokohama FC", "Yokohama FC", "Yokohama", "#6cabdd", 2],
+    ["Shonan Bellmare", "Shonan Bellmare", "Hiratsuka", "#007a33", 2],
+    ["Ventforet Kofu", "Ventforet Kofu", "Kōfu", "#0057a8", 2],
+    ["Albirex Niigata", "Albirex Niigata", "Niigata", "#f26522", 2.5],
+    ["Sagan Tosu", "Sagan Tosu", "Tosu", "#6cabdd", 2],
+    ["Oita Trinita", "Oita Trinita", "Ōita", "#0057a8", 2],
+    ["Tokushima Vortis", "Tokushima Vortis", "Naruto", "#0057a8", 2],
+    ["Kataller Toyama", "Kataller Toyama", "Toyama", "#0057a8", 2],
+    ["Blaublitz Akita", "Blaublitz Akita", "Akita", "#0057a8", 2],
+    ["Fujieda MYFC", "Fujieda MYFC", "Fujieda", "#5b2d86", 2],
+    ["Vanraure Hachinohe", "Vanraure Hachinohe", "Hachinohe", "#007a33", 2],
+    ["FC Imabari", "FC Imabari", "Imabari", "#f26522", 2],
+    ["Tegevajaro Miyazaki", "Tegevajaro Miyazaki", "Miyazaki", "#e2001a", 2],
+    ["IWAKI FC", "Iwaki FC", "Iwaki", "#b51f2d", 2],
+    ["TOCHIGI CITY", "Tochigi City FC", "Tochigi", "#0057a8", 2],
+  ], 2),
 ];
 
 const sansAccents = (s) =>
@@ -382,6 +525,10 @@ export function findClub(leagueId, clubId) {
 
 export function totalClubs() {
   return LEAGUES.reduce((n, l) => n + l.clubs.length, 0);
+}
+
+export function leaguesByDivision(division) {
+  return LEAGUES.filter((l) => (l.division || 1) === division);
 }
 
 // Recherche par nom eFootball, nom réel, alias ou ville (accents ignorés).

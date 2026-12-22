@@ -1,5 +1,5 @@
 // iFutiball — service worker. Bump CACHE_VERSION à chaque publication.
-const CACHE_VERSION = "ifutiball-v3";
+const CACHE_VERSION = "ifutiball-v4";
 
 // Critiques : si l'un échoue, l'installation du SW est abandonnée proprement.
 const CRITICAL = ["./", "index.html", "manifest.webmanifest"];
