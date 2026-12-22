@@ -188,7 +188,8 @@ export function windowId(season, phase) {
 //   demandé, plus dur pour les stars et en fin de fenêtre de mi-saison).
 // - Entre les deux : contre-proposition, allers-retours limités.
 export function evaluateOffer({ offerEUR, player, sellerClub, sellerLeague,
-  buyerClub, buyerLeague, attempts = 0, phase = "mi", rng = Math.random }) {
+  buyerClub, buyerLeague, attempts = 0, phase = "mi", rng = Math.random,
+  styleBonus = 0 }) {
   const asking = askingPriceEUR(player, sellerClub, sellerLeague);
   const sellerForce = sellerClub && Number.isFinite(sellerClub.force) ? sellerClub.force : 2.5;
   const buyerForce = buyerClub && Number.isFinite(buyerClub.force) ? buyerClub.force : 2.5;
@@ -213,6 +214,8 @@ export function evaluateOffer({ offerEUR, player, sellerClub, sellerLeague,
   if (star) threshold += 0.04;
   if (phase === "fin") threshold -= 0.03;
   if (buyerForce > sellerForce) threshold -= 0.03; // le joueur pousse pour partir
+  // Étape 10 : un joueur du profil préféré de l'entraîneur pousse aussi.
+  threshold -= Math.max(0, Math.min(0.05, styleBonus || 0));
   if (ratio >= threshold) {
     return { outcome: "accepte", askingEUR: asking,
       message: `${sellerClub.nom} accepte ton offre de ${formatEUR(offerEUR)} pour ${player.name} !` };
@@ -413,6 +416,19 @@ export function generateEvents({ seed, phase, squad, myClub, positions,
       ],
     });
   }
+  if (scenarioId === "argent") {
+    templates.unshift({
+      type: "proprietaires-absurde",
+      title: "💰 Les propriétaires ont un rêve fou",
+      text: "Les nouveaux propriétaires veulent une star mondiale et des trophées tout de suite. Ils débloquent une rallonge énorme, mais leur patience est courte : quelques mauvais résultats et ton poste saute.",
+      choices: [
+        { id: "assumer", label: "Assumer le rêve et prendre la rallonge",
+          effects: { eur: Math.round(budgetEUR * 0.15 / 100000) * 100000, confidence: 3, fans: 5 } },
+        { id: "realiste", label: "Leur expliquer le football réel",
+          effects: { confidence: -8, fans: 3 } },
+      ],
+    });
+  }
   if (scenarioId === "defi") {
     templates.unshift({
       type: "defi-trophee",
@@ -431,7 +447,7 @@ export function generateEvents({ seed, phase, squad, myClub, positions,
   // L'événement du scénario de départ tombe toujours en premier :
   // créanciers (mort/périlleux) ou pression du trophée (défi).
   const scenarioTpl = templates.find((t) =>
-    ["creanciers-vente-forcee", "crise-tresorerie", "defi-trophee"].includes(t.type));
+    ["creanciers-vente-forcee", "crise-tresorerie", "defi-trophee", "proprietaires-absurde"].includes(t.type));
   while (picked.length < Math.min(count, templates.length)) {
     const tpl = picked.length === 0 && scenarioTpl
       ? scenarioTpl
@@ -511,5 +527,10 @@ export function defaultMercato() {
     ownerTargetPos: null,
     fanPromisePos: null,
     protectedPlayerKey: null,
+    // Étape 10 : GP de collection (joueurs de base du parcours de la
+    // mort) et billetterie cumulée. Les GP restent la monnaie de la
+    // collection eFootball ; les transferts du club sont en euros.
+    gpBalance: 150000,
+    gateTotalEUR: 0,
   };
 }

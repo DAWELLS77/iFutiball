@@ -110,6 +110,35 @@ sans perdre le clavier, badges de forme et de mission à la bonne taille,
 classements lisibles sur mobile, feuille fermable au bouton ✕ et à la
 touche Échap, double signature de recrue impossible au mercato.
 
+**Étape 10** : vestiaire vivant et politique du club. Buteurs adverses
+saisis à la fin du match : le compteur du joueur qui marque contre nous
+s'actualise tout de suite dans le classement vivant des buteurs (jeunes
+à 2-3 buts inclus), avant la cérémonie mensuelle. Vote du joueur du
+mois à **5 voix égales** — entraîneur, vestiaire, direction, fans (sur
+les réseaux, avec leur chouchou), presse — en deux votes : joueur du
+mois de son équipe et vote général du championnat (un adversaire
+affronté peut recevoir ton vote). Favoriser toujours le même sans le
+mériter crée de la **jalousie** ; les bons résultats l'apaisent, les
+mauvais l'aggravent. Choix de l'entraîneur à chaque équipe : joueur
+préféré, capitaine, tireurs de coups francs, corners et penaltys.
+**Style d'entraîneur** choisi au début (profil terrain + hors terrain)
+avec effets réels sur respect, votes et recrutement. **Dossards**
+attribués par l'entraîneur, numéro préféré suggéré par chaque joueur
+avec cohérence de poste, dossard promis dans les négociations mercato,
+changement en cours de saison via demande à la direction, et **vrai 23**
+obligatoire avant de jouer. **Parcours de la mort dur** : budget 0,
+tous les joueurs partent, reconstruction volontaires / vétérans /
+jeunes du centre / seconde zone / anciens prêtés 10 matchs / collection
+en GP, salaire gratuit et promesses, billetterie des fans qui aide si
+les résultats montent. Nouveau parcours **« L'argent va gagner »** :
+rachat qatari, saoudien, chinois, américain ou multinationale, budget
+énorme, refonte possible, mais direction dominante, objectifs absurdes
+et jauge de patience des propriétaires — licenciement si elle tombe à
+zéro. **Négociation de contrat** avant de choisir son club : salaire,
+années, budget garanti, pouvoir sur les transferts, clause de départ ;
+refus = pas de renégociation avec ce club, marché des entraîneurs et
+saison simulable en attendant.
+
 Logos des clubs et des compétitions : **football-logos.cc** et **TheSportsDB**. Portraits des entraîneurs :
 cartes manager eFootball via la base communautaire **PesLig** (51
 entraîneurs) et photos **TheSportsDB** (13 entraîneurs dont la carte du

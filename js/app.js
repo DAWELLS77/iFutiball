@@ -21,7 +21,14 @@ import { createWorld, advanceWorldDay, adjustWorldUserResult,
   ensureInternationalWorld, teamMorale, nextInternationalEvent,
   internationalClashForMatch, monthOfRound, nextCeremonyRound,
   ROUNDS_PER_MONTH } from "./world.js";
-import { ensureMonthlyAwardsData } from "./monthly.js";
+import { ensureMonthlyAwardsData, computeScorers, parseScorersText } from "./monthly.js";
+import { COACH_STYLES_TERRAIN, COACH_STYLES_HORS, findStyleTerrain,
+  findStyleHors, playerMatchesStyle, styleRecruitmentBonus, suggestedShirt,
+  shirtCoherence, validateDossards, OWNER_TYPES, findOwnerType, defaultOwners,
+  ownerObjectives, updateOwnerPatience, contractDemandsDefault,
+  evaluateContract, applyCoachVote, applyRoleChoices, jealousyAfterMatch,
+  mortPool, gateReceiptsEUR, gpCostForCollection,
+  directionShirtChangeDecision } from "./vestiaire.js";
 
 // Atlas logos (2,67 Mo) et portraits coachs (312 Ko) : chargés
 // PARESSEUSEMENT après le premier rendu (étape 7, retour Dawells :
@@ -595,7 +602,14 @@ function internationalClashHtml(match) {
 function ensureBudget() {
   if (!career || career.mercato.budgetEUR !== null) return false;
   const { club, league } = myClubInfo();
-  career.mercato.budgetEUR = startingBudgetEUR(club, league, career.pathId, career.difficulty, findScenario(career.scenarioId).budgetFactor);
+  // Étape 10 : parcours de la mort = budget 0, point. Sinon budget du
+  // scénario, au moins le budget garanti par le contrat négocié.
+  let budget = career.scenarioId === "mort" ? 0
+    : startingBudgetEUR(club, league, career.pathId, career.difficulty, findScenario(career.scenarioId).budgetFactor);
+  if (career.contract && career.scenarioId !== "mort") {
+    budget = Math.max(budget, career.contract.budgetGarantiEUR || 0);
+  }
+  career.mercato.budgetEUR = budget;
   return true;
 }
 // Effectif initial : celui du club dans la base joueurs si club
@@ -611,11 +625,32 @@ async function ensureSquad() {
       }));
     }
   }
-  // Scénarios périlleux / de la mort : vestiaire en crise, cadres en vente.
-  if (career.scenarioId === "perilleux" || career.scenarioId === "mort") {
-    const count = career.scenarioId === "mort" ? 8 : 5;
+  // Étape 10, parcours de la mort dur : tous les joueurs quittent le
+  // club. On garde la liste des anciens (prêts de 10 matchs possibles),
+  // l'effectif repart de zéro, budget 0, GP de collection pour les
+  // joueurs de base, reconstruction au mercato.
+  if (career.scenarioId === "mort") {
+    if (!career.mort) career.mort = { active: true, departed: [], loansUsed: 0, gateTotalEUR: 0, promises: [] };
+    if (!career.mort.departed.length) career.mort.departed = career.squad.map((pl) => ({ ...pl }));
+    career.squad = [];
+    career.mercato.budgetEUR = 0;
+    if (!Number.isFinite(career.mercato.gpBalance) || career.mercato.gpBalance <= 0) {
+      career.mercato.gpBalance = 300000;
+    }
+  }
+  // Scénario périlleux : vestiaire en crise, cadres en vente.
+  if (career.scenarioId === "perilleux") {
     [...career.squad].sort((a, b) => (a.shirt || 99) - (b.shirt || 99))
-      .slice(0, count).forEach((pl) => { pl.transferListed = true; });
+      .slice(0, 5).forEach((pl) => { pl.transferListed = true; });
+  }
+  // Étape 10, « L'argent va gagner » : objectifs des propriétaires.
+  if (career.owners && !(career.owners.objectives || []).length) {
+    career.owners.objectives = ownerObjectives(club, league, career.owners.type);
+  }
+  // Dossard préféré initial : celui du joueur s'il est cohérent.
+  for (const pl of career.squad) {
+    if (!pl.shirtPreferred && pl.shirt) pl.shirtPreferred = pl.shirt;
+    if (!Number.isFinite(pl.morale)) pl.morale = 55;
   }
   career.mercato.squadInitialized = true;
   await persist();
@@ -641,12 +676,33 @@ async function addTarget(entry) {
 }
 // Signature d'une recrue : euros débités, effectif, historique, fans,
 // missions propriétaire/fans honorées si le poste correspond.
-async function signPlayer(record, feeEUR, fromClubName) {
+async function signPlayer(record, feeEUR, fromClubName, promisedShirt = null) {
   if (inMySquad(record.key)) { showToast("Il est déjà dans ton effectif"); return; }
   const m = career.mercato;
   m.budgetEUR -= feeEUR;
-  career.squad.push({ ...record, source: record.source === "collection" ? "collection" : "recrue",
-    transferListed: false });
+  const signed = { ...record,
+    source: record.source === "collection" ? "collection"
+      : (record.source && record.source !== "base" ? record.source : "recrue"),
+    transferListed: false,
+    shirtPreferred: record.shirtPreferred || record.shirt || promisedShirt || null,
+    morale: 55 };
+  // Étape 10 : dossard promis dans la négociation.
+  if (promisedShirt) {
+    signed.promisedShirt = promisedShirt;
+    if (!career.squad.some((pl) => pl.shirt === promisedShirt)) {
+      signed.shirt = promisedShirt;
+      signed.morale = 68;
+    } else {
+      signed.morale = 42;
+      showToast(`👕 Le ${promisedShirt} promis à ${record.name} est déjà pris : règle ça dans le Vestiaire, son moral en prend un coup.`);
+    }
+  }
+  if (playerMatchesStyle(signed, career.coachStyle && career.coachStyle.terrain)) {
+    signed.morale = Math.min(90, (signed.morale || 55) + 8);
+    career.vestiaire.relations[signed.key] =
+      (career.vestiaire.relations[signed.key] || 0) + 10;
+  }
+  career.squad.push(signed);
   m.targets = m.targets.filter((t) => t.key !== record.key);
   m.transfers.unshift({
     id: `tr-${Date.now()}`, season: career.season, window: currentWindow().phase,
@@ -655,7 +711,13 @@ async function signPlayer(record, feeEUR, fromClubName) {
     feeEUR, date: new Date().toISOString(),
   });
   const seller = record.clubId ? clubAnywhere(record.clubId) : null;
-  if (seller && isStar(record, seller.club)) m.fans = Math.min(100, m.fans + 6);
+  if (seller && isStar(record, seller.club)) {
+    m.fans = Math.min(100, m.fans + 6);
+    // Les propriétaires richissimes adorent les stars : patience +.
+    if (career.owners && !career.owners.fired) {
+      updateOwnerPatience(career, "V", { starSigning: true, onlyBonus: true });
+    }
+  }
   if (m.ownerTargetPos !== null && record.pos === m.ownerTargetPos) {
     m.confidenceDelta += 6; m.fans = Math.min(100, m.fans + 4); m.ownerTargetPos = null;
     showToast("👔 Le propriétaire est ravi : recrue au poste demandé !");
@@ -736,6 +798,162 @@ function mercatoSummaryHtml() {
   </section>`;
 }
 
+
+/* ---------- Étape 10 : vestiaire, votes, dossards, contrat, propriétaires ---------- */
+// Marché des entraîneurs avant signature : un club qui refuse les
+// exigences ne renégocie pas. L'état vit hors carrière (pas encore de
+// contrat = pas encore de carrière), dans le stockage local.
+const MARKET_KEY = "ifutiball-marche-entraineur";
+function loadMarket() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(MARKET_KEY) || "null");
+    if (raw && Array.isArray(raw.refused)) return raw;
+  } catch { /* stockage indisponible */ }
+  return { refused: [], simulatedSeasons: 0, yearOffset: 0 };
+}
+function saveMarket(market) {
+  try { localStorage.setItem(MARKET_KEY, JSON.stringify(market)); } catch { /* idem */ }
+}
+function marketKeyOf(clubId, scenarioId) { return `${clubId || "libre"}|${scenarioId}`; }
+
+function dossardsReady() {
+  if (!career) return false;
+  return career.vestiaire &&
+    career.vestiaire.dossardsValidatedSeason === career.season;
+}
+function jealousyLabel(v) {
+  if (v >= 70) return "🔥 vestiaire en ébullition";
+  if (v >= 45) return "😤 jalousies fortes";
+  if (v >= 25) return "👀 quelques jalousies";
+  if (v >= 10) return "🙂 légère tension";
+  return "😌 vestiaire serein";
+}
+function roleBadgesHtml(player) {
+  if (!career || !career.vestiaire) return "";
+  const v = career.vestiaire;
+  const badges = [];
+  if (v.captainKey === player.key) badges.push("©️ capitaine");
+  if (v.favoriteKey === player.key) badges.push("⭐ préféré du coach");
+  if (v.fkKey === player.key) badges.push("🎯 coups francs");
+  if (v.cornerKey === player.key) badges.push("🚩 corners");
+  if (v.penaltyKey === player.key) badges.push("🥅 penaltys");
+  if (v.fansFavoriteKey === player.key) badges.push("📣 chouchou des fans");
+  return badges.length ? `<br>${badges.join(" · ")}` : "";
+}
+function vestiaireSummaryHtml() {
+  if (!career) return "";
+  const v = career.vestiaire || {};
+  const styleT = findStyleTerrain(career.coachStyle && career.coachStyle.terrain);
+  const styleH = findStyleHors(career.coachStyle && career.coachStyle.horsTerrain);
+  const nameOf = (key) => {
+    const pl = (career.squad || []).find((x) => x.key === key);
+    return pl ? pl.name : null;
+  };
+  const owners = career.owners;
+  return `<section class="card">
+    <h2 style="margin-top:0">🗳️ Vestiaire & identité</h2>
+    <p style="margin:0">${styleT.icon} <strong>${esc(styleT.nom)}</strong> · ${styleH.icon} <strong>${esc(styleH.nom)}</strong><br>
+    <span class="club-meta">${esc(styleT.effet || styleT.desc || "")} ${esc(styleH.effet || styleH.desc || "")}</span></p>
+    <p class="club-meta" style="margin:8px 0 0">Jalousie : <strong>${Math.round(v.jealousy || 0)} %</strong> — ${jealousyLabel(v.jealousy || 0)}
+    ${nameOf(v.captainKey) ? ` · ©️ ${esc(nameOf(v.captainKey))}` : ""}
+    ${nameOf(v.favoriteKey) ? ` · ⭐ ${esc(nameOf(v.favoriteKey))}` : ""}
+    ${nameOf(v.fansFavoriteKey) ? ` · 📣 chouchou des fans : ${esc(nameOf(v.fansFavoriteKey))}` : ""}</p>
+    <div class="confidence"><div class="confidence-bar jealousy-bar" style="width:${Math.min(100, v.jealousy || 0)}%"></div></div>
+    ${dossardsReady() ? `<p class="club-meta" style="margin:8px 0 0">👕 Vrai 23 validé, dossards attribués pour la saison.</p>`
+      : `<p style="margin:8px 0 0">👕 <strong>Donne ton vrai 23 et ses dossards avant de jouer tes matchs.</strong></p>`}
+    ${career.contract ? `<p class="club-meta" style="margin:8px 0 0">📝 Contrat : ${esc(formatEUR(career.contract.salaireEUR))}/an · ${career.contract.annees} an${career.contract.annees > 1 ? "s" : ""} · budget garanti ${esc(formatEUR(career.contract.budgetGarantiEUR))} · pouvoir transferts : ${esc(career.contract.pouvoirTransferts)} · clause de départ ${esc(formatEUR(career.contract.clauseDepartEUR))}</p>` : ""}
+    ${owners ? `<p style="margin:10px 0 0">💰 <strong>${esc(owners.nom || findOwnerType(owners.type).nom)}</strong> — patience des propriétaires : <strong>${Math.round(owners.patience)} %</strong></p>
+    <div class="confidence"><div class="confidence-bar patience-bar" style="width:${Math.max(0, Math.min(100, owners.patience))}%"></div></div>
+    ${(owners.objectives || []).length ? `<p class="club-meta" style="margin:8px 0 0">Objectifs des propriétaires : ${owners.objectives.map((o) => `${esc(o.icon || "🎯")} ${esc(o.label)}`).join(" · ")}</p>` : ""}
+    ${owners.fired ? `<p style="margin:8px 0 0">🚪 <strong>Tu as été licencié.</strong> Cherche un nouveau club dans le Vestiaire, négocie ton contrat, ou simule une saison sur le marché.</p>` : ""}` : ""}
+    ${career.scenarioId === "mort" ? `<p class="club-meta" style="margin:8px 0 0">💀 Reconstruction : budget ${esc(formatEUR(career.mercato.budgetEUR || 0))} · ${Number(career.mercato.gpBalance || 0).toLocaleString("fr-FR")} GP de collection · billetterie cumulée ${esc(formatEUR(career.mercato.gateTotalEUR || 0))} · effectif ${career.squad.length} joueurs. Volontaires, vétérans, jeunes du centre et anciens prêtés t'attendent au mercato.</p>` : ""}
+    <div class="match-actions">
+      <a class="btn btn-ghost btn-small" href="#/vestiaire">🗳️ Vestiaire, dossards & votes</a>
+      <a class="btn btn-ghost btn-small" href="#/ceremonie">🎉 Vote du joueur du mois</a>
+    </div>
+  </section>`;
+}
+// Chouchou des fans : après quelques matchs, celui qui les a fait
+// vibrer (buts saisis par Dawells d'abord, sinon meilleur buteur de
+// l'équipe dans le classement vivant).
+async function updateFansFavorite() {
+  if (!career || playedThisSeason() < 3) return false;
+  const goals = new Map();
+  for (const m of seasonMatchesChronological()) {
+    for (const sc of parseScorersText(m.scorers)) {
+      const pl = (career.squad || []).find((x) =>
+        x.name.toLowerCase().includes(sc.name.toLowerCase()) ||
+        sc.name.toLowerCase().includes(x.name.toLowerCase()));
+      if (pl) goals.set(pl.key, (goals.get(pl.key) || 0) + sc.goals);
+    }
+  }
+  let best = null;
+  for (const [key, g] of goals) if (!best || g > best.g) best = { key, g };
+  if (!best && playersModule && career.world && career.world.round > 0) {
+    const { scorers } = computeScorers(career, playersModule, 1, career.world.round);
+    const mine = scorers.find((x) => x.clubId === career.club.clubId);
+    if (mine && (career.squad || []).some((x) => x.key === mine.key)) {
+      best = { key: mine.key, g: mine.goals };
+    }
+  }
+  if (best && career.vestiaire.fansFavoriteKey !== best.key) {
+    career.vestiaire.fansFavoriteKey = best.key;
+    career.vestiaire.fansFavoriteSinceRound = career.world ? career.world.round : playedThisSeason();
+    return true;
+  }
+  return false;
+}
+// Effets d'un match joué : billetterie (les fans aident, surtout dans
+// le parcours de la mort), patience des propriétaires, jalousie qui
+// s'apaise ou s'aggrave, prêts d'anciens qui décomptent, chouchou.
+async function applyMatchEffects(match) {
+  const messages = [];
+  const outcome = matchOutcome(match);
+  if (!outcome) return messages;
+  const { league } = myClubInfo();
+  if (match.venue !== "exterieur") {
+    const gate = gateReceiptsEUR(career, league, outcome);
+    if (gate > 0) {
+      career.mercato.budgetEUR = (career.mercato.budgetEUR || 0) + gate;
+      career.mercato.gateTotalEUR = (career.mercato.gateTotalEUR || 0) + gate;
+      if (career.mort) career.mort.gateTotalEUR = (career.mort.gateTotalEUR || 0) + gate;
+      messages.push(`🎟️ Billetterie : +${formatEUR(gate)}${career.scenarioId === "mort" ? " — les fans aident à payer la reconstruction" : ""}`);
+    }
+  }
+  const jealousyDelta = jealousyAfterMatch(career, outcome);
+  if (jealousyDelta) {
+    messages.push(jealousyDelta < 0
+      ? "😌 La victoire apaise les jalousies du vestiaire."
+      : "😤 La défaite aggrave les jalousies du vestiaire.");
+  }
+  if (career.owners && !career.owners.fired) {
+    const res = updateOwnerPatience(career, outcome, {});
+    messages.push(res.message);
+    if (res.fired) {
+      career.fired = true;
+      messages.push("🚪 Les propriétaires te licencient. Direction le marché des entraîneurs, dans le Vestiaire.");
+    }
+  }
+  // Prêts d'anciens (mort) : 10 matchs, puis ils repartent.
+  const leaving = [];
+  for (const pl of career.squad) {
+    if (pl.loanMatchesLeft !== null && pl.loanMatchesLeft !== undefined) {
+      pl.loanMatchesLeft -= 1;
+      if (pl.loanMatchesLeft <= 0) leaving.push(pl);
+    }
+  }
+  if (leaving.length) {
+    career.squad = career.squad.filter((pl) => !leaving.includes(pl));
+    messages.push(`↩️ Fin de prêt : ${leaving.map((pl) => pl.name).join(", ")} repart${leaving.length > 1 ? "ent" : ""} après 10 matchs.`);
+  }
+  if (await updateFansFavorite()) {
+    const fav = career.squad.find((x) => x.key === career.vestiaire.fansFavoriteKey);
+    if (fav) messages.push(`📣 Les fans ont leur chouchou : ${fav.name}, celui qui les a fait vibrer.`);
+  }
+  return messages;
+}
+
+
 /* ---------- Écrans ---------- */
 // Étape 9 : plus de redirection silencieuse. Les écrans qui exigent une
 // carrière expliquent pourquoi et mènent directement à la création.
@@ -799,12 +1017,14 @@ function viewHome() {
       : `<p class="lead" style="margin:0">Aucun match à venir. Ajoute ton prochain match à ton calendrier.</p>
          <div class="match-actions"><a class="btn btn-primary" href="#/calendrier">📅 Ajouter un match</a></div>`}
     </section>
+    ${vestiaireSummaryHtml()}
     ${missionsSummaryHtml()}
     ${worldSummaryHtml()}
     ${mercatoSummaryHtml()}
     <a class="btn btn-primary" href="#/calendrier">▶️ Continuer</a>
     <a class="btn btn-ghost" href="#/mercato">🔁 Mercato</a>
     <a class="btn btn-ghost" href="#/monde">🌍 Monde vivant</a>
+    <a class="btn btn-ghost" href="#/vestiaire">🗳️ Vestiaire, dossards & votes</a>
     <a class="btn btn-ghost" href="#/missions">🎯 Missions de la direction</a>
     <a class="btn btn-ghost" href="#/entraineurs">🧠 Entraîneurs eFootball</a>
     <a class="btn btn-ghost" href="#/ligues">🏆 Ligues eFootball</a>
@@ -819,6 +1039,7 @@ function viewCreate() {
     showToast(`Tu as déjà une carrière : ${career.club.name}. Supprime-la dans Réglages pour en créer une autre.`);
     location.hash = "#/accueil"; return;
   }
+  const market = loadMarket();
   let mode = "efootball"; // "efootball" | "libre"
   let color = CLUB_COLORS[0];
   let difficulty = "Pro";
@@ -828,7 +1049,15 @@ function viewCreate() {
   app.innerHTML = `
     <h1>Nouvelle carrière</h1>
     <p class="lead">Choisis un club des ligues eFootball — avec son nom du jeu, faux nom compris —
-    ou crée ton club libre. Tout pourra évoluer ensuite.</p>
+    ou crée ton club libre. Avant de signer, tu négocies ton contrat : salaire, années,
+    budget garanti, pouvoir sur les transferts, clause de départ. Si le club refuse tes
+    exigences, pas de renégociation avec lui : tu restes sur le marché.</p>
+    ${market.refused.length || market.simulatedSeasons ? `<section class="card">
+      <strong>🧳 Sur le marché des entraîneurs</strong>
+      <p class="club-meta" style="margin:6px 0">${market.refused.length} club${market.refused.length > 1 ? "s ont" : " a"} refusé tes exigences (renégociation impossible avec eux).
+      ${market.simulatedSeasons ? `Saisons simulées en attendant : ${market.simulatedSeasons}.` : ""}</p>
+      <button class="btn btn-ghost btn-small" id="f-sim-season" type="button">⏭️ Simuler une saison sur le marché</button>
+    </section>` : ""}
     <form id="create-form" class="card">
       <div class="field">
         <label for="f-manager">Ton nom de manager</label>
@@ -898,6 +1127,48 @@ function viewCreate() {
         </select>
       </div>
       <div class="field">
+        <label for="f-style-terrain">Ton style d'entraîneur sur le terrain</label>
+        <select id="f-style-terrain">
+          ${COACH_STYLES_TERRAIN.map((st) => `<option value="${st.id}">${st.icon} ${esc(st.nom)}</option>`).join("")}
+        </select>
+        <div class="hint" id="f-style-terrain-info"></div>
+      </div>
+      <div class="field">
+        <label for="f-style-hors">Ton style hors du terrain</label>
+        <select id="f-style-hors">
+          ${COACH_STYLES_HORS.map((st) => `<option value="${st.id}">${st.icon} ${esc(st.nom)}</option>`).join("")}
+        </select>
+        <div class="hint" id="f-style-hors-info"></div>
+      </div>
+      <div class="field" id="f-owner-field" hidden>
+        <label for="f-owner">Qui a racheté le club ?</label>
+        <select id="f-owner">
+          ${OWNER_TYPES.map((o) => `<option value="${o.id}">${o.icon} ${esc(o.nom)}</option>`).join("")}
+        </select>
+        <div class="hint" id="f-owner-info"></div>
+      </div>
+      <fieldset class="field contract-box">
+        <legend>📝 Négociation de contrat</legend>
+        <p class="hint" style="margin-top:0">Plus le club est prestigieux, plus les exigences et objectifs sont grands et les négociations dures.
+        La carrière commence seulement si un club te donne un contrat.</p>
+        <label for="f-salaire">Salaire annuel demandé (millions d'euros)</label>
+        <input id="f-salaire" type="number" inputmode="decimal" min="0" step="0.1">
+        <label for="f-annees" style="margin-top:10px">Années de contrat</label>
+        <input id="f-annees" type="number" inputmode="numeric" min="1" max="6" step="1">
+        <label for="f-budget-garanti" style="margin-top:10px">Budget mercato garanti (millions d'euros)</label>
+        <input id="f-budget-garanti" type="number" inputmode="decimal" min="0" step="1">
+        <label for="f-pouvoir" style="margin-top:10px">Pouvoir sur les transferts</label>
+        <select id="f-pouvoir">
+          <option value="total">Total : je décide de tout</option>
+          <option value="partage">Partagé avec la direction</option>
+          <option value="direction">La direction décide, je coache</option>
+        </select>
+        <label for="f-clause" style="margin-top:10px">Clause de départ (millions d'euros)</label>
+        <input id="f-clause" type="number" inputmode="decimal" min="0" step="1">
+        <div class="hint" id="f-contract-info"></div>
+        <button class="btn btn-ghost btn-small" id="f-contract-reasonable" type="button">Exigences raisonnables pour ce club</button>
+      </fieldset>
+      <div class="field">
         <label>Difficulté</label>
         <div class="segmented" id="f-difficulty">
           ${DIFFICULTIES.map((d) => `<button type="button" data-difficulty="${d}" aria-pressed="${d === difficulty}">${d}</button>`).join("")}
@@ -913,7 +1184,7 @@ function viewCreate() {
         <div id="f-preview"></div>
         <div><strong id="f-preview-name">Ton club</strong><div class="club-meta" id="f-preview-meta">Aperçu de l'écusson</div></div>
       </div>
-      <button class="btn btn-primary" type="submit">🚀 Créer ma carrière</button>
+      <button class="btn btn-primary" type="submit">📝 Proposer mon contrat au club</button>
     </form>`;
   let pathId = "";
   let coachId = null;
@@ -962,6 +1233,7 @@ function viewCreate() {
     const sc = findScenario(scenarioId);
     document.getElementById("f-scenario-info").textContent = sc.desc;
     trophyField.hidden = scenarioId !== "defi";
+    document.getElementById("f-owner-field").hidden = scenarioId !== "argent";
   };
   scenarioSelect.addEventListener("change", fillScenario);
   fillScenario();
@@ -1022,19 +1294,117 @@ function viewCreate() {
       difficulty = b.dataset.difficulty;
       app.querySelectorAll("[data-difficulty]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
     }));
+
+  // Étape 10 : style d'entraîneur, propriétaires, négociation de contrat.
+  const styleTerrainSelect = document.getElementById("f-style-terrain");
+  const styleHorsSelect = document.getElementById("f-style-hors");
+  const fillStyles = () => {
+    const t = findStyleTerrain(styleTerrainSelect.value);
+    const h = findStyleHors(styleHorsSelect.value);
+    document.getElementById("f-style-terrain-info").textContent =
+      `${t.desc || ""} Effet : ${t.effet || ""}`;
+    document.getElementById("f-style-hors-info").textContent =
+      `${h.desc || ""} Effet : ${h.effet || ""}`;
+  };
+  styleTerrainSelect.addEventListener("change", fillStyles);
+  styleHorsSelect.addEventListener("change", fillStyles);
+  fillStyles();
+  const ownerSelect = document.getElementById("f-owner");
+  const fillOwner = () => {
+    const o = findOwnerType(ownerSelect.value);
+    document.getElementById("f-owner-info").textContent =
+      `${o.desc || ""} Patience de départ : ${o.patienceStart} %.`;
+  };
+  ownerSelect.addEventListener("change", fillOwner);
+  fillOwner();
+  let contractTouched = false;
+  const contractClubLeague = () => {
+    if (mode === "efootball") {
+      const found = currentDataClub();
+      if (found) return { club: found.club, league: found.league, clubId: found.club.id };
+    }
+    return { club: { id: null, nom: clubInput.value.trim() || "Ton club", force: 2.5 },
+             league: { id: null, nom: "Club libre", division: 1 }, clubId: null };
+  };
+  const fillContract = (force = false) => {
+    if (contractTouched && !force) return;
+    const { club, league } = contractClubLeague();
+    const d = contractDemandsDefault(club, league, scenarioId);
+    document.getElementById("f-salaire").value = Math.round(d.salaireEUR / 100000) / 10;
+    document.getElementById("f-annees").value = d.annees;
+    document.getElementById("f-budget-garanti").value = Math.round(d.budgetGarantiEUR / 1000000);
+    document.getElementById("f-pouvoir").value = d.pouvoirTransferts;
+    document.getElementById("f-clause").value = Math.round(d.clauseDepartEUR / 1000000);
+    document.getElementById("f-contract-info").textContent =
+      `Exigences raisonnables pour ${club.nom} (${scenarioId === "mort" ? "budget 0 : salaire symbolique, promesses" : "selon prestige et scénario"}). Tu peux demander plus, mais un refus ferme la porte de ce club.`;
+  };
+  for (const id of ["f-salaire", "f-annees", "f-budget-garanti", "f-pouvoir", "f-clause"]) {
+    document.getElementById(id).addEventListener("input", () => { contractTouched = true; });
+    document.getElementById(id).addEventListener("change", () => { contractTouched = true; });
+  }
+  document.getElementById("f-contract-reasonable").addEventListener("click", () => {
+    contractTouched = false; fillContract(true);
+  });
+  leagueSelect.addEventListener("change", () => fillContract());
+  clubSelect.addEventListener("change", () => fillContract());
+  scenarioSelect.addEventListener("change", () => fillContract());
+  fillContract();
+  const simSeasonBtn = document.getElementById("f-sim-season");
+  if (simSeasonBtn) simSeasonBtn.addEventListener("click", () => {
+    market.simulatedSeasons += 1;
+    market.yearOffset += 1;
+    saveMarket(market);
+    showToast("⏭️ Une saison passe sur le marché. Les clubs qui t'ont refusé ne renégocieront toujours pas.");
+    render();
+  });
   document.getElementById("create-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const coach = pathId ? findCoach(coachId) : null;
+    // Étape 10 : négociation de contrat. Refus = pas de renégociation
+    // avec ce club, entraîneur sur le marché, carrière pas commencée.
+    const { club: contractClub, league: contractLeague, clubId: contractClubId } = contractClubLeague();
+    const refusedKey = marketKeyOf(contractClubId || contractClub.nom, scenarioId);
+    if (market.refused.includes(refusedKey)) {
+      showToast(`🚪 ${contractClub.nom} a déjà refusé tes exigences : renégociation impossible. Choisis un autre club ou simule une saison.`);
+      return;
+    }
+    const demands = {
+      salaireEUR: Math.round((Number(document.getElementById("f-salaire").value) || 0) * 1000000),
+      annees: Math.max(1, Math.min(6, Number(document.getElementById("f-annees").value) || 1)),
+      budgetGarantiEUR: Math.round((Number(document.getElementById("f-budget-garanti").value) || 0) * 1000000),
+      pouvoirTransferts: document.getElementById("f-pouvoir").value,
+      clauseDepartEUR: Math.round((Number(document.getElementById("f-clause").value) || 0) * 1000000),
+    };
+    const verdict = evaluateContract({
+      club: contractClub, league: contractLeague, scenarioId,
+      pathId: pathId || null, demands,
+    });
+    if (!verdict.accepted) {
+      market.refused.push(refusedKey);
+      saveMarket(market);
+      openSheet("🚪 Contrat refusé", `
+        <p class="lead"><strong>${esc(contractClub.nom)}</strong> refuse tes exigences.
+        Pas de renégociation avec ce club : tu restes sur le marché des entraîneurs.</p>
+        ${verdict.reasons.map((r) => `<p style="margin:6px 0">• ${esc(r)}</p>`).join("")}
+        <p class="club-meta">Prestige du club : ${verdict.prestige}/100. Choisis un autre club,
+        ajuste tes exigences pour lui, ou simule une saison en attendant.</p>
+        <button class="btn btn-primary" id="refused-ok" type="button">Retour au marché</button>`);
+      document.getElementById("refused-ok").addEventListener("click", () => { closeSheet(); render(); });
+      return;
+    }
     const base = {
       manager: document.getElementById("f-manager").value,
       difficulty,
-      seasonStartYear: Number(document.getElementById("f-season").value),
+      seasonStartYear: Number(document.getElementById("f-season").value) + (market.yearOffset || 0),
       pathId: pathId || null,
       coachId: coach ? coach.id : null,
       formation: coach ? coach.formation : null,
       playstyle: coach ? coach.styles[0] : null,
       scenarioId,
       trophyTarget: document.getElementById("f-trophy").value,
+      coachStyle: { terrain: styleTerrainSelect.value, horsTerrain: styleHorsSelect.value },
+      contract: { ...demands, signedSeason: 1, prestige: verdict.prestige },
+      ownerType: ownerSelect.value,
     };
     if (mode === "efootball") {
       const found = currentDataClub();
@@ -1045,12 +1415,13 @@ function viewCreate() {
       career = createCareer({ ...base, clubName: clubInput.value, color });
     }
     pendingClub = null;
+    saveMarket({ refused: [], simulatedSeasons: 0, yearOffset: 0 });
     ensureBudget();
     ensureWorld();
     await ensureSquad();
     await persist();
-    showToast(`Carrière créée : ${career.club.name} ⚽`);
-    location.hash = "#/calendrier";
+    showToast(`📝 Contrat signé avec ${career.club.name} ! Donne ton vrai 23 et tes dossards dans le Vestiaire avant de jouer.`);
+    location.hash = "#/vestiaire";
   });
 }
 
@@ -1083,6 +1454,7 @@ function scheduleRowHtml(match, journee, isNext) {
       <span class="schedule-team schedule-away"><strong>${esc(right.nom)}</strong>${right.crest}</span>
     </div>
     ${match.played && match.scorers ? `<div class="match-meta">⚽ ${esc(match.scorers)}</div>` : ""}
+    ${match.played && match.opponentScorers ? `<div class="match-meta">⚽ Adverses : ${esc(match.opponentScorers)}</div>` : ""}
     ${internationalClashHtml(match)}
     <div class="match-actions">
       ${match.played
@@ -1110,6 +1482,12 @@ function viewCalendar() {
     des autres équipes de ton championnat se dévoilent.
     Tous les ${ROUNDS_PER_MONTH} matchs, un mois passe : top 20 buteurs et passeurs actualisés, cérémonie du mois.</p>
     <p class="club-meta">${monthProgressHtml()} · ${playedCount} match${playedCount > 1 ? "s" : ""} joué${playedCount > 1 ? "s" : ""}</p>
+    ${career.fired ? `<section class="card"><strong>🚪 Tu as été licencié par les propriétaires.</strong>
+      <p class="club-meta" style="margin:6px 0">Tu ne peux plus jouer de matchs avec ce club. Cherche un nouveau club et négocie ton contrat dans le Vestiaire.</p>
+      <a class="btn btn-primary btn-small" href="#/vestiaire">🧳 Marché des entraîneurs</a></section>` : ""}
+    ${!dossardsReady() ? `<section class="card"><strong>👕 Vrai 23 et dossards à donner avant de jouer.</strong>
+      <p class="club-meta" style="margin:6px 0">Choisis tes 23, attribue chaque dossard (les joueurs suggèrent leur numéro préféré), ton capitaine, ton préféré et tes tireurs.</p>
+      <a class="btn btn-primary btn-small" href="#/vestiaire">🗳️ Aller au Vestiaire</a></section>` : ""}
     <button class="btn btn-primary" id="add-match" type="button">➕ Ajouter un match</button>
     ${chrono.length ? chrono.map((m, i) =>
       scheduleRowHtml(m, i + 1, next && m.id === next.id)).join("")
@@ -1219,6 +1597,7 @@ function matchFormSheet(existing, preset) {
       id: existing.id, played: existing.played,
       scoreFor: existing.scoreFor, scoreAgainst: existing.scoreAgainst,
       scorers: existing.scorers,
+      opponentScorers: existing.opponentScorers || "",
       worldApplied: existing.worldApplied, worldSeason: existing.worldSeason,
       worldRound: existing.worldRound, worldScoreFor: existing.worldScoreFor,
       worldScoreAgainst: existing.worldScoreAgainst,
@@ -1252,8 +1631,13 @@ function resultSheet(match) {
       ${side(match.opponent, "against")}
     </div>
     <div class="field">
-      <label for="r-scorers">Buteurs (optionnel)</label>
+      <label for="r-scorers">Tes buteurs (optionnel)</label>
       <input id="r-scorers" type="text" value="${esc(match.scorers)}" placeholder="Ex. Pépé 23', 67'">
+    </div>
+    <div class="field">
+      <label for="r-opp-scorers">Buteurs adverses (optionnel)</label>
+      <input id="r-opp-scorers" type="text" value="${esc(match.opponentScorers || "")}" placeholder="Ex. le jeune qui a marqué contre nous">
+      <div class="hint">Si un joueur adverse a marqué contre toi, écris-le : son compteur au classement des buteurs s'actualise tout de suite, avant la cérémonie mensuelle.</div>
     </div>
     <button class="btn btn-primary" id="r-save" type="button">✅ Valider le résultat</button>
     ${match.played ? `<button class="btn btn-ghost" id="r-unplay" type="button">Remettre en « à venir »</button>` : ""}
@@ -1268,6 +1652,18 @@ function resultSheet(match) {
     }));
   document.getElementById("r-cancel").addEventListener("click", closeSheet);
   document.getElementById("r-save").addEventListener("click", async () => {
+    // Étape 10 : pas de match avant le vrai 23 et ses dossards,
+    // et plus de match après un licenciement.
+    if (!match.played && career.fired) {
+      showToast("🚪 Tu as été licencié : cherche un nouveau club dans le Vestiaire.");
+      return;
+    }
+    if (!match.played && !dossardsReady()) {
+      closeSheet();
+      showToast("👕 Donne d'abord ton vrai 23 et ses dossards dans le Vestiaire.");
+      location.hash = "#/vestiaire";
+      return;
+    }
     const wasApplied = match.worldApplied && match.worldSeason === career.season;
     const oldResult = wasApplied ? {
       opponentClubId: match.worldOpponentClubId, venue: match.worldVenue,
@@ -1277,6 +1673,7 @@ function resultSheet(match) {
     match.scoreFor = scoreFor;
     match.scoreAgainst = scoreAgainst;
     match.scorers = document.getElementById("r-scorers").value.trim();
+    match.opponentScorers = document.getElementById("r-opp-scorers").value.trim();
     await ensureSquad();
     ensureWorld();
     if (wasApplied && (oldResult.scoreFor !== scoreFor || oldResult.scoreAgainst !== scoreAgainst)) {
@@ -1284,6 +1681,7 @@ function resultSheet(match) {
       match.worldScoreFor = scoreFor;
       match.worldScoreAgainst = scoreAgainst;
     }
+    const effectMessages = wasApplied ? [] : await applyMatchEffects(match);
     await persist();
     render();
     if (wasApplied) {
@@ -1292,7 +1690,7 @@ function resultSheet(match) {
     } else {
       // Étape 9 : fin de match — c'est maintenant, et seulement
       // maintenant, que les autres scores finaux se dévoilent.
-      await endMatchSheet(match);
+      await endMatchSheet(match, effectMessages);
     }
   });
   const unplay = document.getElementById("r-unplay");
@@ -1837,6 +2235,24 @@ async function viewMercato() {
       }).join("")}
     </section>` : ""}
 
+    ${career.scenarioId === "mort" ? `<h2>💀 Reconstruction du club détruit</h2>
+    <section class="card">
+      <p class="lead" style="margin-top:0">Budget <strong>0 €</strong> au départ, tous les joueurs sont partis.
+      Reconstruis avec des <strong>volontaires</strong> et des <strong>vétérans</strong> en salaire gratuit et promesses,
+      les <strong>jeunes du centre de formation</strong>, des joueurs de <strong>seconde zone</strong>,
+      des <strong>anciens prêtés pour 10 matchs</strong> et ta <strong>collection en GP</strong>.
+      Les fans aident à payer par leur présence au stade : la billetterie rentre à chaque match à domicile,
+      plus si les résultats montent. Situation actuelle : budget ${moneyHtml(m.budgetEUR)} ·
+      ${Number(m.gpBalance || 0).toLocaleString("fr-FR")} GP · billetterie cumulée ${esc(formatEUR(m.gateTotalEUR || 0))} ·
+      effectif ${career.squad.length}/23 minimum pour le vrai 23.</p>
+      <div class="match-actions">
+        <button class="btn btn-primary btn-small" id="mort-fill" type="button">✨ Recruter un groupe de volontaires jusqu'à 23</button>
+      </div>
+      <h3>🙋 Volontaires, vétérans, centre de formation, seconde zone</h3>
+      <div id="mort-pool"></div>
+      <h3>↩️ Anciens du club, prêtés 10 matchs</h3>
+      <div id="mort-loans"></div>
+    </section>` : ""}
     <h2>🧑‍🏫 Le staff technique te parle</h2>
     <section class="card">
       ${dirPos !== null ? `<p style="margin:0 0 8px">🎯 <strong>Priorité de la direction</strong> (missions en retard) :
@@ -1856,8 +2272,8 @@ async function viewMercato() {
     <h2>🎯 Mes cibles (${m.targets.length})</h2>
     ${m.targets.length ? `<section class="card club-list">
       ${m.targets.map((t) => mercatoRowHtml(mod, t, `
-        ${win.open ? (t.source === "collection"
-          ? `<button class="btn btn-primary btn-small" type="button" data-sign-collection="${esc(t.key)}">Signer</button>`
+        ${(win.open || (t.source === "collection" && career.squad.length < 23)) ? (t.source === "collection"
+          ? `<button class="btn btn-primary btn-small" type="button" data-sign-collection="${esc(t.key)}">${career.scenarioId === "mort" ? "Signer en GP" : "Signer"}</button>`
           : `<button class="btn btn-primary btn-small" type="button" data-negotiate="${esc(t.key)}">Négocier</button>`)
           : `<span class="club-meta">🔒 fenêtre fermée</span>`}
         <button class="btn btn-ghost btn-small" type="button" data-untarget="${esc(t.key)}">Retirer</button>`)).join("")}
@@ -1866,7 +2282,11 @@ async function viewMercato() {
     <h2>🃏 Puiser dans ta collection</h2>
     <section class="card">
       <p class="lead" style="margin:0 0 10px">Ajoute un joueur de tes cartes eFootball : tu le possèdes déjà,
-      sa signature ne coûte que 20 % de sa valeur pendant une fenêtre ouverte.</p>
+      ${career.scenarioId === "mort"
+        ? `dans le parcours de la mort, ses joueurs de base s'achètent en <strong>GP</strong> (solde : ${Number(m.gpBalance || 0).toLocaleString("fr-FR")} GP), même fenêtre fermée, pour reconstruire.`
+        : career.squad.length < 23
+          ? "sa signature ne coûte que 20 % de sa valeur, et tant que ton effectif n'a pas 23 joueurs tu peux signer ta collection même fenêtre fermée pour construire ton vrai 23."
+          : "sa signature ne coûte que 20 % de sa valeur pendant une fenêtre ouverte."}</p>
       <button class="btn btn-ghost" id="add-collection" type="button">➕ Ajouter un joueur de ma collection</button>
     </section>
 
@@ -1923,6 +2343,82 @@ async function viewMercato() {
   });
   bindMercatoActions(mod, [...m.targets, ...suggested.map((e) => snapshotOf(e))]);
   document.getElementById("add-collection").addEventListener("click", () => collectionFormSheet(mod));
+  // Étape 10 : reconstruction parcours de la mort.
+  const mortPoolEl = document.getElementById("mort-pool");
+  if (mortPoolEl) {
+    const pool = mortPool(`${career.id}-mort-${career.season}`,
+      (career.mort && career.mort.departed) || []);
+    const available = pool.filter((r) => !inMySquad(r.key));
+    const signMort = async (record) => {
+      const costGP = record.coutGP || 0;
+      if (costGP > (m.gpBalance || 0)) {
+        showToast(`Pas assez de GP : il faut ${costGP.toLocaleString("fr-FR")} GP`);
+        return;
+      }
+      m.gpBalance = (m.gpBalance || 0) - costGP;
+      career.squad.push({ ...record, transferListed: false, morale: 62,
+        salaryFree: true, shirtPreferred: null });
+      if (career.mort) {
+        career.mort.promises.push({ playerName: record.name,
+          promesse: record.promesse || "Salaire gratuit et promesse de prime si les résultats montent",
+          season: career.season });
+      }
+      await persist();
+      showToast(`💀 ${record.name} rejoint la reconstruction (${record.source})`);
+      render();
+    };
+    mortPoolEl.innerHTML = available.length ? `<section class="card club-list">
+      ${available.slice(0, 30).map((r) => `<div class="player-row static">
+        <span class="club-info"><strong>${esc(r.name)}</strong>
+        <small>${esc(mod.POSITIONS[r.pos].code)}${r.age ? ` · ${r.age} ans` : ""} · ${esc(r.source)} · ${r.coutGP ? `${Number(r.coutGP).toLocaleString("fr-FR")} GP` : "gratuit, salaire gratuit et promesse"}</small></span>
+        <span class="club-actions"><button class="btn btn-primary btn-small" type="button" data-mort-sign="${esc(r.key)}">Signer</button></span>
+      </div>`).join("")}</section>`
+      : `<p class="club-meta">Plus de volontaires disponibles pour l'instant.</p>`;
+    mortPoolEl.querySelectorAll("[data-mort-sign]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const record = available.find((r) => r.key === b.dataset.mortSign);
+        if (record) signMort(record);
+      }));
+    const loansEl = document.getElementById("mort-loans");
+    const departed = ((career.mort && career.mort.departed) || [])
+      .filter((pl) => !inMySquad(pl.key));
+    loansEl.innerHTML = departed.length ? `<section class="card club-list">
+      ${departed.slice(0, 15).map((pl) => `<div class="player-row static">
+        <span class="club-info"><strong>${esc(pl.name)}</strong>
+        <small>${esc(mod.POSITIONS[pl.pos].code)}${pl.age ? ` · ${pl.age} ans` : ""} · ancien du club, prêt 10 matchs</small></span>
+        <span class="club-actions"><button class="btn btn-ghost btn-small" type="button" data-mort-loan="${esc(pl.key)}">Prêter 10 matchs</button></span>
+      </div>`).join("")}</section>`
+      : `<p class="club-meta">Aucun ancien disponible en prêt.</p>`;
+    loansEl.querySelectorAll("[data-mort-loan]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        const pl = departed.find((x) => x.key === b.dataset.mortLoan);
+        if (!pl) return;
+        career.squad.push({ ...pl, source: "pret-ancien", transferListed: false,
+          loanMatchesLeft: 10, morale: 60 });
+        if (career.mort) career.mort.loansUsed += 1;
+        await persist();
+        showToast(`↩️ ${pl.name} revient en prêt pour 10 matchs`);
+        render();
+      }));
+    document.getElementById("mort-fill").addEventListener("click", async () => {
+      let added = 0;
+      for (const record of available) {
+        if (career.squad.length >= 23) break;
+        const costGP = record.coutGP || 0;
+        if (costGP > (m.gpBalance || 0)) continue;
+        m.gpBalance = (m.gpBalance || 0) - costGP;
+        career.squad.push({ ...record, transferListed: false, morale: 62,
+          salaryFree: true, shirtPreferred: null });
+        added++;
+      }
+      await persist();
+      showToast(added
+        ? `💀 ${added} volontaires signés. Effectif : ${career.squad.length}. Direction le Vestiaire pour le vrai 23.`
+        : "Aucun volontaire ajouté : effectif déjà à 23 ou GP insuffisants.");
+      render();
+    });
+  }
+
 
   app.querySelectorAll("[data-event]").forEach((b) =>
     b.addEventListener("click", async () => {
@@ -2007,12 +2503,26 @@ function bindMercatoActions(mod, records) {
     b.addEventListener("click", async () => {
       const record = career.mercato.targets.find((t) => t.key === b.dataset.signCollection);
       if (!record) return;
+      // Étape 10 : dans le parcours de la mort, les joueurs de base de
+      // ta collection s'achètent en GP, pas en euros.
+      if (career.scenarioId === "mort") {
+        const costGP = gpCostForCollection(record);
+        if ((career.mercato.gpBalance || 0) < costGP) {
+          showToast(`Pas assez de GP : il faut ${costGP.toLocaleString("fr-FR")} GP pour ce joueur de base`);
+          return;
+        }
+        career.mercato.gpBalance -= costGP;
+        await signPlayer(record, 0, "Ta collection 🃏 (GP)", record.shirt || null);
+        showToast(`🃏 ${record.name} signé en GP (${costGP.toLocaleString("fr-FR")} GP) !`);
+        render();
+        return;
+      }
       const fee = Math.round(playerValueEUR(record, myClubInfo().club, myClubInfo().league) * 0.2 / 100000) * 100000;
       if (career.mercato.budgetEUR < fee) {
         showToast(`Pas assez d'euros : il faut ${formatEUR(fee)} de frais de signature`);
         return;
       }
-      await signPlayer(record, fee, "Ta collection 🃏");
+      await signPlayer(record, fee, "Ta collection 🃏", record.shirt || null);
       showToast(`🃏 ${record.name} rejoint ton effectif depuis ta collection !`);
       render();
     });
@@ -2058,6 +2568,14 @@ function negotiationSheet(mod, record) {
             ${[0.7, 0.85, 1].map((f) => `<button type="button" class="chip" data-offer-frac="${f}">${Math.round(f * 100)} % du prix demandé</button>`).join("")}
           </div>
         </div>
+        <div class="field">
+          <label for="n-shirt">Dossard promis au joueur (optionnel, fait partie des négociations)</label>
+          <input id="n-shirt" type="number" inputmode="numeric" min="1" max="99"
+            placeholder="Ex. ${record.shirt || 10} — son numéro préféré${record.shirt ? ` : ${record.shirt}` : ""}">
+          <div class="hint">${playerMatchesStyle(record, career.coachStyle && career.coachStyle.terrain)
+            ? "🎯 C'est ton profil préféré : il pousse pour venir chez toi, négociation plus facile."
+            : "Promettre son numéro préféré aide à le convaincre et booste son moral à la signature."}</div>
+        </div>
         <button class="btn btn-primary" id="n-send" type="button">📨 Envoyer l'offre</button>
         <button class="btn btn-ghost" id="n-close" type="button">Plus tard</button>`}`);
     document.getElementById("n-close").addEventListener("click", closeSheet);
@@ -2071,14 +2589,17 @@ function negotiationSheet(mod, record) {
       const offer = Math.round((Number(document.getElementById("n-offer").value) || 0) * 1000000 / 100000) * 100000;
       if (offer <= 0) { showToast("Entre une offre en millions d'euros"); return; }
       if (offer > m.budgetEUR) { showToast(`Pas assez d'euros : ton budget est de ${formatEUR(m.budgetEUR)}`); return; }
+      const promisedShirt = Number(document.getElementById("n-shirt")?.value) || null;
       const verdict = evaluateOffer({
         offerEUR: offer, player: record, sellerClub, sellerLeague,
         buyerClub: myClub, buyerLeague: myLeague,
         attempts: nego.attempts, phase: win.phase,
+        styleBonus: styleRecruitmentBonus(career, record) +
+          (promisedShirt && promisedShirt === record.shirt ? 0.02 : 0),
       });
       nego.attempts += 1;
       if (verdict.outcome === "accepte") {
-        await signPlayer(record, offer, sellerClub.nom);
+        await signPlayer(record, offer, sellerClub.nom, promisedShirt);
         closeSheet();
         showToast(`✅ ${record.name} signe chez toi pour ${formatEUR(offer)} !`);
         render();
@@ -2096,7 +2617,7 @@ function negotiationSheet(mod, record) {
         acceptBtn.type = "button";
         acceptBtn.textContent = `✅ Accepter leur contre-proposition : ${formatEUR(verdict.counterEUR)}`;
         acceptBtn.addEventListener("click", async () => {
-          await signPlayer(record, verdict.counterEUR, sellerClub.nom);
+          await signPlayer(record, verdict.counterEUR, sellerClub.nom, promisedShirt);
           closeSheet();
           showToast(`✅ ${record.name} signe chez toi pour ${formatEUR(verdict.counterEUR)} !`);
           render();
@@ -2191,7 +2712,7 @@ async function viewMySquad() {
           <div class="player-row static">
             ${playerAvatarHtml(player, myClub, player.leagueId, 52)}
             <span class="club-info"><strong>${player.shirt ? `<span class="shirt-no">${player.shirt}</span> ` : ""}${esc(player.name)}${player.transferListed ? " 🏷️" : ""}</strong>
-            <small>${player.source === "collection" ? "🃏 Ta collection" : player.source === "recrue" ? "↙️ Recrue" : esc(myClub.nom)}${playerMetaText(player) ? ` · ${esc(playerMetaText(player))}` : ""}${player.fatigue ? ` · 🌍 fatigue sélection ${player.fatigue} %` : ""}${player.injuredUntilRound && career.world && player.injuredUntilRound > career.world.round ? " · 🚑 blessé (sélection)" : ""}${player.unavailableReason ? ` · 🚫 indisponible (${esc(player.unavailableReason)}, jusqu'au ${esc(player.unavailableUntilDate)})` : ""}${player.moodValue ? ` · 💭 humeur ${esc(player.moodLabel || "")}` : ""}<br>
+            <small>${player.source === "collection" ? "🃏 Ta collection" : player.source === "recrue" ? "↙️ Recrue" : player.source === "pret-ancien" ? `↩️ Ancien prêté (${player.loanMatchesLeft ?? 10} matchs)` : player.salaryFree ? "🙋 Salaire gratuit et promesse" : esc(myClub.nom)} · moral ${Math.round(player.morale ?? 55)} %${roleBadgesHtml(player)}${playerMetaText(player) ? ` · ${esc(playerMetaText(player))}` : ""}${player.fatigue ? ` · 🌍 fatigue sélection ${player.fatigue} %` : ""}${player.injuredUntilRound && career.world && player.injuredUntilRound > career.world.round ? " · 🚑 blessé (sélection)" : ""}${player.unavailableReason ? ` · 🚫 indisponible (${esc(player.unavailableReason)}, jusqu'au ${esc(player.unavailableUntilDate)})` : ""}${player.moodValue ? ` · 💭 humeur ${esc(player.moodLabel || "")}` : ""}<br>
             Valeur ${esc(formatEUR(playerValueEUR(player, myClub, myLeague)))}</small></span>
             <span class="pos-chips">${positionChipsHtml(mod, player)}</span>
             <span class="club-actions">
@@ -2403,7 +2924,7 @@ function viewSettings() {
       <small>Efface définitivement ${esc(career.club.name)} et tout son calendrier de cet appareil.</small>
       <button class="btn btn-danger" id="s-delete" type="button">🗑️ Supprimer la carrière</button>
     </section>` : ""}
-    <p class="lead" style="text-align:center">iFutiball — Master League · Étape 9</p>`;
+    <p class="lead" style="text-align:center">iFutiball — Master League · Étape 10</p>`;
   const exp = document.getElementById("s-export");
   if (exp) exp.addEventListener("click", () => {
     const blob = new Blob([exportCareerJson(career, customPortraits)], { type: "application/json" });
@@ -2551,6 +3072,53 @@ function topScorersHtml(award, kind) {
     }).join("")}
   </section>`;
 }
+
+function votesHtml(award) {
+  if (!award || !award.votes) return "";
+  const block = (title, b, kind) => {
+    if (!b) return "";
+    const voix = b.voix || {};
+    const row = (icon, label, v) => v
+      ? `<p style="margin:6px 0">${icon} <strong>${esc(label)}</strong> : ${esc(v.name)}<br><small class="club-meta">${esc(v.raison || "")}</small></p>` : "";
+    const counts = {};
+    for (const v of Object.values(voix)) if (v && v.key) counts[v.key] = (counts[v.key] || 0) + 1;
+    if (b.entraineur && b.entraineur.key) counts[b.entraineur.key] = (counts[b.entraineur.key] || 0) + 1;
+    return `<section class="card">
+      <h3 style="margin-top:0">${esc(title)}</h3>
+      <p class="club-meta" style="margin-top:0">5 voix à égalité : entraîneur, vestiaire, direction, fans, presse. Ton vote ne compte pas plus que les autres.</p>
+      ${row("👥", "Vestiaire", voix.vestiaire)}
+      ${row("👔", "Direction", voix.direction)}
+      ${row("📣", "Fans (sur les réseaux)", voix.fans)}
+      ${row("📰", "Presse", voix.presse)}
+      ${b.entraineur ? row("🧠", "Toi, l'entraîneur", b.entraineur)
+        : `<div class="field"><label for="vote-${kind}">🧠 Ton vote d'entraîneur</label>
+           <select id="vote-${kind}">
+             ${(b.candidates || []).map((c) => `<option value="${esc(c.key)}">${esc(c.name)}${c.clubId && clubAnywhere(c.clubId) ? ` (${esc(clubAnywhere(c.clubId).club.nom)})` : ""} — ${c.goals || 0} ⚽ ${c.assists || 0} 🎯 sur le mois</option>`).join("")}
+           </select></div>`}
+      ${b.winner ? `<p style="margin:8px 0 0">🏆 <strong>Lauréat : ${esc(b.winner.name)}</strong> (${counts[b.winner.key] || 0} voix sur 5)</p>` : ""}
+    </section>`;
+  };
+  const pending = award.votes && !award.votesApplied;
+  return `<h2>🗳️ Vote du joueur du mois — ${esc(award.monthNom)}</h2>
+    ${block("⭐ Joueur du mois de ton équipe", award.votes.team, "team")}
+    ${block("🌍 Joueur du mois du championnat (vote général)", award.votes.general, "general")}
+    <p class="club-meta">Au vote général, tu peux voter pour un joueur d'une autre équipe que tu as affrontée si tu trouves qu'il le mérite. Tout le monde peut avoir la même préférence, c'est normal. Attention : favoriser toujours le même sans le mériter crée de la jalousie ; les bons résultats l'apaisent, les mauvais l'aggravent.</p>
+    ${pending ? `<button class="btn btn-primary" id="vote-submit" type="button">🗳️ Voter (2 votes)</button>` : ""}`;
+}
+function liveTopHtml(mod) {
+  // Classement vivant : actualisé à chaque saisie, y compris le but
+  // d'un adversaire écrit par Dawells. La cérémonie mensuelle reste
+  // le moment officiel des votes et des récompenses.
+  if (!career.world || career.world.round < 1 || !mod) return "";
+  const { scorers, assisters } = computeScorers(career, mod, 1, career.world.round);
+  if (!scorers.length) return "";
+  const fake = { topScorers: scorers.slice(0, 20), topAssists: assisters.slice(0, 20) };
+  return `<h2>⚽ Top 20 des buteurs — classement vivant, journée ${career.world.round}</h2>
+    <p class="club-meta">Actualisé tout de suite à chaque résultat saisi, y compris les buteurs adverses que tu écris et les jeunes à 2-3 buts. Le vote et la cérémonie restent mensuels, tous les ${ROUNDS_PER_MONTH} matchs.</p>
+    ${topScorersHtml(fake)}
+    <h2>🎯 Top 20 des passeurs — classement vivant</h2>
+    ${topScorersHtml(fake, "assists")}`;
+}
 async function viewCeremony() {
   if (!career) { viewNeedCareer("🎉 Cérémonie du mois", "Tous les 5 matchs, un mois passe dans ta carrière : meilleurs buteurs actualisés et récompenses du mois."); return; }
   ensureWorld();
@@ -2572,7 +3140,9 @@ async function viewCeremony() {
     ${latest ? `
     <h2>🏆 ${esc(latest.monthNom)} · saison ${esc(seasonLabel({ ...career, season: latest.season }))}</h2>
     <p class="club-meta">Championnat : ${esc(latest.leagueNom)} · cérémonie à la journée ${latest.round}</p>
-    ${awardPlayerHtml(mod, latest, latest.player, "Joueur du mois", "⭐")}
+    ${awardPlayerHtml(mod, latest, latest.player, latest.votesApplied ? "Joueur du mois du championnat (vote général)" : "Meilleur buteur du mois (vote en attente)", "⭐")}
+    ${latest.teamPlayer ? awardPlayerHtml(mod, latest, latest.teamPlayer, "Joueur du mois de ton équipe", "🏠") : ""}
+    ${votesHtml(latest)}
     ${awardPlayerHtml(mod, latest, latest.young, "Jeune joueur du mois (21 ans et moins)", "🌱")}
     ${latest.coach ? `<section class="card award-card">
       <p class="award-title">🧠 Entraîneur du mois</p>
@@ -2586,7 +3156,8 @@ async function viewCeremony() {
         ${clubAnywhere(latest.coach.clubId) ? dataCrestHtml(clubAnywhere(latest.coach.clubId).club, 56) : ""}
       </div>
     </section>` : ""}
-    <h2>⚽ Top 20 des buteurs — actualisé à la journée ${latest.round}</h2>
+    ${liveTopHtml(mod)}
+    <h2>⚽ Top 20 des buteurs — cérémonie de la journée ${latest.round}</h2>
     ${topScorersHtml(latest)}
     <h2>🎯 Top 20 des passeurs — actualisé à la journée ${latest.round}</h2>
     ${topScorersHtml(latest, "assists")}
@@ -2594,7 +3165,8 @@ async function viewCeremony() {
     à la fin de ton ${nextCeremonyRound(career.world.round) - career.world.round}e prochain match.</p>`
     : `<section class="card empty">Pas encore de cérémonie : la première aura lieu à la journée
        ${ROUNDS_PER_MONTH}, après ton ${ROUNDS_PER_MONTH}e match. Encore
-       <strong>${ROUNDS_PER_MONTH - career.world.round} match${ROUNDS_PER_MONTH - career.world.round > 1 ? "s" : ""}</strong> à jouer.</section>`}
+       <strong>${ROUNDS_PER_MONTH - career.world.round} match${ROUNDS_PER_MONTH - career.world.round > 1 ? "s" : ""}</strong> à jouer.</section>
+    ${liveTopHtml(mod)}`}
     ${history.length ? `<h2>🏛️ Lauréats des mois passés</h2>
     <section class="card">${history.map((a) => `
       <p style="margin:8px 0"><strong>${esc(a.monthNom)}</strong>
@@ -2607,10 +3179,25 @@ async function viewCeremony() {
       <a class="btn btn-ghost btn-small" href="#/calendrier">📅 Mon calendrier</a>
       <a class="btn btn-ghost btn-small" href="#/monde">🌍 Monde vivant</a>
     </div>`;
+  const voteBtn = document.getElementById("vote-submit");
+  if (voteBtn && latest) voteBtn.addEventListener("click", async () => {
+    const teamKey = document.getElementById("vote-team")?.value;
+    const generalKey = document.getElementById("vote-general")?.value;
+    if (!teamKey || !generalKey) { showToast("Choisis tes deux votes"); return; }
+    const res = applyCoachVote(career, latest, teamKey, generalKey,
+      latest.periodTeam || { points: 0, wins: 0, draws: 0, losses: 0 });
+    await persist();
+    render();
+    showToast(res.messages && res.messages.length
+      ? res.messages[0] : "🗳️ Votes enregistrés");
+    if (res.messages && res.messages.length > 1) {
+      setTimeout(() => showToast(res.messages[1]), 2600);
+    }
+  });
 }
 // Fin de match : ton score, puis les scores finaux des autres
 // équipes de ton championnat — dévoilés uniquement maintenant.
-async function endMatchSheet(match) {
+async function endMatchSheet(match, effectMessages = []) {
   ensureWorld();
   const world = career.world;
   const added = await ensureMonthlyAwards();
@@ -2625,7 +3212,9 @@ async function endMatchSheet(match) {
     <p class="lead" style="text-align:center;font-size:1.15rem">
       <strong>${esc(career.club.name)} ${match.scoreFor}–${match.scoreAgainst} ${esc(match.opponent)}</strong><br>
       ${o === "V" ? "Victoire ! 🎉" : o === "N" ? "Match nul" : "Défaite… on repart au travail"}
-      ${match.scorers ? `<br>⚽ ${esc(match.scorers)}` : ""}</p>
+      ${match.scorers ? `<br>⚽ ${esc(match.scorers)}` : ""}
+      ${match.opponentScorers ? `<br>⚽ Adverses : ${esc(match.opponentScorers)} — compteur de buteur actualisé tout de suite` : ""}</p>
+    ${effectMessages.length ? `<section class="card">${effectMessages.map((m) => `<p style="margin:6px 0">${esc(m)}</p>`).join("")}</section>` : ""}
     <p class="club-meta" style="text-align:center">${monthProgressHtml()}
       ${pos ? `<br>📊 Tu es <strong>${pos.rank}e</strong> de ton championnat (${pos.points} pts)` : ""}</p>
     ${others.length ? `<h3>📋 Les autres scores finaux de la journée ${world.round}</h3>
@@ -2639,8 +3228,8 @@ async function endMatchSheet(match) {
     <p class="club-meta">Scores finaux uniquement, dévoilés à la fin de ton match — comme dans My League, mais en mieux.</p>`
     : `<p class="club-meta">Pas d'autres résultats à dévoiler pour cette journée.</p>`}
     ${ceremonyDue ? `<p class="lead">🎉 <strong>Un mois vient de passer !</strong>
-      Buteurs actualisés, joueur, jeune joueur et entraîneur du mois t'attendent.</p>
-      <a class="btn btn-primary" href="#/ceremonie" id="end-ceremony">🎉 Voir la cérémonie du mois</a>` : ""}
+      Buteurs actualisés, vote du joueur du mois à 5 voix, jeune joueur et entraîneur du mois t'attendent. À toi de voter, entraîneur.</p>
+      <a class="btn btn-primary" href="#/ceremonie" id="end-ceremony">🗳️ Voter et voir la cérémonie</a>` : ""}
     <a class="btn btn-ghost" href="#/monde" id="end-world">🌍 Classements et monde vivant</a>
     <button class="btn btn-ghost" id="end-close" type="button">Retour au calendrier</button>`);
   document.getElementById("end-close").addEventListener("click", closeSheet);
@@ -2909,6 +3498,17 @@ async function viewSeasonReview() {
     m.ownerTargetPos = null;
     m.fanPromisePos = null;
     m.fans = Math.round(m.fans + (55 - m.fans) * 0.3);
+    // Étape 10 : nouvelle saison = dossards librement modifiables au
+    // début, vrai 23 à revalider, contrat qui décompte, patience des
+    // propriétaires partiellement restaurée, jalousie qui retombe.
+    career.vestiaire.dossardsValidatedSeason = null;
+    career.vestiaire.jealousy = Math.round((career.vestiaire.jealousy || 0) * 0.4);
+    if (career.contract && career.contract.annees > 1) career.contract.annees -= 1;
+    if (career.owners && !career.owners.fired) {
+      career.owners.patience = Math.min(100, career.owners.patience + 25);
+      const { club: oc, league: ol } = myClubInfo();
+      career.owners.objectives = ownerObjectives(oc, ol, career.owners.type);
+    }
     renewMissions(career);
     seasonReviewConfirmed = false;
     seasonValidateBusy = false;
@@ -2917,6 +3517,340 @@ async function viewSeasonReview() {
     location.hash = "#/monde";
     render();
   });
+}
+
+
+/* ---------- Vestiaire (étape 10) ---------- */
+// Préféré, capitaine, tireurs, dossards et vrai 23, jalousie,
+// relations, style, contrat, propriétaires, marché après licenciement.
+async function viewVestiaire() {
+  if (!career) { viewNeedCareer("🗳️ Vestiaire", "Ton vestiaire, tes dossards, ton capitaine et les votes du joueur du mois vivent dans ta carrière."); return; }
+  ensureBudget();
+  if (!playersModule) {
+    app.innerHTML = playersLoadingHtml("🗳️ Vestiaire");
+    bindPlayersRetry();
+    ensurePlayers().then(() => { if (location.hash.startsWith("#/vestiaire")) render(); });
+    return;
+  }
+  const mod = playersModule;
+  await ensureSquad();
+  if (location.hash && !location.hash.startsWith("#/vestiaire")) return;
+  ensureWorld();
+  const v = career.vestiaire;
+  const squad = [...career.squad].sort((a, b) =>
+    a.pos - b.pos || (a.shirt || 99) - (b.shirt || 99) || a.name.localeCompare(b.name));
+  const options = (selected) => `<option value="">— à choisir —</option>` +
+    squad.map((pl) => `<option value="${esc(pl.key)}" ${pl.key === selected ? "selected" : ""}>${esc(pl.name)} (${esc(mod.POSITIONS[pl.pos].code)}${pl.age ? `, ${pl.age} ans` : ""})</option>`).join("");
+  const taken = new Set(squad.map((pl) => pl.shirt).filter(Boolean));
+  const freeShirtChange = playedThisSeason() === 0 || !dossardsReady();
+  app.innerHTML = `
+    <h1>🗳️ Vestiaire</h1>
+    <p class="lead">Tes choix d'entraîneur vivent ici : joueur préféré, capitaine, tireurs,
+    dossards et vrai 23. Ils peuvent créer de la jalousie — les bons résultats l'apaisent,
+    les mauvais l'aggravent.</p>
+    ${vestiaireSummaryHtml()}
+    ${career.fired ? `<section class="card">
+      <h2 style="margin-top:0">🧳 Marché des entraîneurs</h2>
+      <p class="lead" style="margin-top:0">Tu as été licencié. Choisis un nouveau club et un scénario,
+      négocie ton contrat. Si le club refuse, pas de renégociation avec lui : tu peux simuler une saison.</p>
+      <div class="field"><label for="job-league">Ligue</label>
+        <select id="job-league">${[1, 2].map((div) => `<optgroup label="${div === 1 ? "Premières divisions" : "Deuxièmes divisions"}">
+          ${leaguesByDivision(div).map((l) => `<option value="${l.id}">${esc(l.nom)} — ${esc(l.pays)}</option>`).join("")}</optgroup>`).join("")}</select></div>
+      <div class="field"><label for="job-club">Club</label><select id="job-club"></select></div>
+      <div class="field"><label for="job-scenario">Scénario</label>
+        <select id="job-scenario">${SCENARIOS.map((sc) => `<option value="${sc.id}">${sc.icon} ${esc(sc.nom)}</option>`).join("")}</select></div>
+      <div class="field" id="job-owner-field" hidden><label for="job-owner">Propriétaires</label>
+        <select id="job-owner">${OWNER_TYPES.map((o) => `<option value="${o.id}">${o.icon} ${esc(o.nom)}</option>`).join("")}</select></div>
+      <div class="field"><label for="job-salaire">Salaire annuel demandé (M€)</label>
+        <input id="job-salaire" type="number" inputmode="decimal" min="0" step="0.1"></div>
+      <div class="field"><label for="job-annees">Années de contrat</label>
+        <input id="job-annees" type="number" inputmode="numeric" min="1" max="6"></div>
+      <div class="field"><label for="job-budget">Budget garanti (M€)</label>
+        <input id="job-budget" type="number" inputmode="decimal" min="0" step="1"></div>
+      <div class="field"><label for="job-pouvoir">Pouvoir sur les transferts</label>
+        <select id="job-pouvoir"><option value="total">Total</option><option value="partage">Partagé</option><option value="direction">Direction</option></select></div>
+      <div class="field"><label for="job-clause">Clause de départ (M€)</label>
+        <input id="job-clause" type="number" inputmode="decimal" min="0" step="1"></div>
+      <button class="btn btn-primary" id="job-apply" type="button">📝 Proposer mon contrat</button>
+      <button class="btn btn-ghost" id="job-sim" type="button">⏭️ Simuler une saison sur le marché</button>
+    </section>` : ""}
+    <section class="card">
+      <h2 style="margin-top:0">⭐ Tes choix dans le vestiaire</h2>
+      <p class="club-meta" style="margin-top:0">À refaire à chaque nouvelle équipe. Cumuler préféré + capitaine + tireurs sur le même joueur fait monter la jalousie.</p>
+      <div class="field"><label for="role-favorite">⭐ Joueur préféré du coach</label>
+        <select id="role-favorite">${options(v.favoriteKey)}</select></div>
+      <div class="field"><label for="role-captain">©️ Capitaine</label>
+        <select id="role-captain">${options(v.captainKey)}</select></div>
+      <div class="field"><label for="role-fk">🎯 Tireur de coups francs</label>
+        <select id="role-fk">${options(v.fkKey)}</select></div>
+      <div class="field"><label for="role-corner">🚩 Tireur de corners</label>
+        <select id="role-corner">${options(v.cornerKey)}</select></div>
+      <div class="field"><label for="role-penalty">🥅 Tireur de penaltys</label>
+        <select id="role-penalty">${options(v.penaltyKey)}</select></div>
+      <button class="btn btn-primary" id="roles-save" type="button">Valider mes choix</button>
+      <p class="club-meta">Jalousie actuelle : <strong>${Math.round(v.jealousy || 0)} %</strong> — ${jealousyLabel(v.jealousy || 0)}</p>
+    </section>
+    <h2>👕 Dossards et vrai 23</h2>
+    <section class="card">
+      <p class="lead" style="margin-top:0">${dossardsReady()
+        ? "Vrai 23 validé pour la saison. En cours de saison, un changement de dossard passe par une demande à la direction ; au début de la saison suivante, changements libres."
+        : "Impossible de commencer tes matchs avant d'avoir donné ton vrai 23, chacun avec son dossard. Chaque joueur suggère son numéro préféré, cohérent avec son poste : tu peux l'ignorer, son moral prendra un petit coup, sans gravité si l'équipe a de bons résultats. Le 10 à un défenseur ? La direction réagira."}</p>
+      <div class="match-actions">
+        <button class="btn btn-ghost btn-small" id="dossards-auto" type="button">✨ Remplir automatiquement (23 + numéros préférés)</button>
+      </div>
+      <p class="club-meta" id="dossards-count"></p>
+      <div id="dossards-list">
+      ${squad.map((pl) => {
+        const preferred = pl.shirtPreferred || pl.shirt || suggestedShirt(pl, taken);
+        const coherence = pl.shirt ? shirtCoherence(pl, pl.shirt) : null;
+        const relation = Math.round(v.relations[pl.key] || 0);
+        return `<div class="dossard-row" data-player="${esc(pl.key)}">
+          <label class="check-row" style="flex:1">
+            <input type="checkbox" data-vrai23="${esc(pl.key)}" ${(v.vrai23 || []).includes(pl.key) ? "checked" : ""}>
+            <span><strong>${esc(pl.name)}</strong>
+            <small class="club-meta">${esc(mod.POSITIONS[pl.pos].code)}${pl.age ? ` · ${pl.age} ans` : ""} · préfère le ${preferred} · moral ${Math.round(pl.morale ?? 55)} % · relation coach ${relation > 0 ? "+" : ""}${relation}${playerMatchesStyle(pl, career.coachStyle && career.coachStyle.terrain) ? " · 🎯 ton profil" : ""}${roleBadgesHtml(pl)}</small></span>
+          </label>
+          <input type="number" inputmode="numeric" min="1" max="99" data-shirt="${esc(pl.key)}"
+            value="${pl.shirt || ""}" placeholder="${preferred}" aria-label="Dossard de ${esc(pl.name)}">
+          ${coherence && coherence.niveau !== "parfait" && coherence.niveau !== "coherent"
+            ? `<small class="club-meta" style="flex-basis:100%">${coherence.niveau === "scandale" ? "🚨" : "👀"} ${esc(coherence.message)}</small>` : ""}
+          ${dossardsReady() && !freeShirtChange
+            ? `<button class="btn btn-ghost btn-small" type="button" data-shirt-request="${esc(pl.key)}">Demander à la direction</button>` : ""}
+        </div>`;
+      }).join("") || `<p class="club-meta">Effectif vide : recrute d'abord au mercato${career.scenarioId === "mort" ? " (volontaires, vétérans, jeunes du centre, anciens prêtés, collection en GP)" : ""}.</p>`}
+      </div>
+      <button class="btn btn-primary" id="dossards-validate" type="button">✅ Valider mon vrai 23 et ses dossards</button>
+    </section>
+    <section class="card">
+      <h2 style="margin-top:0">🎭 Ton identité d'entraîneur</h2>
+      <p style="margin:0">${findStyleTerrain(career.coachStyle && career.coachStyle.terrain).icon}
+      <strong>${esc(findStyleTerrain(career.coachStyle && career.coachStyle.terrain).nom)}</strong> ·
+      ${findStyleHors(career.coachStyle && career.coachStyle.horsTerrain).icon}
+      <strong>${esc(findStyleHors(career.coachStyle && career.coachStyle.horsTerrain).nom)}</strong></p>
+      <p class="club-meta">Les joueurs de ton profil te respectent plus, signent plus facilement et ton vote pour eux passe mieux dans le vestiaire. Ton style hors terrain module la jalousie, les fans et la direction.</p>
+      <div class="match-actions">
+        <a class="btn btn-ghost btn-small" href="#/ceremonie">🗳️ Vote du joueur du mois</a>
+        <a class="btn btn-ghost btn-small" href="#/mon-effectif">👥 Mon effectif</a>
+        <a class="btn btn-ghost btn-small" href="#/mercato">🔁 Mercato</a>
+      </div>
+    </section>`;
+
+  const updateCount = () => {
+    const n = app.querySelectorAll("[data-vrai23]:checked").length;
+    const el = document.getElementById("dossards-count");
+    if (el) el.textContent = `Vrai 23 : ${n}/23 sélectionnés`;
+  };
+  updateCount();
+  app.querySelectorAll("[data-vrai23]").forEach((c) =>
+    c.addEventListener("change", updateCount));
+
+  document.getElementById("roles-save").addEventListener("click", async () => {
+    const choices = {
+      favoriteKey: document.getElementById("role-favorite").value || null,
+      captainKey: document.getElementById("role-captain").value || null,
+      fkKey: document.getElementById("role-fk").value || null,
+      cornerKey: document.getElementById("role-corner").value || null,
+      penaltyKey: document.getElementById("role-penalty").value || null,
+    };
+    const res = applyRoleChoices(career, choices);
+    v.setupClubId = career.club.clubId;
+    await persist();
+    render();
+    showToast(res.messages && res.messages.length
+      ? res.messages[0] : "⭐ Choix du vestiaire enregistrés");
+  });
+
+  document.getElementById("dossards-auto").addEventListener("click", async () => {
+    // 23 premiers par ligne d'équipe, numéros préférés ou suggérés.
+    const linesOrder = { Gardiens: 0, Défense: 1, Milieu: 2, Attaque: 3 };
+    const sorted = [...career.squad].sort((a, b) =>
+      (linesOrder[mod.POSITIONS[a.pos].line] - linesOrder[mod.POSITIONS[b.pos].line]) ||
+      (a.shirt || 99) - (b.shirt || 99));
+    const chosen = sorted.slice(0, 23);
+    v.vrai23 = chosen.map((pl) => pl.key);
+    const used = new Set();
+    for (const pl of chosen) {
+      const preferred = pl.shirtPreferred || pl.shirt;
+      if (preferred && !used.has(preferred)) pl.shirt = preferred;
+      else pl.shirt = suggestedShirt(pl, used);
+      used.add(pl.shirt);
+      if (!pl.shirtPreferred) pl.shirtPreferred = pl.shirt;
+    }
+    await persist();
+    render();
+    showToast(chosen.length >= 23
+      ? "✨ Vrai 23 rempli : vérifie, puis valide."
+      : `Effectif de ${chosen.length} joueurs : il en faut 23, recrute au mercato.`);
+  });
+
+  document.getElementById("dossards-validate").addEventListener("click", async () => {
+    const vrai23 = [...app.querySelectorAll("[data-vrai23]:checked")]
+      .map((c) => c.dataset.vrai23);
+    for (const input of app.querySelectorAll("[data-shirt]")) {
+      const pl = career.squad.find((x) => x.key === input.dataset.shirt);
+      if (!pl) continue;
+      const val = Number(input.value);
+      pl.shirt = Number.isInteger(val) && val >= 1 && val <= 99 ? val : null;
+    }
+    const verdict = validateDossards(career.squad, vrai23);
+    if (!verdict.ok) {
+      await persist();
+      showToast(`👕 ${verdict.errors[0] || "Vrai 23 incomplet"}`);
+      render();
+      return;
+    }
+    v.vrai23 = vrai23;
+    const firstValidation = v.dossardsValidatedSeason !== career.season;
+    v.dossardsValidatedSeason = career.season;
+    // Moral : préférence respectée ou ignorée, 10 à un défenseur.
+    let scandals = 0;
+    for (const key of vrai23) {
+      const pl = career.squad.find((x) => x.key === key);
+      if (!pl) continue;
+      if (pl.shirtPreferred && pl.shirt === pl.shirtPreferred) {
+        pl.morale = Math.min(100, (pl.morale ?? 55) + 5);
+      } else if (pl.shirtPreferred) {
+        pl.morale = Math.max(0, (pl.morale ?? 55) - 4);
+      }
+      if (shirtCoherence(pl, pl.shirt).niveau === "scandale") scandals++;
+      if (pl.promisedShirt && pl.shirt === pl.promisedShirt) pl.promisedShirt = null;
+    }
+    if (scandals && firstValidation) {
+      career.mercato.confidenceDelta -= 3 * scandals;
+      career.mercato.fans = Math.max(0, career.mercato.fans - 2 * scandals);
+    }
+    await persist();
+    render();
+    showToast(scandals
+      ? "👕 Vrai 23 validé… mais la direction réagit à tes numéros scandaleux. Confiance et fans en prennent un coup."
+      : "👕 Vrai 23 validé, dossards attribués. À toi de jouer !");
+  });
+
+  app.querySelectorAll("[data-shirt-request]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const pl = career.squad.find((x) => x.key === b.dataset.shirtRequest);
+      const input = app.querySelector(`[data-shirt="${CSS.escape(pl.key)}"]`);
+      const newShirt = Number(input && input.value);
+      if (!Number.isInteger(newShirt) || newShirt < 1 || newShirt > 99) {
+        showToast("Entre le nouveau numéro demandé"); return;
+      }
+      if (career.squad.some((x) => x.key !== pl.key && x.shirt === newShirt)) {
+        showToast(`Le ${newShirt} est déjà pris`); return;
+      }
+      const decision = directionShirtChangeDecision(career, pl, newShirt);
+      if (decision.approved) {
+        pl.shirt = newShirt;
+        pl.morale = Math.min(100, (pl.morale ?? 55) + 4);
+      } else {
+        pl.morale = Math.max(0, (pl.morale ?? 55) - 3);
+      }
+      await persist();
+      render();
+      showToast(decision.reason);
+    }));
+
+  // Marché après licenciement.
+  const jobLeague = document.getElementById("job-league");
+  if (jobLeague) {
+    const jobClub = document.getElementById("job-club");
+    const jobScenario = document.getElementById("job-scenario");
+    const fillJobClubs = () => {
+      const league = findLeague(jobLeague.value);
+      jobClub.innerHTML = league.clubs.map((c) =>
+        `<option value="${c.id}">${esc(c.nom)}</option>`).join("");
+      fillJobContract();
+    };
+    const fillJobContract = () => {
+      const league = findLeague(jobLeague.value);
+      const club = league.clubs.find((c) => c.id === jobClub.value) || league.clubs[0];
+      document.getElementById("job-owner-field").hidden = jobScenario.value !== "argent";
+      const d = contractDemandsDefault(club, league, jobScenario.value);
+      document.getElementById("job-salaire").value = Math.round(d.salaireEUR / 100000) / 10;
+      document.getElementById("job-annees").value = d.annees;
+      document.getElementById("job-budget").value = Math.round(d.budgetGarantiEUR / 1000000);
+      document.getElementById("job-pouvoir").value = d.pouvoirTransferts;
+      document.getElementById("job-clause").value = Math.round(d.clauseDepartEUR / 1000000);
+    };
+    jobLeague.addEventListener("change", fillJobClubs);
+    jobClub.addEventListener("change", fillJobContract);
+    jobScenario.addEventListener("change", fillJobContract);
+    fillJobClubs();
+    document.getElementById("job-sim").addEventListener("click", async () => {
+      career.season += 1;
+      career.mercato.seasonStartPlayed = playedTotal();
+      career.mercato.missionStartPlayed = playedTotal();
+      renewMissions(career);
+      career.world = null;
+      ensureWorld();
+      await persist();
+      render();
+      showToast("⏭️ Une saison passe sur le marché. À toi de trouver un club.");
+    });
+    document.getElementById("job-apply").addEventListener("click", async () => {
+      const league = findLeague(jobLeague.value);
+      const club = league.clubs.find((c) => c.id === jobClub.value);
+      const scenarioId = jobScenario.value;
+      const market = loadMarket();
+      const key = marketKeyOf(club.id, scenarioId);
+      if (market.refused.includes(key)) {
+        showToast(`🚪 ${club.nom} a déjà refusé tes exigences : renégociation impossible.`);
+        return;
+      }
+      const demands = {
+        salaireEUR: Math.round((Number(document.getElementById("job-salaire").value) || 0) * 1000000),
+        annees: Math.max(1, Math.min(6, Number(document.getElementById("job-annees").value) || 1)),
+        budgetGarantiEUR: Math.round((Number(document.getElementById("job-budget").value) || 0) * 1000000),
+        pouvoirTransferts: document.getElementById("job-pouvoir").value,
+        clauseDepartEUR: Math.round((Number(document.getElementById("job-clause").value) || 0) * 1000000),
+      };
+      const verdict = evaluateContract({ club, league, scenarioId,
+        pathId: career.pathId, demands });
+      if (!verdict.accepted) {
+        market.refused.push(key);
+        saveMarket(market);
+        showToast(`🚪 ${club.nom} refuse : ${verdict.reasons[0] || "exigences trop grosses"}. Pas de renégociation avec eux.`);
+        return;
+      }
+      // Nouveau club : l'histoire de carrière continue, nouvelle équipe.
+      career.club = { name: club.nom, initials: initialsFromName(club.nom),
+        color: club.couleur, leagueId: league.id, clubId: club.id };
+      career.scenarioId = scenarioId;
+      career.contract = { ...demands, signedSeason: career.season, prestige: verdict.prestige };
+      career.fired = false;
+      career.squad = [];
+      career.mercato.squadInitialized = false;
+      career.mercato.budgetEUR = null;
+      career.mercato.targets = [];
+      career.mercato.offers = [];
+      career.mercato.events = [];
+      career.mercato.negotiations = {};
+      career.mercato.generatedWindows = [];
+      career.mercato.unavailableKeys = [];
+      career.mercato.seasonStartPlayed = playedTotal();
+      career.mercato.missionStartPlayed = playedTotal();
+      career.mercato.fans = findScenario(scenarioId).fans;
+      career.mercato.confidenceDelta = findScenario(scenarioId).confidenceDelta;
+      career.vestiaire = { ...career.vestiaire,
+        favoriteKey: null, captainKey: null, fkKey: null, cornerKey: null,
+        penaltyKey: null, fansFavoriteKey: null, vrai23: [],
+        dossardsValidatedSeason: null, setupClubId: null };
+      career.owners = scenarioId === "argent"
+        ? { ...defaultOwners("argent", document.getElementById("job-owner").value),
+            objectives: ownerObjectives(club, league, document.getElementById("job-owner").value) }
+        : null;
+      career.mort = scenarioId === "mort"
+        ? { active: true, departed: [], loansUsed: 0, gateTotalEUR: 0, promises: [] } : null;
+      career.world = null;
+      renewMissions(career);
+      ensureBudget();
+      ensureWorld();
+      await ensureSquad();
+      saveMarket({ refused: [], simulatedSeasons: 0, yearOffset: 0 });
+      await persist();
+      render();
+      showToast(`📝 Contrat signé avec ${club.nom} ! Nouvelle équipe : choisis ton capitaine, ton préféré, tes tireurs et ton vrai 23.`);
+    });
+  }
 }
 
 /* ---------- Routage ---------- */
@@ -2929,6 +3863,7 @@ const routes = {
   mercato: viewMercato,
   monde: viewWorld,
   ceremonie: viewCeremony,
+  vestiaire: viewVestiaire,
   "bilan-saison": viewSeasonReview,
   "mon-effectif": viewMySquad,
   effectif: viewSquad,

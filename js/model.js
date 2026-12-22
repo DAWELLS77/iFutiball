@@ -4,8 +4,9 @@
 // sans casser les sauvegardes : schemaVersion + migrations.
 
 import { defaultMercato, formatEUR } from "./mercato.js";
+import { defaultVestiaire, defaultOwners, findStyleTerrain, findStyleHors } from "./vestiaire.js";
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 // Étape 3 : parcours de l'entraîneur (choisi à la création de carrière).
 // Le génie absolu reçoit les missions les plus dures, l'ancien du staff
@@ -24,8 +25,11 @@ export const SCENARIOS = [
     desc: "Le club est dans la merde : budget réduit de plus de moitié, vestiaire en crise, confiance basse. Missions de survie, plus douces mais pression partout.",
     budgetFactor: 0.45, missionFactor: 0.75, fans: 42, confidenceDelta: -12 },
   { id: "mort", icon: "💀", nom: "Parcours de la mort",
-    desc: "Le club est détruit, il va déposer le bilan : budget quasi nul, créanciers à la porte, ventes forcées possibles. Le scénario de sauvetage ultime.",
-    budgetFactor: 0.08, missionFactor: 0.6, fans: 35, confidenceDelta: -25 },
+    desc: "Le club est détruit, il va déposer le bilan : budget 0, tous les joueurs quittent le club. Tu reconstruis avec des volontaires, des vétérans, les jeunes du centre, des anciens prêtés 10 matchs et ta collection en GP. Salaire gratuit et promesses, les fans aident par la billetterie si les résultats montent.",
+    budgetFactor: 0, missionFactor: 0.6, fans: 35, confidenceDelta: -25 },
+  { id: "argent", icon: "💰", nom: "L'argent va gagner",
+    desc: "Ton club vient d'être racheté par des propriétaires richissimes. Budget énorme, refonte complète possible, mais tu es dominé par la direction : objectifs absurdes, rêves fous, et une jauge de patience qui descend vite. Quelques mauvais résultats et c'est le licenciement.",
+    budgetFactor: 3.2, missionFactor: 1.45, fans: 62, confidenceDelta: 0 },
   { id: "defi", icon: "🏆", nom: "Parcours défi",
     desc: "Le club rêve d'un trophée précis. Budget adapté au rêve, fans en feu, mais la direction ne pardonnera pas un rêve éteint.",
     budgetFactor: 1.35, missionFactor: 1.2, fans: 65, confidenceDelta: 5 },
@@ -124,7 +128,7 @@ export function initialsFromName(name) {
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
-export function createCareer({ manager, clubName, color, difficulty, seasonStartYear, leagueId, clubId, pathId, coachId, formation, playstyle, scenarioId, trophyTarget }) {
+export function createCareer({ manager, clubName, color, difficulty, seasonStartYear, leagueId, clubId, pathId, coachId, formation, playstyle, scenarioId, trophyTarget, coachStyle, contract, ownerType }) {
   const now = new Date().toISOString();
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -167,6 +171,20 @@ export function createCareer({ manager, clubName, color, difficulty, seasonStart
       confidenceDelta: findScenario(scenarioId).confidenceDelta },
     // Étape 8 : monde vivant (initialisé par app.js avec les ligues).
     world: null,
+    // Étape 10 : style d'entraîneur (effets réels), contrat négocié,
+    // vestiaire (préféré, capitaine, tireurs, jalousie, dossards, vrai 23),
+    // propriétaires (parcours « L'argent va gagner »), reconstruction mort.
+    coachStyle: {
+      terrain: findStyleTerrain(coachStyle && coachStyle.terrain).id,
+      horsTerrain: findStyleHors(coachStyle && coachStyle.horsTerrain).id,
+    },
+    contract: contract && typeof contract === "object" ? { ...contract } : null,
+    vestiaire: defaultVestiaire(),
+    owners: defaultOwners(findScenario(scenarioId).id, ownerType),
+    mort: findScenario(scenarioId).id === "mort"
+      ? { active: true, departed: [], loansUsed: 0, gateTotalEUR: 0, promises: [] }
+      : null,
+    fired: false,
   };
 }
 
@@ -189,6 +207,9 @@ export function createMatch({ opponent, venue, date, matchday, competition, oppo
     scoreFor: null,
     scoreAgainst: null,
     scorers: "",
+    // Étape 10 : buteurs adverses saisis par Dawells (le joueur qui
+    // marque contre nous voit son compteur de buteur actualisé tout de suite).
+    opponentScorers: "",
     // Étape 8 : résultat déjà intégré au monde vivant (anti double comptage).
     worldApplied: false,
     worldSeason: null,
@@ -347,6 +368,9 @@ export function normalizeCareer(raw) {
     playstyle: raw.playstyle,
     scenarioId: raw.scenarioId,
     trophyTarget: raw.trophyTarget,
+    coachStyle: raw.coachStyle,
+    contract: raw.contract,
+    ownerType: raw.owners && raw.owners.type,
   });
   career.id = typeof raw.id === "string" ? raw.id : career.id;
   career.createdAt = raw.createdAt || career.createdAt;
@@ -366,6 +390,7 @@ export function normalizeCareer(raw) {
           scoreFor: Number.isInteger(m.scoreFor) ? m.scoreFor : null,
           scoreAgainst: Number.isInteger(m.scoreAgainst) ? m.scoreAgainst : null,
           scorers: typeof m.scorers === "string" ? m.scorers : "",
+          opponentScorers: typeof m.opponentScorers === "string" ? m.opponentScorers : "",
           worldApplied: Boolean(m.worldApplied),
           worldSeason: Number.isInteger(m.worldSeason) ? m.worldSeason : null,
           worldRound: Number.isInteger(m.worldRound) ? m.worldRound : null,
@@ -405,6 +430,12 @@ export function normalizeCareer(raw) {
           unavailableReason: typeof p.unavailableReason === "string" ? p.unavailableReason : null,
           unavailableSeason: Number.isInteger(p.unavailableSeason) ? p.unavailableSeason : null,
           unavailableUntilRound: Number.isInteger(p.unavailableUntilRound) ? p.unavailableUntilRound : null,
+          // Étape 10 : dossard préféré, moral, prêt d'ancien (mort), promesse.
+          shirtPreferred: Number.isInteger(p.shirtPreferred) ? p.shirtPreferred : null,
+          morale: Number.isFinite(p.morale) ? Math.max(0, Math.min(100, p.morale)) : 55,
+          loanMatchesLeft: Number.isInteger(p.loanMatchesLeft) ? p.loanMatchesLeft : null,
+          promisedShirt: Number.isInteger(p.promisedShirt) ? p.promisedShirt : null,
+          salaryFree: Boolean(p.salaryFree),
         }))
     : [];
   // Mercato (étape 7) : migration douce, les anciennes carrières
@@ -474,6 +505,41 @@ export function normalizeCareer(raw) {
       career.world.round = 0;
     }
   }
+  // Étape 10 : migration douce vestiaire / propriétaires / mort / contrat.
+  career.vestiaire = { ...defaultVestiaire(),
+    ...(raw.vestiaire && typeof raw.vestiaire === "object" ? raw.vestiaire : {}) };
+  if (!career.vestiaire.relations || typeof career.vestiaire.relations !== "object") {
+    career.vestiaire.relations = {};
+  }
+  if (!Array.isArray(career.vestiaire.vrai23)) career.vestiaire.vrai23 = [];
+  if (!career.vestiaire.coachVoteStreak ||
+      typeof career.vestiaire.coachVoteStreak !== "object") {
+    career.vestiaire.coachVoteStreak = { key: null, count: 0 };
+  }
+  // Carrières d'avant l'étape 10 déjà en cours de saison : dossards
+  // considérés validés (on ne bloque pas une saison commencée) ; le
+  // vrai 23 se réglera au début de la saison suivante.
+  const playedBefore = career.matches.filter((m) => m.played).length;
+  if (raw.schemaVersion === undefined || raw.schemaVersion < 6) {
+    if (playedBefore > 0 && !career.vestiaire.dossardsValidatedSeason) {
+      career.vestiaire.dossardsValidatedSeason = career.season;
+      if (!career.vestiaire.vrai23.length) {
+        career.vestiaire.vrai23 = career.squad.slice(0, 23).map((pl) => pl.key);
+      }
+    }
+  }
+  if (raw.owners && typeof raw.owners === "object") {
+    career.owners = { ...career.owners, ...raw.owners };
+    if (!Array.isArray(career.owners.objectives)) career.owners.objectives = [];
+  }
+  career.mort = raw.mort && typeof raw.mort === "object" ? raw.mort : career.mort;
+  if (career.mort) {
+    if (!Array.isArray(career.mort.departed)) career.mort.departed = [];
+    if (!Array.isArray(career.mort.promises)) career.mort.promises = [];
+    if (!Number.isFinite(career.mort.gateTotalEUR)) career.mort.gateTotalEUR = 0;
+    if (!Number.isInteger(career.mort.loansUsed)) career.mort.loansUsed = 0;
+  }
+  career.fired = Boolean(raw.fired);
   career.mercato.fans = Number.isFinite(career.mercato.fans)
     ? Math.max(0, Math.min(100, career.mercato.fans)) : 55;
   for (const k of ["targets", "transfers", "offers", "events",

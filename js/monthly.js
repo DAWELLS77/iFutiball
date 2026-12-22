@@ -16,6 +16,7 @@
 import { LEAGUES, findLeague } from "./data-leagues.js";
 import { COACHES } from "./data-coaches.js";
 import { clubLeagueId, monthOfRound, ROUNDS_PER_MONTH } from "./world.js";
+import { computeMonthlyVotes } from "./vestiaire.js";
 
 const POS_WEIGHT = { GB: 0, DG: 1, DC: 0.5, DD: 1, MDF: 1.5, MC: 2.5,
   MO: 5, MG: 4, MD: 4, AG: 7, AD: 7, SA: 9, BU: 12 };
@@ -134,6 +135,23 @@ export function computeScorers(career, mod, fromRound, toRound) {
             remaining -= counted;
           }
         }
+        // Étape 10 : buteurs adverses écrits par Dawells. Le joueur qui
+        // marque contre nous voit son compteur actualisé immédiatement
+        // dans le classement vivant, avant la cérémonie mensuelle.
+        if (m.mine && side.clubId !== career.club.clubId) {
+          const mine = myMatches.find((x) => x.worldRound === round);
+          for (const sc of parseScorersText(mine && mine.opponentScorers)) {
+            const inSquad = (mod.squadOf(side.clubId) || []).find((pl) =>
+              pl.name.toLowerCase().includes(sc.name.toLowerCase()) ||
+              sc.name.toLowerCase().includes(pl.name.toLowerCase()));
+            const counted = Math.min(sc.goals, remaining);
+            const scorer = inSquad ||
+              { name: sc.name, key: `${side.clubId}|${sc.name.toLowerCase()}` };
+            add(scorer, side.clubId, counted);
+            for (let g = 0; g < counted; g++) addAssist(side.clubId, rng, scorer.key);
+            remaining -= counted;
+          }
+        }
         for (let g = 0; g < remaining; g++) {
           const scorer = pickScorer(mod, side.clubId, rng);
           if (scorer) {
@@ -199,6 +217,42 @@ export function computeMonthlyAward(career, mod, round) {
   const coach = bestClub ? coachOfClub(bestClub.club) : null;
   const young = period.scorers.find((s) => s.age && s.age <= 21) ||
     season.scorers.find((s) => s.age && s.age <= 21) || null;
+  // Étape 10 : résultats de l'équipe sur le mois (jalousie, patience)
+  // et vote du joueur du mois à 5 voix égales, en attente du vote de
+  // l'entraîneur. Le lauréat provisoire reste le meilleur buteur du
+  // mois tant que Dawells n'a pas voté.
+  const myRow = bestClubRow && period.leagueId
+    ? periodPoints(career, period.leagueId, fromRound, round)
+        .find((r) => r.clubId === career.club.clubId) : null;
+  const periodTeam = myRow
+    ? { points: myRow.points, wins: myRow.wins,
+        draws: Math.max(0, ROUNDS_PER_MONTH - myRow.wins -
+          Math.max(0, Math.round((ROUNDS_PER_MONTH * 3 - myRow.points) / 3))),
+        losses: 0, gf: myRow.gf, ga: myRow.ga }
+    : { points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 };
+  // Pertes déduites proprement des résultats de mon club.
+  {
+    let w = 0, d = 0, l = 0;
+    for (let r = fromRound; r <= round; r++) {
+      const res = ((career.world.resultsByRound || {})[r] || {})[period.leagueId] || [];
+      for (const m of res) {
+        if (m.h !== career.club.clubId && m.a !== career.club.clubId) continue;
+        const gf = m.h === career.club.clubId ? m.hg : m.ag;
+        const ga = m.h === career.club.clubId ? m.ag : m.hg;
+        if (gf > ga) w++; else if (gf < ga) l++; else d++;
+      }
+    }
+    periodTeam.wins = w; periodTeam.draws = d; periodTeam.losses = l;
+    periodTeam.points = w * 3 + d;
+  }
+  const awardBase = {
+    season: career.season, round, monthNumero: month.numero,
+    monthNom: month.nom, leagueId: period.leagueId,
+  };
+  const votes = computeMonthlyVotes({
+    career, award: awardBase,
+    periodScorers: period.scorers, seasonScorers: season.scorers,
+  });
   return {
     season: career.season,
     round,
@@ -207,6 +261,11 @@ export function computeMonthlyAward(career, mod, round) {
     leagueId: period.leagueId,
     leagueNom: league ? league.nom : "",
     player: period.scorers[0] || null,
+    teamPlayer: null,
+    votes,
+    votesApplied: false,
+    periodTeam,
+    periodScorers: period.scorers.slice(0, TOP_LIMIT),
     young,
     coach: bestClub ? {
       coachId: coach ? coach.id : null,
@@ -237,6 +296,17 @@ export function ensureMonthlyAwardsData(career, mod) {
       a.season === career.season && a.round === round);
     if (idx === -1) {
       career.world.monthlyAwards.push(computeMonthlyAward(career, mod, round));
+      added++;
+    } else if (!career.world.monthlyAwards[idx].votes &&
+               career.world.monthlyAwards[idx].season === career.season) {
+      // Cérémonie d'avant l'étape 10 : on ajoute le vote à 5 voix,
+      // en attente du vote de l'entraîneur, sans changer les lauréats
+      // déjà affichés tant qu'il n'a pas voté.
+      const old = career.world.monthlyAwards[idx];
+      const fresh = computeMonthlyAward(career, mod, round);
+      career.world.monthlyAwards[idx] = { ...fresh,
+        player: old.player || fresh.player, young: old.young || fresh.young,
+        coach: old.coach || fresh.coach };
       added++;
     } else if (!career.world.monthlyAwards[idx].topAssists) {
       // Cérémonie d'avant les passeurs : on la complète (top 20 + assists).

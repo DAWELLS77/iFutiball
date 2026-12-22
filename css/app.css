@@ -438,3 +438,19 @@ button.club-row { cursor: pointer; }
   background: rgba(0, 102, 255, .16); border: 1px solid var(--line);
   border-radius: 12px; padding: 6px 14px;
 }
+
+/* Étape 10 : vestiaire, votes, dossards, propriétaires */
+.jealousy-bar { background: linear-gradient(90deg, var(--amber), var(--red)); }
+.patience-bar { background: linear-gradient(90deg, #ffb300, #ffd54f); }
+.contract-box { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+.contract-box legend { font-weight: 800; padding: 0 6px; }
+.dossard-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding: 10px 0; border-top: 1px solid rgba(34, 48, 110, .55);
+}
+.dossard-row input[type="number"] {
+  width: 76px; min-height: 48px; text-align: center; font-size: 1.1rem; font-weight: 800;
+  background: var(--bg-2); color: var(--text); border: 1px solid var(--line); border-radius: 12px;
+}
+.check-row { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; }
+.check-row input[type="checkbox"] { width: 26px; height: 26px; flex: none; accent-color: var(--blue); }
