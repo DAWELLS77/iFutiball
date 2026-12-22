@@ -247,11 +247,48 @@ export async function ensurePlayers() {
   return playersModule;
 }
 
+// Correctif clignotement (Dawells, 2026-12-22) : quand un atlas de
+// portraits arrive, on remplace les avatars « initiales » déjà à
+// l'écran EN PLACE (même élément, même taille réservée), sans
+// re-rendre l'écran. Avant, chaque atlas prêt déclenchait un render()
+// complet du mercato/effectif/joueurs : fondu d'entrée rejoué +
+// listes reconstruites, plusieurs fois de suite = clignotement.
+// Les avatars en attente portent data-portrait-* (playerAvatarHtml).
+export function patchPortraitsInPlace(leagueId) {
+  const atlas = portraitAtlases.get(leagueId);
+  if (!atlas || !atlas.ready || !atlas.url || typeof document === "undefined") return 0;
+  let patched = 0;
+  document.querySelectorAll(`[data-portrait-league="${leagueId}"]`).forEach((el) => {
+    const index = Number(el.dataset.portraitIndex);
+    const px = Number(el.dataset.portraitSize) || 52;
+    if (!Number.isFinite(index) || !atlas.cols) return;
+    const col = index % atlas.cols;
+    const row = Math.floor(index / atlas.cols);
+    el.textContent = "";
+    el.classList.add("player-portrait");
+    el.style.background = "";
+    el.style.backgroundImage = `url(${atlas.url})`;
+    el.style.backgroundSize = `${atlas.cols * px}px ${atlas.rows * px}px`;
+    el.style.backgroundPosition = `${-col * px}px ${-row * px}px`;
+    el.removeAttribute("aria-hidden");
+    el.setAttribute("role", "img");
+    if (el.dataset.portraitName) {
+      el.setAttribute("aria-label", `Portrait de ${el.dataset.portraitName}`);
+    }
+    delete el.dataset.portraitLeague;
+    delete el.dataset.portraitIndex;
+    delete el.dataset.portraitSize;
+    delete el.dataset.portraitName;
+    patched++;
+  });
+  return patched;
+}
+
 export function ensurePortraitAtlas(leagueId, onReady) {
   if (!PLAYER_LEAGUE_IDS.includes(leagueId)) return;
   const existing = portraitAtlases.get(leagueId);
   if (existing) {
-    if (existing.ready) { if (onReady) onReady(); }
+    if (existing.ready) { patchPortraitsInPlace(leagueId); if (onReady) onReady(); }
     else if (onReady) existing.waiters.push(onReady);
     return;
   }
@@ -273,6 +310,7 @@ export function pumpPortraitQueue() {
     const img = new Image();
     img.onload = () => {
       job.entry.ready = true;
+      patchPortraitsInPlace(job.leagueId);
       job.entry.waiters.splice(0).forEach((fn) => { try { fn(); } catch { /* écran parti */ } });
       done();
     };
@@ -1438,6 +1476,8 @@ export const routes = {
 const loadedScreens = new Map();
 
 let lastRouteKey = null;
+let placeholderRouteKey = null;
+let screenEnterTimer = null;
 export function render() {
   const [name, param] = (location.hash.replace("#/", "") || "accueil").split("?");
   if (!routes[name]) {
@@ -1448,6 +1488,17 @@ export function render() {
   }
   const routeKey = `${name}?${param || ""}`;
   const sameScreen = routeKey === lastRouteKey;
+  // Correctif clignotement (2026-12-22) : l'animation d'entrée
+  // (screen-in) ne joue qu'à l'arrivée sur un écran, une seule fois.
+  // Un re-rendu du même écran (atlas, action, recherche) ne la rejoue
+  // jamais. Le placeholder de chargement d'un module ne consomme pas
+  // l'entrée : le vrai écran qui suit garde son animation, une fois.
+  const entering = !sameScreen || placeholderRouteKey === routeKey;
+  clearTimeout(screenEnterTimer);
+  app.classList.toggle("screen-enter", entering);
+  if (entering) {
+    screenEnterTimer = setTimeout(() => app.classList.remove("screen-enter"), 700);
+  }
   const scrollY = window.scrollY;
   // Étape 9 : un re-rendu du même écran (atlas qui arrive) ne doit pas
   // effacer un formulaire en cours de saisie. On capture les champs
@@ -1462,10 +1513,13 @@ export function render() {
   }
   const route = routes[name];
   if (route.view) {
+    placeholderRouteKey = null;
     route.view(param);
   } else if (loadedScreens.has(name)) {
+    placeholderRouteKey = null;
     loadedScreens.get(name)(param);
   } else {
+    placeholderRouteKey = routeKey;
     // Écran pas encore chargé : placeholder léger, puis rendu dès
     // l'arrivée du module (si Dawells est toujours sur cet écran).
     app.innerHTML = `<section class="card empty">⏳ Chargement de l'écran…</section>`;

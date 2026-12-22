@@ -1,5 +1,5 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
-import { clubBudgetEUR, playerValueEUR, askingPriceEUR, CLUB_HONOURS, LEAGUES, PLAYER_LEAGUE_IDS, addTarget, app, career, closeSheet, clubAnywhere, clubSubLabel, currentLeagueOfClub, customPortraits, dataCrestHtml, deleteCustomPortrait, ensureBudget, ensurePlayers, ensurePortraitAtlas, esc, findClub, formatEUR, honoursHtml, inMySquad, initialsFromName, isTarget, moneyHtml, openSheet, playersFilter, playersLoadError, playersModule, portraitAtlases, render, saveCustomPortrait, scheduleAtlasRender, setPlayersLoadError, setPlayersModule, setSelectedLeagueId, showToast } from "./app.js";
+import { clubBudgetEUR, playerValueEUR, askingPriceEUR, CLUB_HONOURS, LEAGUES, PLAYER_LEAGUE_IDS, addTarget, app, career, closeSheet, clubAnywhere, clubSubLabel, currentLeagueOfClub, customPortraits, dataCrestHtml, deleteCustomPortrait, ensureBudget, ensurePlayers, ensurePortraitAtlas, esc, findClub, formatEUR, honoursHtml, inMySquad, initialsFromName, isTarget, moneyHtml, openSheet, playersFilter, playersLoadError, playersModule, portraitAtlases, render, saveCustomPortrait, setPlayersLoadError, setPlayersModule, setSelectedLeagueId, showToast } from "./app.js";
 
 export function playerAvatarHtml(player, club, leagueId, size) {
   const px = size || 52;
@@ -14,9 +14,17 @@ export function playerAvatarHtml(player, club, leagueId, size) {
     const style = `width:${px}px;height:${px}px;background-image:url(${atlas.url});background-size:${atlas.cols * px}px ${atlas.rows * px}px;background-position:${-col * px}px ${-row * px}px`;
     return `<div class="player-avatar player-portrait" style="${style}" role="img" aria-label="Portrait de ${esc(player.name)}"></div>`;
   }
-  // Repli : avatar généré initiales + couleur du club.
+  // Repli : avatar généré initiales + couleur du club, taille réservée.
+  // Si le portrait existe mais que son atlas charge encore, les
+  // data-portrait-* permettent de le poser EN PLACE à l'arrivée de
+  // l'atlas (patchPortraitsInPlace), sans re-rendre l'écran —
+  // correctif clignotement du 2026-12-22.
   const style = `background:linear-gradient(150deg, ${club ? club.couleur : "#0066ff"}, #05070d 170%);width:${px}px;height:${px}px`;
-  return `<div class="player-avatar" style="${style}" aria-hidden="true">${esc(initialsFromName(player.name))}</div>`;
+  const waiting = player.portrait !== null && player.portrait !== undefined && leagueId;
+  const data = waiting
+    ? ` data-portrait-league="${esc(leagueId)}" data-portrait-index="${player.portrait}" data-portrait-size="${px}" data-portrait-name="${esc(player.name)}"`
+    : "";
+  return `<div class="player-avatar" style="${style}" aria-hidden="true"${data}>${esc(initialsFromName(player.name))}</div>`;
 }
 
 export function positionChipsHtml(mod, player) {
@@ -226,15 +234,11 @@ export function viewPlayers() {
          <section class="card club-list">${entries.map((e) => playerRowHtml(mod, e)).join("")}</section>`
       : `<section class="card empty">Aucun joueur trouvé avec ces filtres.</section>`;
     bindPlayerRows(mod, entries);
-    // Portraits : charge les atlas des ligues présentes dans les résultats.
+    // Portraits : charge les atlas des ligues présentes dans les
+    // résultats. À l'arrivée, les avatars sont patchés en place,
+    // sans reconstruire la liste (correctif clignotement).
     for (const leagueId of new Set(entries.map((e) => e.league.id))) {
-      ensurePortraitAtlas(leagueId, () => {
-        if (location.hash.startsWith("#/joueurs")) {
-          scheduleAtlasRender(() => {
-            if (location.hash.startsWith("#/joueurs")) renderList();
-          });
-        }
-      });
+      ensurePortraitAtlas(leagueId);
     }
   };
   fillClubs();
@@ -274,9 +278,7 @@ export function viewSquad(param) {
   }
   const mod = playersModule;
   const squad = mod.squadOf(club.id);
-  ensurePortraitAtlas(league.id, () => {
-    if (location.hash.startsWith("#/effectif")) render();
-  });
+  ensurePortraitAtlas(league.id); // portraits patchés en place, pas de re-rendu
   const lines = ["Gardiens", "Défense", "Milieu", "Attaque"];
   app.innerHTML = `
     <button class="btn btn-ghost btn-small" id="squad-back" type="button">← ${esc(league.nom)}</button>

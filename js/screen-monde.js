@@ -88,9 +88,7 @@ export function awardPlayerHtml(mod, award, entry, title, icon) {
   const found = clubAnywhere(entry.clubId);
   const club = found ? found.club : { nom: "", couleur: "#0066ff" };
   const leagueId = currentLeagueOfClub(entry.clubId)?.id || award.leagueId;
-  ensurePortraitAtlas(leagueId, () => {
-    if (location.hash.startsWith("#/ceremonie")) render();
-  });
+  ensurePortraitAtlas(leagueId); // portrait patché en place, pas de re-rendu
   return `<section class="card award-card">
     <p class="award-title">${icon} ${esc(title)}</p>
     <div class="club-head">

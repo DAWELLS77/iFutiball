@@ -1,5 +1,5 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
-import { clubBudgetEUR, playerValueEUR, askingPriceEUR, collectionFeeEUR, affordableStaffTargets, isStar, windowId, evaluateOffer, analyzeSquad, directionPriority, applyEventChoice, MAX_NEGOTIATION_ROUNDS, playerMatchesStyle, styleRecruitmentBonus, mortPool, gpCostForCollection, addTarget, app, career, closeSheet, clubAnywhere, crestHtml, currentLeagueOfClub, currentWindow, currentWindowId, dataCrestHtml, ensureBudget, ensurePlayers, ensurePortraitAtlas, ensureSquad, ensureWindowContent, esc, evaluateMissions, expirePromises, findClub, formatEUR, inMySquad, isTarget, moneyHtml, myClubInfo, openSheet, persist, playedThisSeason, playersModule, render, roleBadgesHtml, scheduleAtlasRender, seasonLabel, sheet, sheetBody, showToast, signPlayer, snapshotOf, viewNeedCareer } from "./app.js";
+import { clubBudgetEUR, playerValueEUR, askingPriceEUR, collectionFeeEUR, affordableStaffTargets, isStar, windowId, evaluateOffer, analyzeSquad, directionPriority, applyEventChoice, MAX_NEGOTIATION_ROUNDS, playerMatchesStyle, styleRecruitmentBonus, mortPool, gpCostForCollection, addTarget, app, career, closeSheet, clubAnywhere, crestHtml, currentLeagueOfClub, currentWindow, currentWindowId, dataCrestHtml, ensureBudget, ensurePlayers, ensurePortraitAtlas, ensureSquad, ensureWindowContent, esc, evaluateMissions, expirePromises, findClub, formatEUR, inMySquad, isTarget, moneyHtml, myClubInfo, openSheet, persist, playedThisSeason, playersModule, render, roleBadgesHtml, seasonLabel, sheet, sheetBody, showToast, signPlayer, snapshotOf, viewNeedCareer } from "./app.js";
 import { bindPlayersRetry, playerAvatarHtml, playerMetaText, playerSheet, playersLoadingHtml, positionChipsHtml } from "./screen-players.js";
 
 export const mercatoFilter = { q: "", pos: "" };
@@ -73,12 +73,10 @@ export async function viewMercato() {
     inSquadKeys: new Set(career.squad.map((pl) => pl.key)),
     unavailableKeys: m.unavailableKeys, limit: 6,
   });
+  // Portraits patchés en place à l'arrivée des atlas, sans re-rendu
+  // complet du mercato (correctif clignotement, Dawells 2026-12-22).
   for (const leagueId of new Set([...career.squad, ...m.targets].map((p) => p.leagueId).filter(Boolean))) {
-    ensurePortraitAtlas(leagueId, () => {
-      if (location.hash.startsWith("#/mercato")) {
-        scheduleAtlasRender(() => { if (location.hash.startsWith("#/mercato")) render(); });
-      }
-    });
+    ensurePortraitAtlas(leagueId);
   }
   const pendingEvents = m.events.filter((e) => e.status === "pending");
   const pendingOffers = m.offers.filter((o) => o.status === "pending");
@@ -623,11 +621,7 @@ export async function viewMySquad() {
   const win = currentWindow();
   const lines = ["Gardiens", "Défense", "Milieu", "Attaque"];
   for (const leagueId of new Set(career.squad.map((p) => p.leagueId).filter(Boolean))) {
-    ensurePortraitAtlas(leagueId, () => {
-      if (location.hash.startsWith("#/mon-effectif")) {
-        scheduleAtlasRender(() => { if (location.hash.startsWith("#/mon-effectif")) render(); });
-      }
-    });
+    ensurePortraitAtlas(leagueId); // portraits patchés en place, pas de re-rendu
   }
   app.innerHTML = `
     <h1>👥 Mon effectif</h1>

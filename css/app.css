@@ -33,9 +33,13 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 body {
+  /* Pas de background-attachment: fixed : sur Android modeste, il force
+     un repaint plein écran à chaque scroll (saccades/clignotements).
+     Le halo reste en haut de page, même rendu à l'ouverture. */
   background:
-    radial-gradient(120% 55% at 50% -8%, rgba(18, 59, 104, .55) 0%, transparent 60%) fixed,
+    radial-gradient(120% 55% at 50% -8%, rgba(18, 59, 104, .55) 0%, transparent 60%) no-repeat,
     var(--nuit);
+  background-size: 100% 520px, auto;
   color: var(--text);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   min-height: 100dvh;
@@ -46,12 +50,18 @@ button { font: inherit; cursor: pointer; }
 :focus-visible { outline: 3px solid var(--jaune); outline-offset: 2px; }
 ::selection { background: var(--jaune); color: var(--nuit); }
 
-/* Apparition des écrans : fade + léger slide, transform/opacity only */
-.app > * { animation: screen-in .3s var(--ease) both; }
-.app > *:nth-child(2) { animation-delay: .03s; }
-.app > *:nth-child(3) { animation-delay: .06s; }
-.app > *:nth-child(4) { animation-delay: .09s; }
-.app > *:nth-child(n+5) { animation-delay: .12s; }
+/* Apparition des écrans : fade + léger slide, transform/opacity only.
+   Correctif clignotement (Dawells, 2026-12-22) : l'animation ne joue
+   qu'à l'ARRIVÉE sur un écran (classe .screen-enter posée par render()
+   lors d'une navigation). Avant, elle était sur .app > * en permanence :
+   chaque re-rendu du même écran (atlas de portraits qui arrive, action
+   mercato, recherche…) recréait les enfants et rejouait le fondu depuis
+   l'opacité 0 — l'écran clignotait, surtout au mercato. */
+.app.screen-enter > * { animation: screen-in .3s var(--ease) both; }
+.app.screen-enter > *:nth-child(2) { animation-delay: .03s; }
+.app.screen-enter > *:nth-child(3) { animation-delay: .06s; }
+.app.screen-enter > *:nth-child(4) { animation-delay: .09s; }
+.app.screen-enter > *:nth-child(n+5) { animation-delay: .12s; }
 @keyframes screen-in {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: none; }
@@ -62,7 +72,9 @@ button { font: inherit; cursor: pointer; }
   position: sticky; top: 0; z-index: 30;
   display: flex; align-items: center; gap: 10px;
   padding: 8px 14px;
-  background: rgba(7, 20, 38, .94); backdrop-filter: blur(8px);
+  /* Pas de backdrop-filter : le flou sur barre sticky repeint en continu
+     pendant le scroll sur A15. Fond quasi opaque, même rendu. */
+  background: rgba(7, 20, 38, .97);
   border-bottom: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: 9px; text-decoration: none; color: var(--text); min-height: 44px; }
@@ -128,8 +140,9 @@ h2 { font-size: 1.2rem; margin: 22px 0 10px; font-weight: 800; }
 }
 .hero-logo {
   width: min(240px, 62vw); height: auto; display: block; margin: 0 auto 10px;
-  animation: hero-in .45s var(--ease) both;
 }
+/* Même règle que screen-in : une fois par visite, pas à chaque re-rendu. */
+.app.screen-enter .hero-logo { animation: hero-in .45s var(--ease) both; }
 @keyframes hero-in {
   from { opacity: 0; transform: translateY(8px) scale(.97); }
   to { opacity: 1; transform: none; }
@@ -390,11 +403,21 @@ button.club-row { cursor: pointer; }
   line-height: 1.45;
 }
 
-/* Listes longues : le navigateur ne rend que les lignes visibles. */
-.player-row { content-visibility: auto; contain-intrinsic-size: auto 104px; }
-.club-row { content-visibility: auto; contain-intrinsic-size: auto 96px; }
-.standing-row, .bracket-match, .selection-row, .coach-row {
+/* Listes longues : le navigateur ne rend que les lignes visibles.
+   Hauteurs réservées proches des hauteurs réelles (correctif
+   clignotement 2026-12-22) : une estimation trop basse faisait sauter
+   le contenu quand la ligne entrait dans l'écran. Sur mobile étroit,
+   les lignes joueur/club passent en deux rangées (actions en dessous). */
+.player-row { content-visibility: auto; contain-intrinsic-size: auto 88px; }
+.club-row { content-visibility: auto; contain-intrinsic-size: auto 88px; }
+.standing-row, .selection-row {
   content-visibility: auto; contain-intrinsic-size: auto 44px;
+}
+.bracket-match { content-visibility: auto; contain-intrinsic-size: auto 64px; }
+.coach-row { content-visibility: auto; contain-intrinsic-size: auto 96px; }
+@media (max-width: 520px) {
+  .player-row { contain-intrinsic-size: auto 140px; }
+  .club-row { contain-intrinsic-size: auto 128px; }
 }
 
 /* Monde vivant, classements, coupes/Europe/international */
