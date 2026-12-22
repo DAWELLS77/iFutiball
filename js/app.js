@@ -961,8 +961,6 @@ window.addEventListener("hashchange", render);
   render();
 })();
 
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("service-worker.js").catch(() => {});
-  });
-}
+// Enregistrement + mise à jour du service worker : script inline dans
+// index.html (v7), pour débloquer aussi les clients prisonniers d'un
+// ancien SW qui sert encore un vieux js/app.js depuis son cache.

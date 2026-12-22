@@ -1,5 +1,16 @@
 // iFutiball — service worker. Bump CACHE_VERSION à chaque publication.
-const CACHE_VERSION = "ifutiball-v6";
+//
+// v7 : plus aucun client prisonnier d'une vieille version.
+// - Le code (js/css/manifest) est servi en network-first avec repli cache :
+//   en ligne, on tourne toujours sur la dernière version publiée ; hors
+//   ligne, le cache prend le relais. « no-cache » revalide auprès du
+//   serveur (304 si inchangé) sans retélécharger les gros fichiers.
+// - Le précache d'installation contourne le cache HTTP (« reload ») pour
+//   ne jamais précacher des fichiers périmés.
+// - skipWaiting + clients.claim : le nouveau SW prend le contrôle dès
+//   l'installation ; le script inline de index.html écoute
+//   controllerchange et recharge une fois (voir index.html).
+const CACHE_VERSION = "ifutiball-v7";
 
 // Critiques : si l'un échoue, l'installation du SW est abandonnée proprement.
 const CRITICAL = ["./", "index.html", "manifest.webmanifest"];
@@ -20,13 +31,14 @@ const OPTIONAL = [
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_VERSION).then(async (cache) => {
+      const fresh = (url) => new Request(url, { cache: "reload" });
       try {
-        await cache.addAll(CRITICAL);
+        await cache.addAll(CRITICAL.map(fresh));
       } catch (err) {
         await caches.delete(CACHE_VERSION);
         throw err;
       }
-      await Promise.allSettled(OPTIONAL.map((url) => cache.add(url)));
+      await Promise.allSettled(OPTIONAL.map((url) => cache.add(fresh(url))));
       await self.skipWaiting();
     })
   );
@@ -59,9 +71,33 @@ self.addEventListener("fetch", (event) => {
     );
     return;
   }
-  // Code et assets : cache d'abord, réseau en repli (la version du cache
-  // change à chaque publication, donc jamais de mélange de versions).
+
+  // Code et données (js/css/manifest) : network-first, repli cache hors
+  // ligne. En ligne, toujours la dernière version publiée — une
+  // publication ne peut plus rester prisonnière d'un vieux cache.
+  if (/\.(?:js|css)$/.test(url.pathname) || url.pathname.endsWith("manifest.webmanifest")) {
+    event.respondWith(
+      fetch(request, { cache: "no-cache" })
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy));
+          }
+          return res;
+        })
+        .catch(async () => (await caches.match(request)) || new Response("", { status: 504 }))
+    );
+    return;
+  }
+
+  // Images et icônes : cache d'abord, réseau en repli (et mise en cache).
   event.respondWith(
-    caches.match(request).then((hit) => hit || fetch(request))
+    caches.match(request).then((hit) => hit || fetch(request).then((res) => {
+      if (res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy));
+      }
+      return res;
+    }))
   );
 });

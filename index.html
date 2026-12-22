@@ -42,6 +42,40 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
+  <script>
+    // Mise à jour PWA fiable (v7). Ce script est inline dans index.html à
+    // dessein : même un ancien service worker sert index.html en
+    // network-first, donc un client prisonnier d'une vieille version reçoit
+    // ce code dès sa prochaine visite en ligne. registration.update()
+    // force la recherche d'un nouveau SW ; quand il prend le contrôle
+    // (skipWaiting + clients.claim côté SW), on recharge une seule fois
+    // pour tourner entièrement sur la nouvelle version. Garde anti-boucle :
+    // pas de rechargement si aucun SW ne contrôlait la page (1re visite),
+    // et au plus un rechargement par minute (sessionStorage).
+    (function () {
+      if (!("serviceWorker" in navigator)) return;
+      var hadController = !!navigator.serviceWorker.controller;
+      var reloading = false;
+      navigator.serviceWorker.addEventListener("controllerchange", function () {
+        if (!hadController || reloading) return;
+        try {
+          var last = +sessionStorage.getItem("ifutiball-sw-reload") || 0;
+          if (Date.now() - last < 60000) return;
+          sessionStorage.setItem("ifutiball-sw-reload", String(Date.now()));
+        } catch (e) { /* sessionStorage indisponible : le drapeau suffit */ }
+        reloading = true;
+        location.reload();
+      });
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("service-worker.js").then(function (reg) {
+          reg.update().catch(function () {});
+          document.addEventListener("visibilitychange", function () {
+            if (document.visibilityState === "visible") reg.update().catch(function () {});
+          });
+        }).catch(function () {});
+      });
+    })();
+  </script>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>
