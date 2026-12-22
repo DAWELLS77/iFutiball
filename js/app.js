@@ -10,6 +10,7 @@ import { PATHS, COACHES, findPath, findCoach, coachesByPath, searchCoaches, play
 import { loadCareer, saveCareer, deleteCareer, exportCareerJson, parseImportedCareer } from "./store.js";
 import { LEAGUES, findLeague, findClub, searchClubs, starsLabel, totalClubs, leaguesByDivision } from "./data-leagues.js";
 import { LOGO_ATLAS, LOGO_INDEX, LOGO_COLS, LOGO_ROWS } from "./data-logos.js";
+import { PORTRAIT_ATLAS, PORTRAIT_INDEX, PORTRAIT_COLS, PORTRAIT_ROWS } from "./data-coach-portraits.js";
 
 // Atlas des logos officiels : décodé en Blob URL (URL courte), jamais en
 // variable CSS ni en data URL géante — une valeur CSS de ~2,5 M de
@@ -29,6 +30,24 @@ let logosReady = false;
     img.onerror = () => { logosReady = false; };
     img.src = logoAtlasUrl;
   } catch { logosReady = false; }
+})();
+
+// Atlas des portraits d'entraîneurs (étape 5) : même mécanisme que les
+// logos — Blob URL, préchargement, repli avatar initiales+couleur tant
+// que l'image n'est pas décodée. Jamais de variable CSS géante.
+let portraitAtlasUrl = null;
+let portraitsReady = false;
+(function initPortraits() {
+  try {
+    const bin = atob(PORTRAIT_ATLAS);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    portraitAtlasUrl = URL.createObjectURL(new Blob([bytes], { type: "image/webp" }));
+    const img = new Image();
+    img.onload = () => { portraitsReady = true; try { render(); } catch { /* boot pas fini */ } };
+    img.onerror = () => { portraitsReady = false; };
+    img.src = portraitAtlasUrl;
+  } catch { portraitsReady = false; }
 })();
 
 const app = document.getElementById("app");
@@ -122,8 +141,21 @@ function careerLeagueLabel() {
 }
 
 function coachAvatarHtml(coach, size) {
+  const px = size || 64;
+  const portraitIndex = PORTRAIT_INDEX[coach.id];
+  if (portraitIndex !== undefined && portraitsReady && portraitAtlasUrl) {
+    const col = portraitIndex % PORTRAIT_COLS;
+    const row = Math.floor(portraitIndex / PORTRAIT_COLS);
+    const style = `width:${px}px;height:${px}px;background-image:url(${portraitAtlasUrl});background-size:${PORTRAIT_COLS * px}px ${PORTRAIT_ROWS * px}px;background-position:${-col * px}px ${-row * px}px`;
+    return `<div class="crest coach-avatar coach-portrait" style="${style}" role="img" aria-label="Portrait de ${esc(coach.nom)}"></div>`;
+  }
+  // Repli : avatar généré initiales + couleur (atlas pas encore prêt).
   const style = `background:linear-gradient(150deg, ${coach.couleur}, #05070d 170%)${size ? `;width:${size}px;height:${size}px` : ""}`;
   return `<div class="crest coach-avatar" style="${style}" aria-hidden="true">${esc(initialsFromName(coach.nom))}</div>`;
+}
+function coachInfoHtml(coach, text) {
+  if (!coach) return "";
+  return `<span class="coach-info-row">${coachAvatarHtml(coach, 52)}<span>${esc(text)}</span></span>`;
 }
 function coachCardHtml(coach) {
   const path = career && career.pathId ? findPath(career.pathId) : findPath(coach.parcours[0]);
@@ -351,8 +383,8 @@ function viewCreate() {
     if (!list.some((c) => c.id === coachId)) coachId = list.length ? list[0].id : null;
     coachSelect.value = coachId || "";
     const coach = findCoach(coachId);
-    document.getElementById("f-coach-info").textContent = coach
-      ? `${coach.resume} Formation verrouillée : ${coach.formation}. Styles du jeu : ${coach.styles.map(playstyleLabel).join(", ")}.`
+    document.getElementById("f-coach-info").innerHTML = coach
+      ? coachInfoHtml(coach, `${coach.resume} Formation verrouillée : ${coach.formation}. Styles du jeu : ${coach.styles.map(playstyleLabel).join(", ")}.`)
       : "";
     const managerInput = document.getElementById("f-manager");
     if (coach && (!managerInput.value.trim() || COACHES.some((c) => c.nom === managerInput.value.trim()))) {
@@ -780,7 +812,8 @@ function viewCoaches() {
     <h1>Entraîneurs eFootball</h1>
     <p class="lead">${COACHES.length} entraîneurs réellement présents dans le jeu, classés selon leur vrai parcours.
     Un entraîneur peut apparaître dans deux parcours. Choisir un entraîneur verrouille sa formation et son style.
-    Les légendes sans carte entraîneur dans le jeu (Ancelotti, Simeone, Zidane…) ne sont pas là : pas de faux noms.</p>
+    Les légendes sans carte entraîneur dans le jeu (Ancelotti, Simeone, Zidane…) ne sont pas là : pas de faux noms.
+    <br><small>Portraits : cartes manager eFootball via PesLig, photos TheSportsDB · jeu fan gratuit, non affilié à Konami.</small></p>
     <div class="field"><input id="coach-q" type="search" placeholder="🔎 Chercher un entraîneur…" aria-label="Chercher un entraîneur"></div>
     <div id="coach-list"></div>`;
   const listEl = document.getElementById("coach-list");
@@ -852,7 +885,7 @@ function viewMissions() {
       const list = coachesByPath(mPath.value);
       mCoach.innerHTML = list.map((c) => `<option value="${c.id}">${esc(c.nom)} — ${esc(c.formation)} · ${c.styles.map((st) => esc(playstyleLabel(st))).join("/")}</option>`).join("");
       const coach = findCoach(mCoach.value);
-      document.getElementById("m-coach-info").textContent = coach ? coach.resume : "";
+      document.getElementById("m-coach-info").innerHTML = coach ? coachInfoHtml(coach, coach.resume) : "";
     };
     mPath.addEventListener("change", fill);
     mCoach.addEventListener("change", fill);

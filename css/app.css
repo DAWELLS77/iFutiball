@@ -240,6 +240,11 @@ button.club-row { cursor: pointer; }
 /* Étape 3 : entraîneurs et missions */
 .coach-home { margin: 14px 0 4px; }
 .coach-avatar { border-radius: 16px; font-size: 1rem; }
+/* Portrait officiel de l'entraîneur, depuis l'atlas hébergé dans le dépôt.
+   background-image (Blob URL), taille et position en style inline par
+   coachAvatarHtml() — jamais de variable CSS géante (bug logos v5). */
+.coach-portrait { box-shadow: inset 0 0 0 2px rgba(255,255,255,.25), 0 6px 18px rgba(0,0,0,.45); background-repeat: no-repeat; }
+.coach-info-row { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
 .coach-row { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid rgba(255,255,255,.08); }
 .coach-row:first-of-type { border-top: 0; }
 .confidence { height: 12px; border-radius: 999px; background: rgba(255,255,255,.10); overflow: hidden; margin-top: 10px; }

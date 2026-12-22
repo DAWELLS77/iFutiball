@@ -10,7 +10,7 @@
 // - skipWaiting + clients.claim : le nouveau SW prend le contrôle dès
 //   l'installation ; le script inline de index.html écoute
 //   controllerchange et recharge une fois (voir index.html).
-const CACHE_VERSION = "ifutiball-v7";
+const CACHE_VERSION = "ifutiball-v8";
 
 // Critiques : si l'un échoue, l'installation du SW est abandonnée proprement.
 const CRITICAL = ["./", "index.html", "manifest.webmanifest"];
@@ -23,6 +23,7 @@ const OPTIONAL = [
   "js/data-leagues.js",
   "js/data-coaches.js",
   "js/data-logos.js",
+  "js/data-coach-portraits.js",
   "icons/icon-192.png",
   "icons/icon-512.png",
   "icons/icon-maskable-512.png",

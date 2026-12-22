@@ -30,10 +30,19 @@ Division, Ligue 2 BKT, Brazilian 2nd Division, J2 League — 124 clubs),
 et les logos officiels des clubs (416 sur 416, atlas WebP hébergé dans le
 dépôt, repli sur écusson généré si un logo ne charge pas).
 
-Logos des clubs : **football-logos.cc**. iFutiball est un jeu fan gratuit
-et non commercial, non affilié à Konami ni aux clubs ; les logos restent
-la propriété de leurs détenteurs respectifs et seront retirés sur demande
-d'un ayant droit.
+**Étape 5** : les portraits des 64 entraîneurs, affichés dans l'écran
+Entraîneurs, au choix de l'entraîneur (création de carrière et missions)
+et sur la carte entraîneur de l'accueil. Atlas WebP hébergé dans le dépôt
+(`js/data-coach-portraits.js`), repli sur l'avatar initiales+couleur si
+l'atlas ne charge pas.
+
+Logos des clubs : **football-logos.cc**. Portraits des entraîneurs :
+cartes manager eFootball via la base communautaire **PesLig** (51
+entraîneurs) et photos **TheSportsDB** (13 entraîneurs dont la carte du
+jeu n'a pas d'image publique). iFutiball est un jeu fan gratuit
+et non commercial, non affilié à Konami ni aux clubs ; les logos et
+portraits restent la propriété de leurs détenteurs respectifs et seront
+retirés sur demande d'un ayant droit.
 
 À venir, étape par étape : base de données joueurs, effectif puisé dans ta
 collection, moteur de match, connexion Google.
