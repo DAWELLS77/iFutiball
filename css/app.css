@@ -112,6 +112,12 @@ h2 { font-size: 1.2rem; margin: 22px 0 10px; }
 .crest-shield { border-radius: 10px 10px 26px 26px / 10px 10px 34px 34px; clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); }
 .crest-round { border-radius: 50%; }
 .crest-sash, .crest-stripes, .crest-band, .crest-split { border-radius: 14px; }
+/* Logo officiel du club, depuis l'atlas hébergé dans le dépôt */
+.crest-logo {
+  border-radius: 12px; box-shadow: none;
+  background-image: var(--logo-atlas);
+  background-repeat: no-repeat;
+}
 .club-head h1, .club-head h2 { margin: 0; }
 .club-meta { color: var(--muted); margin-top: 3px; line-height: 1.4; }
 

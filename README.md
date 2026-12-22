@@ -13,12 +13,27 @@ faux noms Konami sinon (Manchester City = « Manchester B », Real Madrid =
 « Madrid Chamartin B », Inter Miami = « Miami BP »…). Écran « Ligues »,
 choix du club à la création de carrière (le club libre reste possible),
 adversaire choisi dans la liste des clubs lors de l'ajout d'un match.
-Données dans `js/data-leagues.js`, faciles à corriger. Aucun logo officiel :
-écussons générés (initiales + couleur). La force en étoiles est une
-estimation pour le futur moteur de match, pas une note officielle Konami.
-Note : eFootball n'a pas de ligue allemande ; les clubs allemands présents
-dans le jeu sont assemblés en une ligue, et 5 noms allemands restent à
-vérifier dans le jeu.
+Données dans `js/data-leagues.js`, faciles à corriger. La force en étoiles
+est une estimation pour le futur moteur de match, pas une note officielle
+Konami. Note : eFootball n'a pas de ligue allemande ; les clubs allemands
+présents dans le jeu sont assemblés en une ligue, et 5 noms allemands
+restent à vérifier dans le jeu.
+
+**Étape 3** : iFutiball représente la direction — missions de saison et
+jauge de confiance. 4 parcours de carrière (ancienne légende, ancien pro,
+ancien du staff, génie absolu), 64 entraîneurs réels du jeu classés selon
+leur vrai parcours, formation et style verrouillés.
+
+**Étape 4** : les 6 deuxièmes divisions réellement présentes dans
+eFootball (English 2nd Division, Spanish 2nd Division, Italian 2nd
+Division, Ligue 2 BKT, Brazilian 2nd Division, J2 League — 124 clubs),
+et les logos officiels des clubs (414 sur 416, atlas WebP hébergé dans le
+dépôt, repli sur écusson généré pour les manquants).
+
+Logos des clubs : **football-logos.cc**. iFutiball est un jeu fan gratuit
+et non commercial, non affilié à Konami ni aux clubs ; les logos restent
+la propriété de leurs détenteurs respectifs et seront retirés sur demande
+d'un ayant droit.
 
 À venir, étape par étape : base de données joueurs, effectif puisé dans ta
 collection, moteur de match, connexion Google.

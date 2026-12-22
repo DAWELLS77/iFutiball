@@ -9,6 +9,10 @@ import {
 import { PATHS, COACHES, findPath, findCoach, coachesByPath, searchCoaches, playstyleLabel } from "./data-coaches.js";
 import { loadCareer, saveCareer, deleteCareer, exportCareerJson, parseImportedCareer } from "./store.js";
 import { LEAGUES, findLeague, findClub, searchClubs, starsLabel, totalClubs, leaguesByDivision } from "./data-leagues.js";
+import { LOGO_ATLAS, LOGO_INDEX, LOGO_COLS, LOGO_ROWS } from "./data-logos.js";
+
+// Atlas des logos officiels, posé une seule fois en variable CSS.
+document.documentElement.style.setProperty("--logo-atlas", `url("data:image/webp;base64,${LOGO_ATLAS}")`);
 
 const app = document.getElementById("app");
 const menu = document.getElementById("main-menu");
@@ -67,13 +71,22 @@ function crestBackground(color, shape) {
   }
 }
 function crestHtml(club, size) {
+  const px = size || 64;
+  const logoIndex = club.logoId ? LOGO_INDEX[club.logoId] : undefined;
+  if (logoIndex !== undefined) {
+    const col = logoIndex % LOGO_COLS;
+    const row = Math.floor(logoIndex / LOGO_COLS);
+    const style = `width:${px}px;height:${px}px;background-size:${LOGO_COLS * px}px ${LOGO_ROWS * px}px;background-position:${-col * px}px ${-row * px}px`;
+    return `<div class="crest crest-logo" style="${style}" aria-hidden="true"></div>`;
+  }
+  // Repli : écusson généré maison (club libre ou logo manquant).
   const shape = club.plain ? "plain" : CREST_SHAPES[crestSeed(club.seed || club.initials) % CREST_SHAPES.length];
   const style = `background:${crestBackground(club.color, shape)}${size ? `;width:${size}px;height:${size}px` : ""}`;
   return `<div class="crest crest-${shape}" style="${style}" aria-hidden="true"><span>${esc(club.initials)}</span></div>`;
 }
 
 function dataCrestHtml(club, size) {
-  return crestHtml({ initials: initialsFromName(club.nom), color: club.couleur, seed: club.id }, size);
+  return crestHtml({ initials: initialsFromName(club.nom), color: club.couleur, seed: club.id, logoId: club.id }, size);
 }
 
 function clubSubLabel(league, club) {
@@ -183,7 +196,7 @@ function viewHome() {
   app.innerHTML = `
     <section class="card">
       <div class="club-head">
-        ${crestHtml({ ...career.club, seed: career.club.clubId || career.club.name })}
+        ${crestHtml({ ...career.club, seed: career.club.clubId || career.club.name, logoId: career.club.clubId })}
         <div>
           <h1>${esc(career.club.name)}</h1>
           <div class="club-meta">Manager : ${esc(career.manager)}<br>
@@ -663,7 +676,8 @@ function viewLeagues() {
     <h1>Ligues eFootball</h1>
     <p class="lead">${LEAGUES.length} ligues · ${totalClubs()} clubs, avec les noms du jeu :
     Manchester City devient « Manchester B », le Real Madrid « Madrid Chamartin B »…
-    ${career ? "Appuie sur ➕ Match pour ajouter un club à ton calendrier." : "Appuie sur « Choisir » pour commencer ta carrière avec un club."}</p>
+    ${career ? "Appuie sur ➕ Match pour ajouter un club à ton calendrier." : "Appuie sur « Choisir » pour commencer ta carrière avec un club."}
+    <br><small>Logos des clubs : football-logos.cc · jeu fan gratuit, non affilié à Konami ni aux clubs.</small></p>
     <div class="field">
       <label for="leagues-search">Rechercher un club</label>
       <input id="leagues-search" type="search" value="${esc(leaguesQuery)}" placeholder="Ex. Man Blue, Real Madrid, Miami, Flamengo…" autocomplete="off">
