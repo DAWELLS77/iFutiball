@@ -1,6 +1,6 @@
 // iFutiball — mercato (étape 7, demande de Dawells : « un vrais système
 // de transfert », fenêtres mi-saison et fin de saison, acheter avec des
-// GP bleus comme dans le jeu, staff qui dit quel poste renforcer,
+// euros, comme un vrai directeur sportif, staff qui dit quel poste renforcer,
 // acheter doit être dur selon le joueur, budget pour chaque club,
 // scénarios propriétaire et attentes des fans).
 //
@@ -8,9 +8,9 @@
 // joueurs) sont passées en paramètres par app.js : ce module ne dépend
 // d'aucun fichier de données.
 //
-// Échelle GP (estimation maison, cohérente partout) : un géant 5★ a
-// ~2,5 M GP de budget, une star de géant coûte ~1,5 M GP, un joueur
-// moyen de D1 ~200 k GP, un joueur de D2 quelques dizaines de k GP.
+// Échelle en euros (estimation maison, cohérente partout) : un géant 5★
+// a ~250 M€ de budget, Mbappé est demandé ~195 M€, un joueur moyen de
+// D1 vaut quelques dizaines de M€, un joueur de D2 quelques M€.
 
 export const SEASON_MATCHES = 20;      // cycle d'une saison (aligné missions)
 export const MID_WINDOW_START = 10;    // mi-saison : fenêtre dès 10 matchs joués
@@ -20,43 +20,52 @@ export const MAX_NEGOTIATION_ROUNDS = 3;
 const PATH_BUDGET_FACTOR = { legende: 1.1, pro: 1, staff: 0.85, genie: 1.2 };
 const DIFFICULTY_BUDGET_FACTOR = { Amateur: 1.15, Pro: 1, "Légende": 0.85 };
 
-function roundGP(n, step = 1000) {
+function roundEUR(n, step = 100000) {
   return Math.max(step, Math.round(n / step) * step);
 }
 
-export function formatGP(n) {
-  const v = Math.round(Number(n) || 0);
-  return `${v.toLocaleString("fr-FR")} GP`;
+export function formatEUR(n) {
+  const v = Number(n) || 0;
+  const sign = v < 0 ? "-" : "";
+  const abs = Math.abs(v);
+  if (abs >= 1000000) {
+    const m = abs / 1000000;
+    const text = m >= 100 ? String(Math.round(m))
+      : m.toFixed(1).replace(".", ",").replace(/,0$/, "");
+    return `${sign}${text} M€`;
+  }
+  if (abs >= 1000) return `${sign}${Math.round(abs / 1000)} k€`;
+  return `${sign}${Math.round(abs)} €`;
 }
 
 // Budget mercato de référence d'un club : dérivé de sa force estimée
 // (1 à 5 étoiles, estimation maison de data-leagues.js) et de sa
-// division. Un géant 5★ de D1 : 2 500 000 GP. Chaque demi-étoile en
+// division. Un géant 5★ de D1 : 250 M€. Chaque demi-étoile en
 // moins multiplie par ~0,62. Une D2 vaut 45 % de la D1 à force égale.
-export function clubBudgetGP(club, league) {
+export function clubBudgetEUR(club, league) {
   const force = club && Number.isFinite(club.force) ? club.force : 2.5;
   const division = league && league.division === 2 ? 2 : 1;
-  let budget = 2500000 * Math.pow(0.62, (5 - force) * 2);
+  let budget = 250000000 * Math.pow(0.62, (5 - force) * 2);
   if (division === 2) budget *= 0.45;
-  return roundGP(budget, 5000);
+  return roundEUR(budget, 500000);
 }
 
 // Budget de départ de la carrière : budget du club modulé par le
 // parcours de l'entraîneur (un génie attire les sponsors, un ancien du
 // staff doit faire avec peu) et la difficulté.
-export function startingBudgetGP(club, league, pathId, difficulty) {
-  const base = clubBudgetGP(club, league);
+export function startingBudgetEUR(club, league, pathId, difficulty, scenarioFactor = 1) {
+  const base = clubBudgetEUR(club, league);
   const factor = (PATH_BUDGET_FACTOR[pathId] || 1) *
-    (DIFFICULTY_BUDGET_FACTOR[difficulty] || 1);
-  return roundGP(base * factor, 5000);
+    (DIFFICULTY_BUDGET_FACTOR[difficulty] || 1) * (scenarioFactor || 1);
+  return roundEUR(base * factor, 500000);
 }
 
 // Enveloppe de nouvelle saison : 60 % du budget de référence du club,
 // bonifiée si la direction est contente (confiance > 50).
-export function seasonEnvelopeGP(club, league, confidence) {
-  const base = clubBudgetGP(club, league) * 0.6;
+export function seasonEnvelopeEUR(club, league, confidence, scenarioFactor = 1) {
+  const base = clubBudgetEUR(club, league) * 0.6 * (scenarioFactor || 1);
   const bonus = 1 + Math.max(0, (confidence || 50) - 50) / 200; // +25 % max
-  return roundGP(base * bonus, 5000);
+  return roundEUR(base * bonus, 500000);
 }
 
 // Rareté / attrait du poste (index dans POSITIONS de data-players.js) :
@@ -84,19 +93,19 @@ function shirtFactor(shirt) {
   return 0.8;
 }
 
-// Valeur estimée d'un joueur en GP : âge, poste, force du club
+// Valeur estimée d'un joueur en euros : âge, poste, force du club
 // d'origine, division, dossard, polyvalence (sous-postes).
-export function playerValueGP(player, club, league) {
+export function playerValueEUR(player, club, league) {
   const force = club && Number.isFinite(club.force) ? club.force : 2.5;
   const division = league && league.division === 2 ? 2 : 1;
-  let value = 60000;
+  let value = 5800000;
   value *= Math.pow(force / 2.5, 3.2);            // club d'origine
   if (division === 2) value *= 0.55;
   value *= ageFactor(player.age);
   value *= POSITION_FACTOR[player.pos] || 1;
   value *= shirtFactor(player.shirt);
   value *= 1 + 0.04 * Math.min((player.alt || []).length, 3); // polyvalence
-  return roundGP(value, 1000);
+  return roundEUR(value, 100000);
 }
 
 // Un joueur est-il une « star » pour son club ? Titulaire (dossard
@@ -111,14 +120,14 @@ export function isStar(player, club) {
 // Prix demandé par le club vendeur : la valeur, plus une prime selon
 // l'importance du joueur (star, jeune pépite, titulaire). C'est là
 // que « acheter doit être dur selon le joueur » commence.
-export function askingPriceGP(player, club, league) {
-  const value = playerValueGP(player, club, league);
-  let markup = 1.15;
-  if (isStar(player, club)) markup = 1.6;
-  else if (player.age && player.age <= 23) markup = 1.4;      // pépite
-  else if (player.shirt && player.shirt <= 11) markup = 1.35; // titulaire
+export function askingPriceEUR(player, club, league) {
+  const value = playerValueEUR(player, club, league);
+  let markup = 1.12;
+  if (isStar(player, club)) markup = 1.3;
+  else if (player.age && player.age <= 23) markup = 1.25;     // pépite
+  else if (player.shirt && player.shirt <= 11) markup = 1.2;  // titulaire
   else if (player.age && player.age >= 33) markup = 1.0;      // vétéran : le club laisse partir
-  return roundGP(value * markup, 1000);
+  return roundEUR(value * markup, 100000);
 }
 
 // RNG déterministe (graine texte) : les scénarios et offres d'une
@@ -170,7 +179,7 @@ export function windowId(season, phase) {
 
 // Négociation d'achat. Retourne un verdict :
 // { outcome: "accepte"|"contre"|"refuse"|"rupture"|"joueur-refuse",
-//   counterGP?, message }
+//   counterEUR?, message }
 // - Le joueur lui-même peut refuser de venir dans un club beaucoup
 //   plus petit que le sien s'il est une star (« ça dépend du joueur »).
 // - Offre insultante (< 40 % du prix demandé) : rupture, le club ne
@@ -178,24 +187,24 @@ export function windowId(season, phase) {
 // - Offre proche : acceptée (seuil caché entre 92 % et 100 % du prix
 //   demandé, plus dur pour les stars et en fin de fenêtre de mi-saison).
 // - Entre les deux : contre-proposition, allers-retours limités.
-export function evaluateOffer({ offerGP, player, sellerClub, sellerLeague,
+export function evaluateOffer({ offerEUR, player, sellerClub, sellerLeague,
   buyerClub, buyerLeague, attempts = 0, phase = "mi", rng = Math.random }) {
-  const asking = askingPriceGP(player, sellerClub, sellerLeague);
+  const asking = askingPriceEUR(player, sellerClub, sellerLeague);
   const sellerForce = sellerClub && Number.isFinite(sellerClub.force) ? sellerClub.force : 2.5;
   const buyerForce = buyerClub && Number.isFinite(buyerClub.force) ? buyerClub.force : 2.5;
   const star = isStar(player, sellerClub);
 
   if (star && sellerForce - buyerForce >= 1.5) {
-    return { outcome: "joueur-refuse", askingGP: asking,
+    return { outcome: "joueur-refuse", askingEUR: asking,
       message: `${player.name} ne veut pas quitter ${sellerClub.nom} pour un projet plus petit. Son agent est catégorique.` };
   }
   if (attempts >= MAX_NEGOTIATION_ROUNDS) {
-    return { outcome: "rupture", askingGP: asking,
+    return { outcome: "rupture", askingEUR: asking,
       message: `${sellerClub.nom} en a assez des allers-retours : négociations rompues pour cette fenêtre.` };
   }
-  const ratio = offerGP / asking;
+  const ratio = offerEUR / asking;
   if (ratio < 0.4) {
-    return { outcome: "rupture", askingGP: asking,
+    return { outcome: "rupture", askingEUR: asking,
       message: `Offre jugée insultante par ${sellerClub.nom}. Ils claquent la porte pour cette fenêtre.` };
   }
   // Seuil d'acceptation : plus dur pour une star, un peu plus souple
@@ -205,16 +214,16 @@ export function evaluateOffer({ offerGP, player, sellerClub, sellerLeague,
   if (phase === "fin") threshold -= 0.03;
   if (buyerForce > sellerForce) threshold -= 0.03; // le joueur pousse pour partir
   if (ratio >= threshold) {
-    return { outcome: "accepte", askingGP: asking,
-      message: `${sellerClub.nom} accepte ton offre de ${formatGP(offerGP)} pour ${player.name} !` };
+    return { outcome: "accepte", askingEUR: asking,
+      message: `${sellerClub.nom} accepte ton offre de ${formatEUR(offerEUR)} pour ${player.name} !` };
   }
   if (ratio >= 0.62) {
-    const counter = roundGP(Math.max(offerGP * 1.08, (offerGP + asking) / 2), 1000);
-    return { outcome: "contre", askingGP: asking, counterGP: Math.min(counter, asking),
-      message: `${sellerClub.nom} refuse ${formatGP(offerGP)} mais contre-propose : ${formatGP(Math.min(counter, asking))}.` };
+    const counter = roundEUR(Math.max(offerEUR * 1.08, (offerEUR + asking) / 2), 100000);
+    return { outcome: "contre", askingEUR: asking, counterEUR: Math.min(counter, asking),
+      message: `${sellerClub.nom} refuse ${formatEUR(offerEUR)} mais contre-propose : ${formatEUR(Math.min(counter, asking))}.` };
   }
-  return { outcome: "refuse", askingGP: asking,
-    message: `${sellerClub.nom} refuse ton offre. Ils demandent ${formatGP(asking)} pour ${player.name}.` };
+  return { outcome: "refuse", askingEUR: asking,
+    message: `${sellerClub.nom} refuse ton offre. Ils demandent ${formatEUR(asking)} pour ${player.name}.` };
 }
 
 // Analyse du staff technique : où sont les trous de l'effectif ?
@@ -297,10 +306,10 @@ export function generateIncomingOffers({ squad, myClub, myLeague, allClubs,
   const offers = [];
   for (const player of pool) {
     if (offers.length >= maxOffers) break;
-    const value = playerValueGP(player, myClub, myLeague);
-    const fee = roundGP(value * (0.85 + rng() * 0.4), 1000);
+    const value = playerValueEUR(player, myClub, myLeague);
+    const fee = roundEUR(value * (0.85 + rng() * 0.4), 100000);
     const buyers = allClubs.filter(({ club, league }) =>
-      club.id !== (myClub && myClub.id) && clubBudgetGP(club, league) >= fee);
+      club.id !== (myClub && myClub.id) && clubBudgetEUR(club, league) >= fee);
     if (!buyers.length) continue;
     const buyer = buyers[Math.floor(rng() * buyers.length)];
     offers.push({
@@ -310,7 +319,7 @@ export function generateIncomingOffers({ squad, myClub, myLeague, allClubs,
       buyerClubId: buyer.club.id,
       buyerLeagueId: buyer.league.id,
       buyerClubName: buyer.club.nom,
-      feeGP: fee,
+      feeEUR: fee,
       status: "pending",
     });
   }
@@ -319,10 +328,10 @@ export function generateIncomingOffers({ squad, myClub, myLeague, allClubs,
 
 // Scénarios propriétaire / fans / rumeurs / agent. Générés par fenêtre
 // (2 pendant une fenêtre, 1 parfois hors fenêtre), déterministes.
-// Chaque choix a des conséquences : GP, humeur des fans, confiance de
+// Chaque choix a des conséquences : euros, humeur des fans, confiance de
 // la direction, poste cible imposé par le propriétaire…
 export function generateEvents({ seed, phase, squad, myClub, positions,
-  staffNeeds = [], count = 2 }) {
+  staffNeeds = [], count = 2, budgetEUR = 20000000, scenarioId = "normal" }) {
   const rng = seededRng(seed);
   const star = (squad || []).find((p) => p.shirt && p.shirt <= 11) || (squad || [])[0];
   const needPos = staffNeeds.length ? staffNeeds[0].pos : 12;
@@ -333,7 +342,7 @@ export function generateEvents({ seed, phase, squad, myClub, positions,
       title: "👔 Le propriétaire a une exigence",
       text: `Le propriétaire veut un ${needLabel} de renom pour vendre des maillots. Il débloque une rallonge, mais il veut une recrue à ce poste avant la fin de la fenêtre.`,
       choices: [
-        { id: "accepter", label: "Accepter la rallonge et la mission", effects: { gp: 300000, confidence: 4, fans: 3, ownerTargetPos: needPos } },
+        { id: "accepter", label: "Accepter la rallonge et la mission", effects: { eur: Math.round(budgetEUR * 0.12 / 100000) * 100000, confidence: 4, fans: 3, ownerTargetPos: needPos } },
         { id: "refuser", label: "Refuser : je recrute selon mon plan", effects: { confidence: -6, fans: 2 } },
       ],
     },
@@ -372,10 +381,10 @@ export function generateEvents({ seed, phase, squad, myClub, positions,
       type: "agent-augmentation",
       title: "🤝 L'agent frappe à la porte",
       text: star
-        ? `L'agent de ${star.name} demande une prime de fidélité en GP, sinon son joueur écoutera les offres.`
+        ? `L'agent de ${star.name} demande une prime de fidélité en euros, sinon son joueur écoutera les offres.`
         : "Un agent demande une prime de fidélité pour son joueur.",
       choices: [
-        { id: "payer", label: "Payer la prime (80 000 GP)", effects: { gp: -80000, fans: 3, confidence: 2 } },
+        { id: "payer", label: `Payer la prime (${formatEUR(Math.round(budgetEUR * 0.04 / 100000) * 100000)})`, effects: { eur: -Math.round(budgetEUR * 0.04 / 100000) * 100000, fans: 3, confidence: 2 } },
         { id: "refuser", label: "Refuser, le contrat est le contrat", effects: { fans: -3, confidence: -3 } },
       ],
     },
@@ -384,15 +393,49 @@ export function generateEvents({ seed, phase, squad, myClub, positions,
       title: "💰 Bonne surprise du propriétaire",
       text: "Les ventes de maillots explosent. Le propriétaire débloque une rallonge mercato immédiate.",
       choices: [
-        { id: "merci", label: "Merci patron !", effects: { gp: 200000, confidence: 3 } },
-        { id: "epargner", label: "Garder la rallonge pour la prochaine fenêtre", effects: { gp: 200000, confidence: 5, fans: -2 } },
+        { id: "merci", label: "Merci patron !", effects: { eur: Math.round(budgetEUR * 0.08 / 100000) * 100000, confidence: 3 } },
+        { id: "epargner", label: "Garder la rallonge pour la prochaine fenêtre", effects: { eur: Math.round(budgetEUR * 0.08 / 100000) * 100000, confidence: 5, fans: -2 } },
       ],
     },
   ];
+  if (scenarioId === "mort" || scenarioId === "perilleux") {
+    templates.unshift({
+      type: scenarioId === "mort" ? "creanciers-vente-forcee" : "crise-tresorerie",
+      title: scenarioId === "mort" ? "🏦 Les créanciers frappent à la porte" : "⚠️ Crise de trésorerie",
+      text: scenarioId === "mort"
+        ? `Le club va déposer le bilan si rien ne rentre. La direction exige la mise en vente immédiate d'un cadre${star ? `, ${star.name} en premier` : ""}, ou un plan de sauvetage crédible.`
+        : "Le club est dans la merde : les salaires pèsent, la direction veut alléger la masse salariale et vendre un cadre si une offre arrive.",
+      choices: [
+        { id: "vendre", label: star ? `Mettre ${star.name} sur la liste des transferts` : "Mettre un cadre en vente",
+          effects: { confidence: 6, fans: -8, forceSalePlayerKey: star ? star.key : null } },
+        { id: "resister", label: "Résister : je sauve le club sportivement",
+          effects: { confidence: scenarioId === "mort" ? -12 : -6, fans: 6 } },
+      ],
+    });
+  }
+  if (scenarioId === "defi") {
+    templates.unshift({
+      type: "defi-trophee",
+      title: "🏆 Le club rêve d'un trophée",
+      text: "Le propriétaire le répète partout : cette saison doit ramener un trophée. Il débloque une rallonge, mais la pression sera totale si le rêve s'éteint.",
+      choices: [
+        { id: "assumer", label: "Assumer le défi et prendre la rallonge",
+          effects: { eur: Math.round(budgetEUR * 0.1 / 100000) * 100000, confidence: 4, fans: 6 } },
+        { id: "calmer", label: "Calmer les attentes publiquement",
+          effects: { confidence: -5, fans: -4 } },
+      ],
+    });
+  }
   const picked = [];
   const used = new Set();
+  // L'événement du scénario de départ tombe toujours en premier :
+  // créanciers (mort/périlleux) ou pression du trophée (défi).
+  const scenarioTpl = templates.find((t) =>
+    ["creanciers-vente-forcee", "crise-tresorerie", "defi-trophee"].includes(t.type));
   while (picked.length < Math.min(count, templates.length)) {
-    const tpl = templates[Math.floor(rng() * templates.length)];
+    const tpl = picked.length === 0 && scenarioTpl
+      ? scenarioTpl
+      : templates[Math.floor(rng() * templates.length)];
     if (used.has(tpl.type)) continue;
     used.add(tpl.type);
     picked.push({
@@ -410,14 +453,14 @@ export function generateEvents({ seed, phase, squad, myClub, positions,
 
 // Applique les effets d'un choix d'événement sur l'état mercato.
 // Retourne un résumé texte des conséquences.
-export function applyEventChoice(mercato, event, choiceId) {
+export function applyEventChoice(mercato, event, choiceId, career = null) {
   const choice = (event.choices || []).find((c) => c.id === choiceId);
   if (!choice) return "";
   const fx = choice.effects || {};
   const parts = [];
-  if (fx.gp) {
-    mercato.gp = Math.max(0, (mercato.gp || 0) + fx.gp);
-    parts.push(`${fx.gp > 0 ? "+" : ""}${formatGP(fx.gp)}`);
+  if (fx.eur) {
+    mercato.budgetEUR = Math.max(0, (mercato.budgetEUR || 0) + fx.eur);
+    parts.push(`${fx.eur > 0 ? "+" : ""}${formatEUR(fx.eur)}`);
   }
   if (fx.fans) {
     mercato.fans = Math.max(0, Math.min(100, (mercato.fans ?? 55) + fx.fans));
@@ -435,6 +478,10 @@ export function applyEventChoice(mercato, event, choiceId) {
     mercato.fanPromisePos = fx.fanPromisePos;
     parts.push("promesse aux fans");
   }
+  if (fx.forceSalePlayerKey && career && Array.isArray(career.squad)) {
+    const p = career.squad.find((x) => x.key === fx.forceSalePlayerKey);
+    if (p) { p.transferListed = true; parts.push(`${p.name} mis en vente`); }
+  }
   if (fx.protectPlayerKey) {
     mercato.protectedPlayerKey = fx.protectPlayerKey;
     parts.push("joueur protégé par le propriétaire");
@@ -449,7 +496,7 @@ export function applyEventChoice(mercato, event, choiceId) {
 // app.js selon le club).
 export function defaultMercato() {
   return {
-    gp: null,               // null = pas encore attribué (selon le club)
+    budgetEUR: null,        // null = pas encore attribué (selon le club)
     fans: 55,               // humeur des fans, 0-100
     confidenceDelta: 0,     // bonus/malus de confiance (événements)
     seasonStartPlayed: 0,   // matchs joués au début de la saison mercato

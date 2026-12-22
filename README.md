@@ -46,8 +46,8 @@ l'export de carrière). Données et atlas de portraits chargés
 paresseusement, ligue par ligue, pour garder l'ouverture de l'app
 légère. Les autres continents viendront plus tard.
 
-**Étape 7** : le vrai mercato, absent de My League. Monnaie en GP bleus
-comme dans le jeu, budget pour chaque club selon sa force et sa
+**Étape 7** : le vrai mercato, absent de My League. Budget pour
+chaque club selon sa force et sa
 division, fenêtres de transfert à la mi-saison (matchs 10 à 14 joués)
 et en fin de saison (dès 20 matchs, jusqu'à la clôture de saison),
 négociation dure selon le joueur (prix demandé, contre-propositions,
@@ -57,9 +57,50 @@ direction liée aux missions, scénarios propriétaire et attentes des
 fans (jauge fans), offres reçues de clubs IA, vente de tes joueurs,
 recrutement depuis ta propre collection eFootball (signature à 20 %
 de la valeur), historique des transferts et clôture de saison
-(enveloppe GP, missions renouvelées, joueurs +1 an).
+(enveloppe de la direction, missions renouvelées, joueurs +1 an).
 
-Logos des clubs : **football-logos.cc**. Portraits des entraîneurs :
+**Étape 8** : le monde vivant, en euros. Toute la monnaie de transfert
+passe en euros affichés façon football réel (150 M€, 12,5 M€) :
+budgets et prix recalibrés (un géant tourne autour de 250 M€ de
+budget, une star mondiale se négocie autour de 180-220 M€), anciennes
+carrières converties sans perte. Les autres championnats jouent en
+même temps que ta carrière : chaque résultat saisi fait avancer le
+monde d'une journée, classements D1 + D2 consultables, ton championnat
+simulé autour de tes résultats. Les 1res et 2es divisions sont liées
+(Angleterre, Espagne, Italie, France, Brésil, Japon) : montées et
+descentes en fin de saison, avec écran d'ajustement pour modifier les
+équipes qui montent dans ton championnat avant de valider la nouvelle
+saison ; les compositions évoluent et sont sauvegardées. Coupes
+nationales européennes, Ligue des Champions, Europa League et
+Conférence League créées et simulées selon la force et la forme des
+équipes — ton club n'a aucun pouvoir sur ces résultats, même quand il
+y participe. Qualifications européennes selon le classement simulé de
+la saison précédente. Quatre scénarios de départ de carrière au choix :
+normal (job normal, club qui cherchait un entraîneur), périlleux (le
+club est dans la merde : budget réduit, crise, missions de survie),
+de la mort (club détruit, bilan imminent : budget quasi nul, ventes
+forcées possibles, sauvetage), défi (le club rêve d'un trophée précis :
+objectif imposé, budget adapté, pression). Équipes nationales créées
+mais inutilisables : trêves FIFA (septembre, octobre, novembre, mars,
+juin) et compétitions internationales simulées aux dates de leur
+calendrier (Coupe du Monde, Euro, Copa América, Coupe d'Afrique des
+Nations, Coupe d'Asie, Gold Cup, Ligue des Nations). Tes sélectionnés
+sont indisponibles pendant la fenêtre ou le tournoi — pénalisant
+surtout si ton petit club joue un amical ou un autre match pendant que
+les sélections sont parties — et reviennent contents ou fâchés selon
+les résultats de leur équipe nationale : humeur visible, effet léger
+et temporaire sur le moral du vestiaire, les fans et la confiance,
+fatigue et petit risque de blessure. Vrais logos des compétitions
+(21 ligues, coupes nationales, Europe, internationales) en atlas
+chargé paresseusement, repli badge généré si un logo manque. Vrai
+palmarès des grands clubs européens essentiels (59 clubs, chiffres
+vérifiés fin de saison 2025-26 : championnat, coupe nationale, LDC,
+Europa, Conférence) affiché avec les logos des compétitions — ex.
+Real Madrid [logo LDC] ×15, [logo Liga] ×36 — et les trophées gagnés
+pendant la carrière s'ajoutent au palmarès du club au fil des saisons
+simulées.
+
+Logos des clubs et des compétitions : **football-logos.cc** et **TheSportsDB**. Portraits des entraîneurs :
 cartes manager eFootball via la base communautaire **PesLig** (51
 entraîneurs) et photos **TheSportsDB** (13 entraîneurs dont la carte du
 jeu n'a pas d'image publique). Base joueurs : effectifs, postes, âges et
@@ -68,7 +109,7 @@ nationalités du dataset **EA FC 27** issu de l'API publique des notes EA
 dossards via les pages d'effectif **PesLig** (clubs allemands : **Wikipédia**,
 CC BY-SA) ; portraits des joueurs via le CDN **FUTBIN**. iFutiball est un jeu fan gratuit
 et non commercial, non affilié à Konami ni aux clubs ; les logos et
-portraits restent la propriété de leurs détenteurs respectifs et seront
+portraits restent la propriété de leurs détenteurs respectifs (clubs, ligues, fédérations) et seront
 retirés sur demande d'un ayant droit.
 
 À venir, étape par étape : joueurs des autres continents, écran

@@ -4,17 +4,22 @@ import {
   CLUB_COLORS, CLUB_SUGGESTIONS, DIFFICULTIES,
   createCareer, createMatch, computeStats, matchOutcome,
   nextMatch, seasonLabel, sortMatches, initialsFromName,
-  evaluateMissions, missionLabel, renewMissions,
+  evaluateMissions, missionLabel, renewMissions, SCENARIOS, TROPHY_TARGETS, findScenario,
 } from "./model.js";
 import { PATHS, COACHES, findPath, findCoach, coachesByPath, searchCoaches, playstyleLabel } from "./data-coaches.js";
 import { loadCareer, saveCareer, deleteCareer, exportCareerJson, parseImportedCareer,
   loadCustomPortraits, saveCustomPortrait, deleteCustomPortrait,
   replaceCustomPortraits, parseImportedPortraits } from "./store.js";
 import { LEAGUES, findLeague, findClub, searchClubs, starsLabel, totalClubs, leaguesByDivision } from "./data-leagues.js";
-import { formatGP, clubBudgetGP, startingBudgetGP, seasonEnvelopeGP,
-  playerValueGP, askingPriceGP, isStar, windowState, windowId,
+import { formatEUR, clubBudgetEUR, startingBudgetEUR, seasonEnvelopeEUR,
+  playerValueEUR, askingPriceEUR, isStar, windowState, windowId,
   evaluateOffer, analyzeSquad, directionPriority, generateIncomingOffers,
   generateEvents, applyEventChoice, MAX_NEGOTIATION_ROUNDS } from "./mercato.js";
+import { createWorld, advanceWorldDay, adjustWorldUserResult,
+  prepareSeasonReview, applySeasonReview, standings, clubLeagueId,
+  userLeaguePosition, NATIONAL_TEAMS, LEAGUE_PAIRS,
+  ensureInternationalWorld, teamMorale, nextInternationalEvent,
+  internationalClashForMatch } from "./world.js";
 
 // Atlas logos (2,67 Mo) et portraits coachs (312 Ko) : chargés
 // PARESSEUSEMENT après le premier rendu (étape 7, retour Dawells :
@@ -27,6 +32,11 @@ import { formatGP, clubBudgetGP, startingBudgetGP, seasonEnvelopeGP,
 let LOGO_INDEX = {}, LOGO_COLS = 0, LOGO_ROWS = 0;
 let logoAtlasUrl = null;
 let logosReady = false;
+let COMP_LOGO_INDEX = {}, COMP_LOGO_COLS = 0, COMP_LOGO_ROWS = 0;
+let compLogoAtlasUrl = null;
+let compLogosReady = false;
+let COMP_LOGO_COVERAGE = null;
+let CLUB_HONOURS = {};
 let PORTRAIT_INDEX = {}, PORTRAIT_COLS = 0, PORTRAIT_ROWS = 0;
 let portraitAtlasUrl = null;
 let portraitsReady = false;
@@ -63,8 +73,26 @@ async function initCoachPortraits() {
     loadAtlasImage(portraitAtlasUrl, () => { portraitsReady = true; try { render(); } catch { /* boot pas fini */ } });
   } catch { portraitsReady = false; }
 }
+async function initCompetitionLogos() {
+  try {
+    const mod = await import("./data-competition-logos.js");
+    COMP_LOGO_INDEX = mod.COMP_LOGO_INDEX || {};
+    COMP_LOGO_COLS = mod.COMP_LOGO_COLS || 0;
+    COMP_LOGO_ROWS = mod.COMP_LOGO_ROWS || 0;
+    COMP_LOGO_COVERAGE = mod.COMP_LOGO_COVERAGE || null;
+    compLogoAtlasUrl = await base64BlobUrl(mod.COMP_LOGO_ATLAS);
+    loadAtlasImage(compLogoAtlasUrl, () => { compLogosReady = true; try { render(); } catch { /* boot pas fini */ } });
+  } catch { compLogosReady = false; }
+}
+async function initHonours() {
+  try {
+    const mod = await import("./data-honours.js");
+    CLUB_HONOURS = mod.CLUB_HONOURS || {};
+    try { render(); } catch { /* boot pas fini */ }
+  } catch { CLUB_HONOURS = {}; }
+}
 function initAtlasesWhenIdle() {
-  const start = () => { initLogos(); initCoachPortraits(); };
+  const start = () => { initLogos(); initCoachPortraits(); initCompetitionLogos(); initHonours(); };
   if ("requestIdleCallback" in window) requestIdleCallback(start, { timeout: 2500 });
   else setTimeout(start, 600);
 }
@@ -184,6 +212,86 @@ function dataCrestHtml(club, size) {
   return crestHtml({ initials: initialsFromName(club.nom), color: club.couleur, seed: club.id, logoId: club.id }, size);
 }
 
+// Vrai logo de compétition (ligues, coupes, Europe, internationales),
+// atlas chargé paresseusement. Repli : badge généré avec les initiales
+// si le logo manque ou si l'atlas n'est pas encore prêt.
+function compLogoHtml(logoId, name, size) {
+  const px = size || 48;
+  const index = logoId ? COMP_LOGO_INDEX[logoId] : undefined;
+  if (index !== undefined && compLogosReady && compLogoAtlasUrl) {
+    const col = index % COMP_LOGO_COLS;
+    const row = Math.floor(index / COMP_LOGO_COLS);
+    const style = `width:${px}px;height:${px}px;background-image:url(${compLogoAtlasUrl});background-size:${COMP_LOGO_COLS * px}px ${COMP_LOGO_ROWS * px}px;background-position:${-col * px}px ${-row * px}px`;
+    return `<div class="crest crest-logo comp-logo" style="${style}" role="img" aria-label="Logo ${esc(name)}"></div>`;
+  }
+  const initials = String(name || "?").split(/\s+/)
+    .filter((w) => /^[A-Za-zÀ-ÿ]/.test(w)).slice(0, 2)
+    .map((w) => w[0].toUpperCase()).join("") || "?";
+  return `<div class="crest comp-logo comp-logo-fallback" style="width:${px}px;height:${px}px" aria-hidden="true"><span>${esc(initials)}</span></div>`;
+}
+function compTitleHtml(logoId, name, size) {
+  return `<span class="comp-title">${compLogoHtml(logoId, name, size || 44)}<strong>${esc(name)}</strong></span>`;
+}
+
+// Vrai palmarès des grands clubs européens (data-honours.js, chiffres
+// vérifiés) + trophées gagnés pendant la carrière simulée, qui
+// s'ajoutent au fil des saisons. Affiché avec les logos des
+// compétitions : ex. Real Madrid [logo LDC] ×15 [logo Liga] ×36.
+function careerHonoursForClub(clubId) {
+  const counts = { league: 0, cup: 0, ldc: 0, europa: 0, conference: 0 };
+  if (!career || !career.world || !clubId) return counts;
+  const world = career.world;
+  const addSeason = (champions, cupWinners, europeWinners) => {
+    if (champions && Object.values(champions).includes(clubId)) counts.league++;
+    for (const w of cupWinners || []) if (w.winner === clubId) counts.cup++;
+    for (const w of europeWinners || []) {
+      if (w.winner === clubId && counts[w.id] !== undefined) counts[w.id]++;
+    }
+  };
+  for (const h of world.history || []) {
+    addSeason(h.champions, h.cupWinners, h.europeWinners);
+  }
+  // Saison en cours : coupes/Europe déjà terminées, championnat si le
+  // monde a fini sa saison (bilan ouvert).
+  const cups = (world.competitions || []).filter((c) => c.type === "coupe" && c.winner)
+    .map((c) => ({ id: c.id, winner: c.winner }));
+  const europe = (world.competitions || []).filter((c) => c.type === "europe" && c.winner)
+    .map((c) => ({ id: c.id, winner: c.winner }));
+  let champions = null;
+  if (world.completed || world.pendingReview) {
+    champions = world.pendingReview ? world.pendingReview.champions : {};
+    if (!world.pendingReview) {
+      for (const league of LEAGUES) {
+        const top = standings(world, LEAGUES, league.id)[0];
+        if (top) champions[league.id] = top.clubId;
+      }
+    }
+  }
+  addSeason(champions, cups, europe);
+  return counts;
+}
+function honoursHtml(league, club, size) {
+  const real = CLUB_HONOURS[club.id];
+  const careerCounts = careerHonoursForClub(club.id);
+  const baseLeagueId = clubAnywhere(club.id)?.league.id || league.id;
+  const items = [
+    { key: "ldc", logoId: "ldc", label: "Ligue des Champions" },
+    { key: "europa", logoId: "europa", label: "Europa League" },
+    { key: "conference", logoId: "conference", label: "Conférence League" },
+    { key: "league", logoId: baseLeagueId, label: "Championnat" },
+    { key: "cup", logoId: `coupe-${baseLeagueId}`, label: "Coupe nationale" },
+  ].map((item) => {
+    const realCount = real ? (real[item.key] || 0) : 0;
+    const careerCount = careerCounts[item.key] || 0;
+    return { ...item, total: realCount + careerCount, careerCount };
+  }).filter((item) => item.total > 0);
+  if (!items.length) return "";
+  const px = size || 30;
+  return `<span class="honours-line" title="Palmarès${real ? ` réel de ${esc(real.name || club.nom)}` : ""}${items.some((i) => i.careerCount) ? " + trophées gagnés pendant ta carrière" : ""}">
+    ${items.map((item) => `<span class="honour-item">${compLogoHtml(item.logoId, item.label, px)}<strong>×${item.total}</strong>${item.careerCount ? `<small class="honour-career">+${item.careerCount} en carrière</small>` : ""}</span>`).join("")}
+  </span>`;
+}
+
 function clubSubLabel(league, club) {
   const parts = [];
   if (club.nomReel && club.nomReel !== club.nom) parts.push(club.nomReel);
@@ -195,8 +303,8 @@ function clubSubLabel(league, club) {
 
 function careerLeagueLabel() {
   if (!career || !career.club.leagueId) return "";
-  const found = findClub(career.club.leagueId, career.club.clubId);
-  return found ? `${found.league.nom} · ${found.league.pays}` : "";
+  const league = currentLeagueOfClub(career.club.clubId) || findLeague(career.club.leagueId);
+  return league ? `${league.nom} · ${league.pays}` : "";
 }
 
 function coachAvatarHtml(coach, size) {
@@ -284,16 +392,38 @@ sheetBackdrop.addEventListener("click", closeSheet);
 
 
 /* ---------- Mercato (étape 7) ---------- */
-// GP bleus façon eFootball, budgets par club, fenêtres mi-saison et
+// Euros, comme un vrai directeur sportif, budgets par club, fenêtres mi-saison et
 // fin de saison, négociation dure, staff, propriétaire et fans.
-function gpHtml(n) {
-  return `<span class="gp">🔵 ${esc(formatGP(n))}</span>`;
+function moneyHtml(n) {
+  return `<span class="money">💶 ${esc(formatEUR(n))}</span>`;
+}
+const CLUB_BY_ID = new Map(LEAGUES.flatMap((l) =>
+  l.clubs.map((c) => [c.id, { club: c, league: l }])));
+function clubAnywhere(clubId) {
+  return clubId ? CLUB_BY_ID.get(clubId) || null : null;
+}
+// Ligue effective dans le monde vivant : après montées/descentes, un club
+// peut jouer dans l'autre division que celle de la base statique.
+function effectiveLeague(league) {
+  if (!career || !career.world || !league) return league;
+  const ids = career.world.compositions[league.id] || league.clubs.map((c) => c.id);
+  return { ...league, clubs: ids.map((id) => clubAnywhere(id)?.club).filter(Boolean) };
+}
+function currentLeagueOfClub(clubId) {
+  if (career && career.world) {
+    const lid = clubLeagueId(career.world, clubId);
+    if (lid) return findLeague(lid);
+  }
+  return clubAnywhere(clubId)?.league || null;
 }
 function myClubInfo() {
   if (!career) return { club: null, league: null };
-  if (career.club.leagueId && career.club.clubId) {
-    const found = findClub(career.club.leagueId, career.club.clubId);
-    if (found) return found;
+  if (career.club.clubId) {
+    const found = clubAnywhere(career.club.clubId);
+    if (found) {
+      return { club: found.club,
+        league: currentLeagueOfClub(found.club.id) || found.league };
+    }
   }
   // Club libre : force moyenne supposée pour budgets et prix.
   return { club: { id: null, nom: career.club.name, couleur: career.club.color, force: 2.5 },
@@ -312,12 +442,96 @@ function currentWindow() {
 function currentWindowId() {
   return windowId(career.season, currentWindow().phase);
 }
+function seasonMatchesChronological() {
+  const played = career.matches.filter((m) => m.played)
+    .sort((a, b) => String(a.date || "9999").localeCompare(String(b.date || "9999")));
+  return played.slice(career.mercato.seasonStartPlayed || 0);
+}
+function userResultOf(match) {
+  return match ? {
+    opponentClubId: match.opponentClubId, venue: match.venue,
+    scoreFor: match.scoreFor, scoreAgainst: match.scoreAgainst,
+  } : null;
+}
+// Monde vivant : initialisé si absent (migration), puis synchronisé sur
+// les matchs joués cette saison. Chaque résultat saisi = une journée
+// pour tous les championnats, coupes et Europe.
+function ensureWorld() {
+  if (!career) return false;
+  let changed = false;
+  if (!career.world || career.world.season !== career.season) {
+    career.world = createWorld(LEAGUES, career);
+    changed = true;
+  }
+  if (ensureInternationalWorld(career)) changed = true;
+  const target = Math.min(20, playedThisSeason());
+  const seasonMatches = seasonMatchesChronological();
+  while (career.world.round < target && !career.world.completed) {
+    const match = seasonMatches[career.world.round] || null;
+    advanceWorldDay(career, LEAGUES, userResultOf(match));
+    if (match && !match.worldApplied) {
+      match.worldApplied = true;
+      match.worldSeason = career.season;
+      match.worldRound = career.world.round;
+      match.worldScoreFor = match.scoreFor;
+      match.worldScoreAgainst = match.scoreAgainst;
+      match.worldOpponentClubId = match.opponentClubId;
+      match.worldVenue = match.venue;
+    }
+    changed = true;
+  }
+  return changed;
+}
+function worldSummaryHtml() {
+  if (!career) return "";
+  ensureWorld();
+  const pos = userLeaguePosition(career, LEAGUES);
+  const league = pos ? findLeague(pos.leagueId) : null;
+  const scenario = findScenario(career.scenarioId);
+  const latest = career.world.news[0];
+  const nextIntl = nextInternationalEvent(career);
+  const morale = teamMorale(career);
+  const unavailable = (career.squad || []).filter((pl) => pl.unavailableReason);
+  return `<section class="card">
+    <h2 style="margin-top:0">🌍 Monde vivant</h2>
+    <p style="margin:0">${scenario.icon} <strong>${esc(scenario.nom)}</strong>${
+      career.scenarioId === "defi"
+        ? ` · rêve : ${esc((TROPHY_TARGETS.find((t) => t.id === career.trophyTarget) || {}).label || "un trophée")}${career.world.trophyAchieved ? " — RÉUSSI 🏆" : ""}` : ""}<br>
+    Journée du monde : <strong>${career.world.round}</strong>${
+      pos ? ` · ${esc(league.nom)} : <strong>${pos.rank}e</strong> (${pos.points} pts, ${pos.wins}V ${pos.draws}N ${pos.losses}D)` : ""}</p>
+    ${nextIntl ? `<p class="club-meta" style="margin:8px 0 0">🌍 Prochain rendez-vous international : <strong>${esc(nextIntl.nom)}</strong> (${esc(nextIntl.start)} → ${esc(nextIntl.end)})${nextIntl.kind === "tournoi" ? " — tes sélectionnés seront indisponibles pour tes amicaux pendant le tournoi" : " — trêve FIFA, sélectionnés indisponibles pendant la fenêtre"}.</p>` : ""}
+    ${unavailable.length ? `<p class="club-meta" style="margin:8px 0 0">🚫 Indisponibles (sélection) : ${unavailable.map((pl) => `${esc(pl.name)} (${esc(pl.nat)}, jusqu'au ${esc(pl.unavailableUntilDate)})`).join(", ")}.</p>` : ""}
+    ${morale.players.length ? `<p class="club-meta" style="margin:8px 0 0">💭 Moral du vestiaire : <strong>${esc(morale.label)}</strong> (${morale.value > 0 ? "+" : ""}${morale.value}) — ${morale.players.map((pl) => `${esc(pl.name)} ${esc(pl.moodLabel || "")}`).join(", ")}.</p>` : ""}
+    ${latest ? `<p class="club-meta" style="margin:8px 0 0">${esc(latest.icon)} ${esc(latest.text)}</p>` : ""}
+    <div class="match-actions">
+      <a class="btn btn-ghost btn-small" href="#/monde">Classements, coupes & Europe</a>
+      <a class="btn btn-ghost btn-small" href="#/monde?selections">🌍 Sélections</a>
+    </div>
+  </section>`;
+}
+function internationalClashHtml(match) {
+  if (!career || !match || match.played) return "";
+  ensureWorld();
+  const clash = internationalClashForMatch(career, LEAGUES, match);
+  if (!clash.players.length && !clash.potentialPlayers.length) return "";
+  const names = clash.players.map((pl) =>
+    `${esc(pl.name)} (${esc(pl.nat)}, ${esc(pl.unavailableReason)}, jusqu'au ${esc(pl.unavailableUntilDate)})`).join(", ");
+  const potential = clash.potentialPlayers.map((pl) =>
+    `${esc(pl.name)} (${esc(pl.nat)})`).join(", ");
+  return `<div class="intl-warning">
+    <strong>🌍 ${clash.players.length ? "Sélectionnés indisponibles" : "Fenêtre internationale"}</strong><br>
+    ${clash.players.length ? `${names}.<br>` : ""}
+    ${clash.potentialPlayers.length ? `Risque de sélection : ${potential}.<br>` : ""}
+    <small>${esc(clash.message)}</small>
+  </div>`;
+}
+
 // Budget attribué selon le club (migration douce des anciennes
-// carrières : gp null -> enveloppe de départ de leur club).
+// carrières : budgetEUR null -> enveloppe de départ de leur club).
 function ensureBudget() {
-  if (!career || career.mercato.gp !== null) return false;
+  if (!career || career.mercato.budgetEUR !== null) return false;
   const { club, league } = myClubInfo();
-  career.mercato.gp = startingBudgetGP(club, league, career.pathId, career.difficulty);
+  career.mercato.budgetEUR = startingBudgetEUR(club, league, career.pathId, career.difficulty, findScenario(career.scenarioId).budgetFactor);
   return true;
 }
 // Effectif initial : celui du club dans la base joueurs si club
@@ -332,6 +546,12 @@ async function ensureSquad() {
         ...pl, leagueId: league.id, clubId: club.id, source: "base", transferListed: false,
       }));
     }
+  }
+  // Scénarios périlleux / de la mort : vestiaire en crise, cadres en vente.
+  if (career.scenarioId === "perilleux" || career.scenarioId === "mort") {
+    const count = career.scenarioId === "mort" ? 8 : 5;
+    [...career.squad].sort((a, b) => (a.shirt || 99) - (b.shirt || 99))
+      .slice(0, count).forEach((pl) => { pl.transferListed = true; });
   }
   career.mercato.squadInitialized = true;
   await persist();
@@ -355,11 +575,11 @@ async function addTarget(entry) {
   showToast(`🎯 ${entry.player.name} ajouté à tes cibles`);
   render();
 }
-// Signature d'une recrue : GP débités, effectif, historique, fans,
+// Signature d'une recrue : euros débités, effectif, historique, fans,
 // missions propriétaire/fans honorées si le poste correspond.
-async function signPlayer(record, feeGP, fromClubName) {
+async function signPlayer(record, feeEUR, fromClubName) {
   const m = career.mercato;
-  m.gp -= feeGP;
+  m.budgetEUR -= feeEUR;
   career.squad.push({ ...record, source: record.source === "collection" ? "collection" : "recrue",
     transferListed: false });
   m.targets = m.targets.filter((t) => t.key !== record.key);
@@ -367,7 +587,7 @@ async function signPlayer(record, feeGP, fromClubName) {
     id: `tr-${Date.now()}`, season: career.season, window: currentWindow().phase,
     type: record.source === "collection" ? "collection" : "achat",
     playerName: record.name, fromClub: fromClubName, toClub: career.club.name,
-    feeGP, date: new Date().toISOString(),
+    feeEUR, date: new Date().toISOString(),
   });
   const seller = record.clubId ? findClub(record.leagueId, record.clubId) : null;
   if (seller && isStar(record, seller.club)) m.fans = Math.min(100, m.fans + 6);
@@ -411,7 +631,8 @@ async function ensureWindowContent() {
   m.events.push(...generateEvents({
     seed: `${career.id}-${wid}`, phase: win.phase, squad: career.squad,
     myClub: club, positions: mod ? mod.POSITIONS : [], staffNeeds: needs,
-    count: win.open ? 2 : 1,
+    count: win.open ? 2 : 1, budgetEUR: m.budgetEUR || 20000000,
+    scenarioId: career.scenarioId,
   }));
   if (win.open) {
     const allClubs = LEAGUES.flatMap((l) => l.clubs.map((c) => ({ club: c, league: l })));
@@ -429,7 +650,7 @@ function mercatoSummaryHtml() {
   const win = currentWindow();
   return `<section class="card">
     <h2 style="margin-top:0">🔁 Mercato</h2>
-    <p style="margin:0">Budget : ${gpHtml(career.mercato.gp)} ·
+    <p style="margin:0">Budget : ${moneyHtml(career.mercato.budgetEUR)} ·
     Fans : <strong>${career.mercato.fans} %</strong></p>
     <div class="confidence"><div class="confidence-bar fans-bar" style="width:${career.mercato.fans}%"></div></div>
     <p class="club-meta" style="margin:8px 0 0">${win.open ? "🟢" : "🔒"} ${esc(win.label)} — ${esc(win.detail)}</p>
@@ -471,6 +692,7 @@ function viewHome() {
         </div>
       </div>
       ${career.coachId && findCoach(career.coachId) ? `<div class="coach-home">${coachCardHtml(findCoach(career.coachId))}</div>` : ""}
+      ${career.club.clubId && clubAnywhere(career.club.clubId) ? honoursHtml(clubAnywhere(career.club.clubId).league, clubAnywhere(career.club.clubId).club, 34) : ""}
       ${statsRow(stats)}
       ${stats.form.length ? `<p style="margin:16px 0 0">Forme : <span class="form-badges" style="display:inline-flex;vertical-align:middle">${stats.form.map((o) => `<span class="badge badge-${o}">${o}</span>`).join("")}</span></p>` : ""}
     </section>
@@ -479,6 +701,7 @@ function viewHome() {
       ${next ? `
         <div class="match-teams">${matchTitle(next)}</div>
         <div class="match-meta">${matchMeta(next)}</div>
+        ${internationalClashHtml(next)}
         <div class="match-actions">
           <button class="btn btn-primary" id="home-result" type="button">✍️ Saisir le résultat</button>
         </div>`
@@ -486,9 +709,11 @@ function viewHome() {
          <div class="match-actions"><a class="btn btn-primary" href="#/calendrier">📅 Ajouter un match</a></div>`}
     </section>
     ${missionsSummaryHtml()}
+    ${worldSummaryHtml()}
     ${mercatoSummaryHtml()}
     <a class="btn btn-primary" href="#/calendrier">▶️ Continuer</a>
     <a class="btn btn-ghost" href="#/mercato">🔁 Mercato</a>
+    <a class="btn btn-ghost" href="#/monde">🌍 Monde vivant</a>
     <a class="btn btn-ghost" href="#/missions">🎯 Missions de la direction</a>
     <a class="btn btn-ghost" href="#/entraineurs">🧠 Entraîneurs eFootball</a>
     <a class="btn btn-ghost" href="#/ligues">🏆 Ligues eFootball</a>
@@ -566,6 +791,19 @@ function viewCreate() {
         <div class="hint" id="f-coach-info"></div>
       </div>
       <div class="field">
+        <label for="f-scenario">Scénario de départ de carrière</label>
+        <select id="f-scenario">
+          ${SCENARIOS.map((sc) => `<option value="${sc.id}">${sc.icon} ${esc(sc.nom)}</option>`).join("")}
+        </select>
+        <div class="hint" id="f-scenario-info"></div>
+      </div>
+      <div class="field" id="f-trophy-field" hidden>
+        <label for="f-trophy">Le trophée dont le club rêve</label>
+        <select id="f-trophy">
+          ${TROPHY_TARGETS.map((t) => `<option value="${t.id}">${esc(t.label)}</option>`).join("")}
+        </select>
+      </div>
+      <div class="field">
         <label>Difficulté</label>
         <div class="segmented" id="f-difficulty">
           ${DIFFICULTIES.map((d) => `<button type="button" data-difficulty="${d}" aria-pressed="${d === difficulty}">${d}</button>`).join("")}
@@ -622,6 +860,17 @@ function viewCreate() {
   });
   coachSearch.addEventListener("input", fillCoaches);
   coachSelect.addEventListener("change", () => { coachId = coachSelect.value || null; fillCoaches(); });
+  let scenarioId = "normal";
+  const scenarioSelect = document.getElementById("f-scenario");
+  const trophyField = document.getElementById("f-trophy-field");
+  const fillScenario = () => {
+    scenarioId = scenarioSelect.value;
+    const sc = findScenario(scenarioId);
+    document.getElementById("f-scenario-info").textContent = sc.desc;
+    trophyField.hidden = scenarioId !== "defi";
+  };
+  scenarioSelect.addEventListener("change", fillScenario);
+  fillScenario();
   const clubInput = document.getElementById("f-club");
   const leagueSelect = document.getElementById("f-league");
   const clubSelect = document.getElementById("f-club-select");
@@ -690,6 +939,8 @@ function viewCreate() {
       coachId: coach ? coach.id : null,
       formation: coach ? coach.formation : null,
       playstyle: coach ? coach.styles[0] : null,
+      scenarioId,
+      trophyTarget: document.getElementById("f-trophy").value,
     };
     if (mode === "efootball") {
       const found = currentDataClub();
@@ -701,6 +952,8 @@ function viewCreate() {
     }
     pendingClub = null;
     ensureBudget();
+    ensureWorld();
+    await ensureSquad();
     await persist();
     showToast(`Carrière créée : ${career.club.name} ⚽`);
     location.hash = "#/calendrier";
@@ -717,6 +970,7 @@ function matchCard(match) {
       ${score}${outcomeBadge(match)}
     </div>
     <div class="match-meta">${matchMeta(match)}${match.played && match.scorers ? `<br>⚽ ${esc(match.scorers)}` : ""}</div>
+    ${internationalClashHtml(match)}
     <div class="match-actions">
       ${match.played
         ? `<button class="btn btn-ghost btn-small" data-act="result" type="button">✍️ Modifier le résultat</button>`
@@ -747,6 +1001,13 @@ function viewCalendar() {
       "Supprimer ce match ?",
       `${matchTitle(match).replace(/<[^>]+>/g, "")} sera retiré de ton calendrier.`,
       async () => {
+        if (match.worldApplied && match.worldSeason === career.season) {
+          ensureWorld();
+          adjustWorldUserResult(career, LEAGUES, {
+            opponentClubId: match.worldOpponentClubId, venue: match.worldVenue,
+            scoreFor: match.worldScoreFor, scoreAgainst: match.worldScoreAgainst,
+          }, null);
+        }
         career.matches = career.matches.filter((m) => m.id !== match.id);
         await persist(); closeSheet(); render(); showToast("Match supprimé");
       }
@@ -828,7 +1089,16 @@ function matchFormSheet(existing, preset) {
       competition: document.getElementById("m-competition").value,
       opponentLeagueId, opponentClubId,
     };
-    if (existing) Object.assign(existing, createMatch(values), { id: existing.id, played: existing.played, scoreFor: existing.scoreFor, scoreAgainst: existing.scoreAgainst, scorers: existing.scorers });
+    if (existing) Object.assign(existing, createMatch(values), {
+      id: existing.id, played: existing.played,
+      scoreFor: existing.scoreFor, scoreAgainst: existing.scoreAgainst,
+      scorers: existing.scorers,
+      worldApplied: existing.worldApplied, worldSeason: existing.worldSeason,
+      worldRound: existing.worldRound, worldScoreFor: existing.worldScoreFor,
+      worldScoreAgainst: existing.worldScoreAgainst,
+      worldOpponentClubId: existing.worldOpponentClubId,
+      worldVenue: existing.worldVenue,
+    });
     else career.matches.push(createMatch(values));
     await persist(); closeSheet(); render();
     showToast(existing ? "Match modifié ✓" : "Match ajouté ✓");
@@ -849,6 +1119,7 @@ function resultSheet(match) {
     </div>`;
   openSheet(match.played ? "Modifier le résultat" : "Résultat du match", `
     <p class="lead">${matchMeta(match)}</p>
+    ${match.played ? "" : internationalClashHtml(match)}
     <div class="score-entry">
       ${side(career.club.name, "for")}
       <div class="score-dash">–</div>
@@ -871,16 +1142,36 @@ function resultSheet(match) {
     }));
   document.getElementById("r-cancel").addEventListener("click", closeSheet);
   document.getElementById("r-save").addEventListener("click", async () => {
+    const wasApplied = match.worldApplied && match.worldSeason === career.season;
+    const oldResult = wasApplied ? {
+      opponentClubId: match.worldOpponentClubId, venue: match.worldVenue,
+      scoreFor: match.worldScoreFor, scoreAgainst: match.worldScoreAgainst,
+    } : null;
     match.played = true;
     match.scoreFor = scoreFor;
     match.scoreAgainst = scoreAgainst;
     match.scorers = document.getElementById("r-scorers").value.trim();
+    await ensureSquad();
+    ensureWorld();
+    if (wasApplied && (oldResult.scoreFor !== scoreFor || oldResult.scoreAgainst !== scoreAgainst)) {
+      adjustWorldUserResult(career, LEAGUES, oldResult, userResultOf(match));
+      match.worldScoreFor = scoreFor;
+      match.worldScoreAgainst = scoreAgainst;
+    }
     await persist(); closeSheet(); render();
     const o = matchOutcome(match);
     showToast(o === "V" ? "Victoire ! 🎉" : o === "N" ? "Match nul" : "Défaite… on repart au travail");
   });
   const unplay = document.getElementById("r-unplay");
   if (unplay) unplay.addEventListener("click", async () => {
+    if (match.worldApplied && match.worldSeason === career.season) {
+      ensureWorld();
+      adjustWorldUserResult(career, LEAGUES, {
+        opponentClubId: match.worldOpponentClubId, venue: match.worldVenue,
+        scoreFor: match.worldScoreFor, scoreAgainst: match.worldScoreAgainst,
+      }, null);
+      match.worldApplied = false;
+    }
     match.played = false; match.scoreFor = null; match.scoreAgainst = null;
     await persist(); closeSheet(); render(); showToast("Match remis en « à venir »");
   });
@@ -897,7 +1188,7 @@ function confirmSheet(title, text, onConfirm) {
 
 
 function clubRowHtml(league, club) {
-  const isMine = career && career.club.leagueId === league.id && career.club.clubId === club.id;
+  const isMine = career && career.club.clubId === club.id;
   const action = isMine
     ? `<span class="badge badge-V" aria-label="Ton club">★</span>`
     : career
@@ -909,7 +1200,8 @@ function clubRowHtml(league, club) {
   return `<div class="club-row static">
     ${dataCrestHtml(club, 48)}
     <span class="club-info"><strong>${esc(club.nom)}</strong>
-    <small>${esc(clubSubLabel(league, club))}</small></span>
+    <small>${esc(clubSubLabel(league, club))}</small>
+    ${honoursHtml(league, club, 26)}</span>
     <span class="stars" title="Force estimée">${starsLabel(club.force)}</span>
     <span class="club-actions">${action}${squadBtn}</span>
   </div>`;
@@ -938,11 +1230,12 @@ function bindClubActions() {
 }
 
 function viewLeagues() {
-  const league = selectedLeagueId ? findLeague(selectedLeagueId) : null;
+  if (career) ensureWorld();
+  const league = selectedLeagueId ? effectiveLeague(findLeague(selectedLeagueId)) : null;
   if (league && !leaguesQuery) {
     app.innerHTML = `
       <button class="btn btn-ghost btn-small" id="leagues-back" type="button">← Toutes les ligues</button>
-      <h1>${esc(league.nom)}${league.division === 2 ? " · D2" : ""}</h1>
+      <h1>${compTitleHtml(league.id, league.nom + (league.division === 2 ? " · D2" : ""), 56)}</h1>
       <p class="lead">${esc(league.pays)}${league.division === 2 ? " · deuxième division" : ""} · ${league.clubs.length} clubs · noms tels qu'affichés dans eFootball.
       La force en étoiles est une estimation pour le futur moteur, pas une note officielle Konami.</p>
       <section class="card club-list">${league.clubs.map((c) => clubRowHtml(league, c)).join("")}</section>`;
@@ -953,22 +1246,23 @@ function viewLeagues() {
   const results = leaguesQuery ? searchClubs(leaguesQuery, 30) : [];
   app.innerHTML = `
     <h1>Ligues eFootball</h1>
-    <p class="lead">${LEAGUES.length} ligues · ${totalClubs()} clubs, avec les noms du jeu :
+    <p class="lead">${LEAGUES.length} ligues · ${totalClubs()} clubs, avec les noms du jeu${career ? " et les compositions actuelles de ta carrière (montées/descentes comprises)" : ""} :
     Manchester City devient « Manchester B », le Real Madrid « Madrid Chamartin B »…
     ${career ? "Appuie sur ➕ Match pour ajouter un club à ton calendrier." : "Appuie sur « Choisir » pour commencer ta carrière avec un club."}
-    <br><small>Logos des clubs : football-logos.cc · jeu fan gratuit, non affilié à Konami ni aux clubs.</small></p>
+    <br><small>Logos des clubs et des compétitions : football-logos.cc / TheSportsDB · jeu fan gratuit et non commercial, non affilié à Konami, aux clubs ni aux fédérations.</small></p>
     <div class="field">
       <label for="leagues-search">Rechercher un club</label>
       <input id="leagues-search" type="search" value="${esc(leaguesQuery)}" placeholder="Ex. Man Blue, Real Madrid, Miami, Flamengo…" autocomplete="off">
     </div>
     ${leaguesQuery
       ? (results.length
-          ? `<section class="card club-list">${results.map(({ league: l, club }) => clubRowHtml(l, club)).join("")}</section>`
+          ? `<section class="card club-list">${results.map(({ league: l, club }) => clubRowHtml(currentLeagueOfClub(club.id) || l, club)).join("")}</section>`
           : `<div class="card empty">Aucun club trouvé pour « ${esc(leaguesQuery)} ».</div>`)
       : [1, 2].map((div) => leaguesByDivision(div).length ? `
         <h2 class="division-title">${div === 1 ? "🏆 Premières divisions" : "🥈 Deuxièmes divisions"}</h2>
         ${leaguesByDivision(div).map((l) => `
         <button type="button" class="card league-card" data-league="${l.id}">
+          ${compLogoHtml(l.id, l.nom, 52)}
           <strong>${esc(l.nom)}${div === 2 ? " · D2" : ""}</strong>
           <small>${esc(l.pays)} · ${l.clubs.length} clubs</small>
           <span class="league-top">${l.clubs.slice(0, 3).map((c) => esc(c.nom)).join(" · ")}…</span>
@@ -1065,9 +1359,9 @@ function playerSheet(mod, entry) {
       · <strong>Nationalité :</strong> ${player.nat ? esc(player.nat) : "non renseignée"}</p>
     </section>
     <section class="card" style="margin-top:14px">
-      <p style="margin:0">💰 Valeur estimée : ${gpHtml(playerValueGP(player, club, league))}
-      · prix demandé par ${esc(club.nom)} : <strong>${esc(formatGP(askingPriceGP(player, club, league)))}</strong></p>
-      <p class="club-meta" style="margin:6px 0 0">Budget mercato de ${esc(club.nom)} : ${esc(formatGP(clubBudgetGP(club, league)))} (estimation selon la force et la division du club).</p>
+      <p style="margin:0">💰 Valeur estimée : ${moneyHtml(playerValueEUR(player, club, league))}
+      · prix demandé par ${esc(club.nom)} : <strong>${esc(formatEUR(askingPriceEUR(player, club, league)))}</strong></p>
+      <p class="club-meta" style="margin:6px 0 0">Budget mercato de ${esc(club.nom)} : ${esc(formatEUR(clubBudgetEUR(club, league)))} (estimation selon la force et la division du club).</p>
       ${career && !inMySquad(player.key) ? `<div class="match-actions">
         <button class="btn btn-ghost btn-small" id="p-target" type="button">${isTarget(player.key) ? "🎯 Dans tes cibles" : "🎯 Ajouter aux cibles mercato"}</button>
         <a class="btn btn-ghost btn-small" href="#/mercato">🔁 Aller au mercato</a>
@@ -1252,8 +1546,9 @@ function viewSquad(param) {
       <div><h1 style="margin:0">${esc(club.nom)}</h1>
       <div class="club-meta">${esc(clubSubLabel(league, club))}<br>
       Effectif 2026/27 · ${squad.length} joueurs · poste, sous-postes, âge, dossard<br>
-      Budget mercato estimé : ${esc(formatGP(clubBudgetGP(club, league)))}</div></div>
+      Budget mercato estimé : ${esc(formatEUR(clubBudgetEUR(club, league)))}</div></div>
     </div>
+    ${honoursHtml(league, club, 40) ? `<section class="card"><h2 style="margin-top:0">🏆 Palmarès${CLUB_HONOURS[club.id] ? ` de ${esc(CLUB_HONOURS[club.id].name || club.nom)}` : ""}</h2>${honoursHtml(league, club, 40)}<p class="club-meta">Championnat, coupe nationale, LDC, Europa et Conférence League. Les trophées gagnés pendant ta carrière s'ajoutent au palmarès réel.</p></section>` : ""}
     ${squad.length ? lines.map((line) => {
       const players = squad.filter((pl) => mod.POSITIONS[pl.pos].line === line);
       if (!players.length) return "";
@@ -1283,14 +1578,14 @@ function recordEntry(record) {
 function mercatoRowHtml(mod, record, actionsHtml) {
   const { club, league } = recordEntry(record);
   const value = record.source === "collection"
-    ? Math.round(playerValueGP(record, myClubInfo().club, myClubInfo().league) * 0.2 / 1000) * 1000
-    : playerValueGP(record, club, league);
-  const asking = record.source === "collection" ? value : askingPriceGP(record, club, league);
+    ? Math.round(playerValueEUR(record, myClubInfo().club, myClubInfo().league) * 0.2 / 100000) * 100000
+    : playerValueEUR(record, club, league);
+  const asking = record.source === "collection" ? value : askingPriceEUR(record, club, league);
   return `<div class="player-row static">
     ${playerAvatarHtml(record, club, record.leagueId, 52)}
     <span class="club-info"><strong>${record.shirt ? `<span class="shirt-no">${record.shirt}</span> ` : ""}${esc(record.name)}</strong>
     <small>${record.source === "collection" ? "🃏 Ta collection" : `${esc(club.nom)} · ${esc(league.nom)}`}${playerMetaText(record) ? ` · ${esc(playerMetaText(record))}` : ""}<br>
-    Valeur ${esc(formatGP(value))} · demandé <strong>${esc(formatGP(asking))}</strong></small></span>
+    Valeur ${esc(formatEUR(value))} · demandé <strong>${esc(formatEUR(asking))}</strong></small></span>
     <span class="pos-chips">${positionChipsHtml(mod, record)}</span>
     <span class="club-actions">${actionsHtml}</span>
   </div>`;
@@ -1323,9 +1618,9 @@ async function viewMercato() {
     const affordable = entries
       .filter((e) => e.club.id !== myClub.id && !inMySquad(e.player.key) &&
         !m.unavailableKeys.includes(e.player.key) &&
-        playerValueGP(e.player, e.club, e.league) <= m.gp)
-      .sort((a, b) => playerValueGP(b.player, b.club, b.league) -
-                      playerValueGP(a.player, a.club, a.league))
+        playerValueEUR(e.player, e.club, e.league) <= m.budgetEUR)
+      .sort((a, b) => playerValueEUR(b.player, b.club, b.league) -
+                      playerValueEUR(a.player, a.club, a.league))
       .slice(0, 3);
     suggested.push(...affordable);
   }
@@ -1341,8 +1636,8 @@ async function viewMercato() {
         ${crestHtml({ ...career.club, seed: career.club.clubId || career.club.name, logoId: career.club.clubId }, 56)}
         <div>
           <strong style="font-size:1.15rem">${esc(career.club.name)}</strong>
-          <div class="club-meta">Budget : ${gpHtml(m.gp)}<br>
-          Budget de référence du club : ${esc(formatGP(clubBudgetGP(myClub, myLeague)))} ·
+          <div class="club-meta">Budget : ${moneyHtml(m.budgetEUR)}<br>
+          Budget de référence du club : ${esc(formatEUR(clubBudgetEUR(myClub, myLeague)))} ·
           Effectif : ${career.squad.length} joueurs</div>
         </div>
       </div>
@@ -1354,7 +1649,7 @@ async function viewMercato() {
       ${m.ownerTargetPos !== null ? `<p class="club-meta" style="margin:8px 0 0">👔 Mission du propriétaire : recruter un ${esc(mod.POSITIONS[m.ownerTargetPos].label.toLowerCase())} avant la fin de la fenêtre.</p>` : ""}
       ${m.fanPromisePos !== null ? `<p class="club-meta" style="margin:8px 0 0">📣 Promesse aux fans : recruter un ${esc(mod.POSITIONS[m.fanPromisePos].label.toLowerCase())} avant la fin de la fenêtre.</p>` : ""}
       ${win.phase === "fin" ? `<div class="match-actions">
-        <button class="btn btn-primary btn-small" id="close-season" type="button">🏁 Clôturer la saison et passer à la suivante</button></div>` : ""}
+        <a class="btn btn-primary btn-small" href="#/bilan-saison">🏁 Bilan de saison : champions, montées/descentes, coupes</a></div>` : ""}
     </section>
 
     ${pendingEvents.length ? `<h2>🎭 Scénarios : propriétaire, fans, rumeurs</h2>
@@ -1374,7 +1669,7 @@ async function viewMercato() {
         return `<div class="player-row static">
           ${player ? playerAvatarHtml(player, myClub, player.leagueId, 52) : ""}
           <span class="club-info"><strong>${esc(o.playerName)}</strong>
-          <small>${esc(o.buyerClubName)} propose ${gpHtml(o.feeGP)}${m.protectedPlayerKey === o.playerKey ? "<br>👔 Vente interdite par le propriétaire" : ""}</small></span>
+          <small>${esc(o.buyerClubName)} propose ${moneyHtml(o.feeEUR)}${m.protectedPlayerKey === o.playerKey ? "<br>👔 Vente interdite par le propriétaire" : ""}</small></span>
           <span class="club-actions">
             <button class="btn btn-primary btn-small" type="button" data-offer-accept="${esc(o.id)}">Vendre</button>
             <button class="btn btn-ghost btn-small" type="button" data-offer-refuse="${esc(o.id)}">Refuser</button>
@@ -1412,7 +1707,7 @@ async function viewMercato() {
     <h2>🃏 Puiser dans ta collection</h2>
     <section class="card">
       <p class="lead" style="margin:0 0 10px">Ajoute un joueur de tes cartes eFootball : tu le possèdes déjà,
-      sa signature ne coûte que 20 % de sa valeur en GP pendant une fenêtre ouverte.</p>
+      sa signature ne coûte que 20 % de sa valeur pendant une fenêtre ouverte.</p>
       <button class="btn btn-ghost" id="add-collection" type="button">➕ Ajouter un joueur de ma collection</button>
     </section>
 
@@ -1433,10 +1728,10 @@ async function viewMercato() {
       ${m.transfers.map((t) => `<div class="player-row static">
         <span class="club-info"><strong>${t.type === "vente" ? "↗️" : "↙️"} ${esc(t.playerName)}</strong>
         <small>${esc(t.fromClub)} → ${esc(t.toClub)} · saison ${esc(seasonLabel({ ...career, season: t.season }))} · fenêtre ${t.window === "mi" ? "mi-saison" : "fin de saison"}</small></span>
-        <span class="gp">${esc(formatGP(t.feeGP))}</span>
+        <span class="money">${esc(formatEUR(t.feeEUR))}</span>
       </div>`).join("")}
     </section>` : `<section class="card empty">Aucun transfert pour l'instant. Le premier s'écrira pendant une fenêtre ouverte.</section>`}
-    <p class="lead"><small>Prix et budgets : estimations maison en GP selon la force du club, la division,
+    <p class="lead"><small>Prix et budgets : estimations maison en euros selon la force du club, la division,
     l'âge, le poste et le dossard du joueur. Aucune note de jeu utilisée.</small></p>`;
 
   // Recherche marché
@@ -1470,7 +1765,7 @@ async function viewMercato() {
     b.addEventListener("click", async () => {
       const ev = m.events.find((e) => e.id === b.dataset.event);
       if (!ev || ev.status !== "pending") return;
-      const summary = applyEventChoice(m, ev, b.dataset.choice);
+      const summary = applyEventChoice(m, ev, b.dataset.choice, career);
       await persist();
       showToast(summary || "Décision enregistrée");
       render();
@@ -1486,21 +1781,21 @@ async function viewMercato() {
       const player = career.squad.find((p) => p.key === offer.playerKey);
       if (!player) { offer.status = "refused"; await persist(); render(); return; }
       const wasStar = isStar(player, myClub);
-      m.gp += offer.feeGP;
+      m.budgetEUR += offer.feeEUR;
       career.squad = career.squad.filter((p) => p.key !== player.key);
       m.unavailableKeys.push(player.key);
       m.transfers.unshift({
         id: `tr-${Date.now()}`, season: career.season, window: win.phase,
         type: "vente", playerName: player.name, fromClub: career.club.name,
-        toClub: offer.buyerClubName, feeGP: offer.feeGP, date: new Date().toISOString(),
+        toClub: offer.buyerClubName, feeEUR: offer.feeEUR, date: new Date().toISOString(),
       });
       offer.status = "accepted";
       m.offers = m.offers.filter((o) => o.playerKey !== player.key || o === offer);
       m.fans = Math.max(0, m.fans - (wasStar ? 8 : 2));
       await persist();
       showToast(wasStar
-        ? `💸 ${player.name} vendu ${formatGP(offer.feeGP)}… les fans sont furieux 📣`
-        : `💸 ${player.name} vendu ${formatGP(offer.feeGP)}`);
+        ? `💸 ${player.name} vendu ${formatEUR(offer.feeEUR)}… les fans sont furieux 📣`
+        : `💸 ${player.name} vendu ${formatEUR(offer.feeEUR)}`);
       render();
     }));
   app.querySelectorAll("[data-offer-refuse]").forEach((b) =>
@@ -1513,30 +1808,7 @@ async function viewMercato() {
       showToast("Offre refusée. Les fans approuvent 📣");
       render();
     }));
-  const closeBtn = document.getElementById("close-season");
-  if (closeBtn) closeBtn.addEventListener("click", () => confirmSheet(
-    "Clôturer la saison ?",
-    `La saison ${seasonLabel(career)} se termine : nouvelle enveloppe GP de la direction, missions renouvelées, joueurs +1 an, fenêtre de fin de saison fermée. Tes matchs et résultats restent dans l'historique.`,
-    async () => {
-      const confidence = evaluateMissions(career).confidence;
-      const envelope = seasonEnvelopeGP(myClub, myLeague, confidence);
-      m.gp += envelope;
-      career.season += 1;
-      m.seasonStartPlayed = playedTotal();
-      career.squad.forEach((p) => { if (p.age) p.age += 1; p.transferListed = false; });
-      m.negotiations = {};
-      m.offers = m.offers.filter((o) => o.status !== "pending");
-      m.events = m.events.filter((e) => e.status !== "pending");
-      m.unavailableKeys = [];
-      m.protectedPlayerKey = null;
-      m.fans = Math.round(m.fans + (55 - m.fans) * 0.3);
-      renewMissions(career);
-      await persist();
-      closeSheet();
-      showToast(`🏁 Nouvelle saison ! Enveloppe reçue : ${formatGP(envelope)}`);
-      render();
-    }
-  ));
+
 }
 
 function bindMercatoActions(mod, records) {
@@ -1567,9 +1839,9 @@ function bindMercatoActions(mod, records) {
     b.addEventListener("click", async () => {
       const record = career.mercato.targets.find((t) => t.key === b.dataset.signCollection);
       if (!record) return;
-      const fee = Math.round(playerValueGP(record, myClubInfo().club, myClubInfo().league) * 0.2 / 1000) * 1000;
-      if (career.mercato.gp < fee) {
-        showToast(`Pas assez de GP : il faut ${formatGP(fee)} de frais de signature`);
+      const fee = Math.round(playerValueEUR(record, myClubInfo().club, myClubInfo().league) * 0.2 / 100000) * 100000;
+      if (career.mercato.budgetEUR < fee) {
+        showToast(`Pas assez d'euros : il faut ${formatEUR(fee)} de frais de signature`);
         return;
       }
       await signPlayer(record, fee, "Ta collection 🃏");
@@ -1587,8 +1859,8 @@ function negotiationSheet(mod, record) {
   const nego = m.negotiations[record.key] || { attempts: 0, blockedWindow: null, windowId: wid };
   if (nego.windowId !== wid) { nego.attempts = 0; nego.windowId = wid; }
   m.negotiations[record.key] = nego;
-  const asking = askingPriceGP(record, sellerClub, sellerLeague);
-  const value = playerValueGP(record, sellerClub, sellerLeague);
+  const asking = askingPriceEUR(record, sellerClub, sellerLeague);
+  const value = playerValueEUR(record, sellerClub, sellerLeague);
   let message = "";
   const draw = () => {
     const blocked = nego.blockedWindow === wid;
@@ -1601,17 +1873,17 @@ function negotiationSheet(mod, record) {
         ${dataCrestHtml(sellerClub, 52)}
       </div>
       <section class="card" style="margin-top:14px">
-        <p style="margin:0">Valeur estimée : ${gpHtml(value)}<br>
-        ${esc(sellerClub.nom)} demande : <strong>${esc(formatGP(asking))}</strong>${isStar(record, sellerClub) ? " ⭐ (star du club : ça va être dur)" : ""}<br>
-        Ton budget : ${gpHtml(m.gp)} · Allers-retours restants : ${Math.max(0, MAX_NEGOTIATION_ROUNDS - nego.attempts)}</p>
+        <p style="margin:0">Valeur estimée : ${moneyHtml(value)}<br>
+        ${esc(sellerClub.nom)} demande : <strong>${esc(formatEUR(asking))}</strong>${isStar(record, sellerClub) ? " ⭐ (star du club : ça va être dur)" : ""}<br>
+        Ton budget : ${moneyHtml(m.budgetEUR)} · Allers-retours restants : ${Math.max(0, MAX_NEGOTIATION_ROUNDS - nego.attempts)}</p>
         ${message ? `<p class="nego-message">${esc(message)}</p>` : ""}
       </section>
       ${blocked ? `<p class="lead">🚪 ${esc(sellerClub.nom)} ne négocie plus pour ce joueur pendant cette fenêtre.</p>
         <button class="btn btn-ghost" id="n-close" type="button">Fermer</button>`
       : `<div class="field">
-          <label for="n-offer">Ton offre en GP</label>
-          <input id="n-offer" type="number" inputmode="numeric" min="0" step="1000"
-            value="${Math.min(m.gp, Math.round(asking * 0.85 / 1000) * 1000)}">
+          <label for="n-offer">Ton offre (en millions d'euros)</label>
+          <input id="n-offer" type="number" inputmode="decimal" min="0" step="0.5"
+            value="${Math.min(m.budgetEUR, asking * 0.85) / 1000000}">
           <div class="chips">
             ${[0.7, 0.85, 1].map((f) => `<button type="button" class="chip" data-offer-frac="${f}">${Math.round(f * 100)} % du prix demandé</button>`).join("")}
           </div>
@@ -1622,15 +1894,15 @@ function negotiationSheet(mod, record) {
     sheetBody.querySelectorAll("[data-offer-frac]").forEach((b) =>
       b.addEventListener("click", () => {
         document.getElementById("n-offer").value =
-          Math.min(m.gp, Math.round(asking * Number(b.dataset.offerFrac) / 1000) * 1000);
+          Math.min(m.budgetEUR, asking * Number(b.dataset.offerFrac)) / 1000000;
       }));
     const send = document.getElementById("n-send");
     if (send) send.addEventListener("click", async () => {
-      const offer = Math.round(Number(document.getElementById("n-offer").value) || 0);
-      if (offer <= 0) { showToast("Entre une offre en GP"); return; }
-      if (offer > m.gp) { showToast(`Pas assez de GP : ton budget est de ${formatGP(m.gp)}`); return; }
+      const offer = Math.round((Number(document.getElementById("n-offer").value) || 0) * 1000000 / 100000) * 100000;
+      if (offer <= 0) { showToast("Entre une offre en millions d'euros"); return; }
+      if (offer > m.budgetEUR) { showToast(`Pas assez d'euros : ton budget est de ${formatEUR(m.budgetEUR)}`); return; }
       const verdict = evaluateOffer({
-        offerGP: offer, player: record, sellerClub, sellerLeague,
+        offerEUR: offer, player: record, sellerClub, sellerLeague,
         buyerClub: myClub, buyerLeague: myLeague,
         attempts: nego.attempts, phase: win.phase,
       });
@@ -1638,7 +1910,7 @@ function negotiationSheet(mod, record) {
       if (verdict.outcome === "accepte") {
         await signPlayer(record, offer, sellerClub.nom);
         closeSheet();
-        showToast(`✅ ${record.name} signe chez toi pour ${formatGP(offer)} !`);
+        showToast(`✅ ${record.name} signe chez toi pour ${formatEUR(offer)} !`);
         render();
         return;
       }
@@ -1648,15 +1920,15 @@ function negotiationSheet(mod, record) {
       message = verdict.message;
       await persist();
       draw();
-      if (verdict.outcome === "contre" && verdict.counterGP <= m.gp) {
+      if (verdict.outcome === "contre" && verdict.counterEUR <= m.budgetEUR) {
         const acceptBtn = document.createElement("button");
         acceptBtn.className = "btn btn-primary";
         acceptBtn.type = "button";
-        acceptBtn.textContent = `✅ Accepter leur contre-proposition : ${formatGP(verdict.counterGP)}`;
+        acceptBtn.textContent = `✅ Accepter leur contre-proposition : ${formatEUR(verdict.counterEUR)}`;
         acceptBtn.addEventListener("click", async () => {
-          await signPlayer(record, verdict.counterGP, sellerClub.nom);
+          await signPlayer(record, verdict.counterEUR, sellerClub.nom);
           closeSheet();
-          showToast(`✅ ${record.name} signe chez toi pour ${formatGP(verdict.counterGP)} !`);
+          showToast(`✅ ${record.name} signe chez toi pour ${formatEUR(verdict.counterEUR)} !`);
           render();
         });
         sheetBody.insertBefore(acceptBtn, document.getElementById("n-close"));
@@ -1687,7 +1959,7 @@ function collectionFormSheet(mod) {
       <button class="btn btn-primary" type="submit">🎯 Ajouter à mes cibles</button>
       <button class="btn btn-ghost" type="button" id="c-cancel">Annuler</button>
       <p class="club-meta">Tu pourras lui mettre ton propre portrait depuis sa fiche,
-      et le signer pendant une fenêtre ouverte pour 20 % de sa valeur en GP.</p>
+      et le signer pendant une fenêtre ouverte pour 20 % de sa valeur.</p>
     </form>`);
   document.getElementById("c-cancel").addEventListener("click", closeSheet);
   document.getElementById("collection-form").addEventListener("submit", async (e) => {
@@ -1738,7 +2010,7 @@ async function viewMySquad() {
   app.innerHTML = `
     <h1>👥 Mon effectif</h1>
     <p class="lead">${esc(career.club.name)} · ${career.squad.length} joueurs ·
-    Budget mercato : ${gpHtml(career.mercato.gp)}<br>
+    Budget mercato : ${moneyHtml(career.mercato.budgetEUR)}<br>
     ${win.open ? "🟢 " + esc(win.label) : "🔒 " + esc(win.label) + " — " + esc(win.detail)}</p>
     ${career.squad.length ? lines.map((line) => {
       const players = career.squad.filter((pl) => mod.POSITIONS[pl.pos].line === line);
@@ -1748,8 +2020,8 @@ async function viewMySquad() {
           <div class="player-row static">
             ${playerAvatarHtml(player, myClub, player.leagueId, 52)}
             <span class="club-info"><strong>${player.shirt ? `<span class="shirt-no">${player.shirt}</span> ` : ""}${esc(player.name)}${player.transferListed ? " 🏷️" : ""}</strong>
-            <small>${player.source === "collection" ? "🃏 Ta collection" : player.source === "recrue" ? "↙️ Recrue" : esc(myClub.nom)}${playerMetaText(player) ? ` · ${esc(playerMetaText(player))}` : ""}<br>
-            Valeur ${esc(formatGP(playerValueGP(player, myClub, myLeague)))}</small></span>
+            <small>${player.source === "collection" ? "🃏 Ta collection" : player.source === "recrue" ? "↙️ Recrue" : esc(myClub.nom)}${playerMetaText(player) ? ` · ${esc(playerMetaText(player))}` : ""}${player.fatigue ? ` · 🌍 fatigue sélection ${player.fatigue} %` : ""}${player.injuredUntilRound && career.world && player.injuredUntilRound > career.world.round ? " · 🚑 blessé (sélection)" : ""}${player.unavailableReason ? ` · 🚫 indisponible (${esc(player.unavailableReason)}, jusqu'au ${esc(player.unavailableUntilDate)})` : ""}${player.moodValue ? ` · 💭 humeur ${esc(player.moodLabel || "")}` : ""}<br>
+            Valeur ${esc(formatEUR(playerValueEUR(player, myClub, myLeague)))}</small></span>
             <span class="pos-chips">${positionChipsHtml(mod, player)}</span>
             <span class="club-actions">
               <button class="btn btn-ghost btn-small" type="button" data-myplayer="${esc(player.key)}">Fiche</button>
@@ -1814,6 +2086,7 @@ function importCareerFlow() {
       const importedPortraits = parseImportedPortraits(text);
       const apply = async () => {
         career = imported;
+        ensureBudget(); ensureWorld();
         if (Object.keys(importedPortraits).length) {
           customPortraits = await replaceCustomPortraits(importedPortraits);
         }
@@ -1875,6 +2148,7 @@ function viewMissions() {
     <h1>🎯 Missions de la direction</h1>
     <p class="lead">La direction de ${esc(career.club.name)} te fixe des objectifs sur tes ${20} premiers matchs joués.
     ${path ? `Parcours : ${path.icon} ${esc(path.nom)}.` : "Manager libre."}
+    Scénario : ${findScenario(career.scenarioId).icon} ${esc(findScenario(career.scenarioId).nom)}${career.scenarioId === "defi" ? ` — rêve : ${esc((TROPHY_TARGETS.find((t) => t.id === career.trophyTarget) || {}).label || "")}` : ""}.
     ${coach ? `Entraîneur : ${esc(coach.nom)} (🔒 ${esc(coach.formation)} · ${coach.styles.map((st) => esc(playstyleLabel(st))).join(" · ")}).` : ""}</p>
     <section class="card">
       <h2 style="margin-top:0">Confiance de la direction : ${ev.confidence} %</h2>
@@ -1956,7 +2230,7 @@ function viewSettings() {
       <small>Efface définitivement ${esc(career.club.name)} et tout son calendrier de cet appareil.</small>
       <button class="btn btn-danger" id="s-delete" type="button">🗑️ Supprimer la carrière</button>
     </section>` : ""}
-    <p class="lead" style="text-align:center">iFutiball — Master League · Étape 7</p>`;
+    <p class="lead" style="text-align:center">iFutiball — Master League · Étape 8</p>`;
   const exp = document.getElementById("s-export");
   if (exp) exp.addEventListener("click", () => {
     const blob = new Blob([exportCareerJson(career, customPortraits)], { type: "application/json" });
@@ -1983,6 +2257,290 @@ function viewSettings() {
   ));
 }
 
+/* ---------- Monde vivant (étape 8) ---------- */
+const worldFilter = { leagueId: "", competitionId: "ldc", intlId: "" };
+
+function clubNameById(id) {
+  return clubAnywhere(id)?.club.nom || id || "—";
+}
+function competitionHtml(comp) {
+  if (!comp) return "";
+  return `<section class="card">
+    <h2 style="margin-top:0">${compTitleHtml(comp.id, comp.nom, 52)}</h2>
+    <p class="club-meta">${comp.participants.length} clubs · élimination directe simulée selon la force et la forme des équipes. Ton club n'a aucun pouvoir sur ces résultats.</p>
+    ${comp.winner ? `<p><strong>🏆 Vainqueur : ${esc(clubNameById(comp.winner))}</strong></p>` : ""}
+    ${comp.rounds.map((round) => `
+      <h3>${esc(round.label)}</h3>
+      <div class="bracket">
+      ${round.matches.map((m) => `<div class="bracket-match${m.home === career.club.clubId || m.away === career.club.clubId ? " mine" : ""}">
+        <span>${m.home ? esc(clubNameById(m.home)) : "—"}</span>
+        <strong>${m.hg === null ? "vs" : `${m.hg}–${m.ag}${m.pens ? ` (${m.pens[0]}–${m.pens[1]} t.a.b.)` : ""}`}</strong>
+        <span>${m.away ? esc(clubNameById(m.away)) : "exempt"}</span>
+        ${m.winner && m.hg === null ? `<small>${esc(clubNameById(m.winner))} exempté</small>` : ""}
+      </div>`).join("")}
+      </div>`).join("")}
+  </section>`;
+}
+
+function internationalCompetitionHtml(comp) {
+  if (!comp) return "";
+  const myNations = new Set((career.squad || []).map((pl) => pl.nat).filter(Boolean));
+  const status = comp.winner ? `🏆 Vainqueur : ${esc(comp.winner)}`
+    : comp.status === "convocations" ? "📋 Convocations envoyées : tes sélectionnés sont partis, le tournoi se joue cet été."
+    : comp.status === "terminee" ? "Tournoi terminé."
+    : `À venir : ${esc(comp.start)} → ${esc(comp.end)}.`;
+  return `<section class="card">
+    <h2 style="margin-top:0">${compTitleHtml(comp.slug, comp.nom, 56)}</h2>
+    <p class="club-meta">${comp.participants.length} nations · ${esc(comp.start)} → ${esc(comp.end)} ·
+    élimination directe simulée selon la force et la forme des sélections. Équipes nationales inutilisables : tu subis les convocations, l'indisponibilité et l'humeur au retour.</p>
+    <p><strong>${status}</strong></p>
+    <p class="club-meta">Participants : ${comp.participants.map((n) =>
+      myNations.has(n) ? `<strong>${esc(n)}</strong>` : esc(n)).join(" · ")}</p>
+    ${comp.rounds.map((round) => `
+      <h3>${esc(round.label)}</h3>
+      <div class="bracket">
+      ${round.matches.map((m) => `<div class="bracket-match${myNations.has(m.home) || myNations.has(m.away) ? " mine" : ""}">
+        <span>${m.home ? esc(m.home) : "—"}</span>
+        <strong>${m.hg === null ? "vs" : `${m.hg}–${m.ag}${m.pens ? ` (${m.pens[0]}–${m.pens[1]} t.a.b.)` : ""}`}</strong>
+        <span>${m.away ? esc(m.away) : "exempt"}</span>
+        ${m.winner && m.hg === null ? `<small>${esc(m.winner)} exempté</small>` : ""}
+      </div>`).join("")}
+      </div>`).join("")}
+  </section>`;
+}
+
+function selectionRecordHtml(sel) {
+  return `<div class="selection-row">
+    <strong>🌍 ${esc(sel.playerName)}</strong> — ${esc(sel.nation)}
+    <br><small class="club-meta">${esc(sel.eventName || "Sélection")} · indisponible du ${esc(sel.unavailableFrom || sel.start || "")} au ${esc(sel.unavailableUntil || sel.end || "")}
+    ${sel.stage ? ` · parcours : ${esc(sel.stage)}` : ""}
+    ${sel.status === "en sélection" ? " · ⏳ en sélection" : sel.moodLabel ? ` · humeur au retour : ${esc(sel.moodLabel)}` : ""}
+    ${sel.injured ? " · 🚑 revenu blessé" : ""}
+    ${sel.nationResults && sel.nationResults.length ? `<br>${sel.nationResults.map(esc).join(" · ")}` : ""}</small>
+  </div>`;
+}
+
+function viewWorld(param) {
+  if (!career) { location.hash = "#/accueil"; return; }
+  ensureWorld();
+  const world = career.world;
+  if (!worldFilter.leagueId) {
+    worldFilter.leagueId = (career.club.clubId && clubLeagueId(world, career.club.clubId)) || LEAGUES[0].id;
+  }
+  const league = findLeague(worldFilter.leagueId) || LEAGUES[0];
+  const rows = standings(world, LEAGUES, league.id);
+  const pair = LEAGUE_PAIRS.find((x) => x.d1 === league.id || x.d2 === league.id);
+  const last = world.lastResults[league.id] || [];
+  const comp = world.competitions.find((c) => c.id === worldFilter.competitionId) ||
+    world.competitions.find((c) => c.id === "ldc");
+  const intlComps = world.internationalCompetitions || [];
+  const intlComp = intlComps.find((c) => c.id === worldFilter.intlId) ||
+    intlComps.find((c) => c.status === "convocations") || intlComps[0] || null;
+  const morale = teamMorale(career);
+  const showSelections = param === "selections";
+  app.innerHTML = `
+    <h1>🌍 Monde vivant</h1>
+    <p class="lead">Saison ${esc(seasonLabel(career))} · journée du monde <strong>${world.round}</strong>.
+    Chaque résultat que tu saisis fait jouer tous les championnats en même temps.
+    Les coupes et l'Europe sont simulées selon la force et la forme : tu n'as aucun pouvoir dessus.</p>
+    ${worldSummaryHtml()}
+    <h2>📊 Classements</h2>
+    <div class="field"><label for="world-league">Championnat</label>
+      <select id="world-league">
+        ${[1, 2].map((div) => `<optgroup label="${div === 1 ? "Premières divisions" : "Deuxièmes divisions"}">
+          ${leaguesByDivision(div).map((l) => `<option value="${l.id}"${l.id === league.id ? " selected" : ""}>${esc(l.nom)} — ${esc(l.pays)}</option>`).join("")}
+        </optgroup>`).join("")}
+      </select></div>
+    <section class="card table-card">
+      <h2 style="margin-top:0">${compTitleHtml(league.id, league.nom + (league.division === 2 ? " · D2" : ""), 52)}</h2>
+      ${pair ? `<p class="club-meta">🔗 Liée à ${esc(findLeague(pair.d1 === league.id ? pair.d2 : pair.d1).nom)} :
+        ${pair.count} montées/descentes en fin de saison${league.id === (career.club.clubId && clubLeagueId(world, career.club.clubId)) || pair.d1 === (career.club.clubId && clubLeagueId(world, career.club.clubId)) || pair.d2 === (career.club.clubId && clubLeagueId(world, career.club.clubId)) ? " — tu pourras modifier les promus de ton championnat au bilan" : ""}.</p>` : ""}
+      <div class="standings">
+        <div class="standing-row standing-head"><span>#</span><span>Club</span><span>J</span><span>Pts</span><span>Diff</span><span>Forme</span></div>
+        ${rows.map((r) => `<div class="standing-row${r.clubId === career.club.clubId ? " mine" : ""}">
+          <span>${r.rank}</span>
+          <span class="standing-club">${dataCrestHtml(r.club, 28)}<strong>${esc(r.club.nom)}</strong></span>
+          <span>${r.played}</span><span><strong>${r.points}</strong></span>
+          <span>${r.gd > 0 ? "+" : ""}${r.gd}</span>
+          <span class="form-mini">${[...r.form].map((o) => `<i class="badge badge-${o}">${o}</i>`).join("")}</span>
+        </div>`).join("")}
+      </div>
+      ${last.length ? `<h3>Dernière journée simulée</h3>
+        ${last.map((m) => `<p class="club-meta" style="margin:4px 0">${esc(clubNameById(m.h))} <strong>${m.hg}–${m.ag}</strong> ${esc(clubNameById(m.a))}${m.mine ? " · ton résultat saisi" : ""}</p>`).join("")}` : `<p class="club-meta">Aucune journée jouée : saisis ton premier résultat pour lancer le monde.</p>`}
+    </section>
+    <h2>🏆 Coupes & Europe simulées</h2>
+    <div class="field"><label for="world-comp">Compétition</label>
+      <select id="world-comp">
+        <optgroup label="Europe">
+          ${world.competitions.filter((c) => c.type === "europe").map((c) =>
+            `<option value="${c.id}"${comp && c.id === comp.id ? " selected" : ""}>${esc(c.nom)}${c.winner ? ` — 🏆 ${esc(clubNameById(c.winner))}` : ""}</option>`).join("")}
+        </optgroup>
+        <optgroup label="Coupes nationales">
+          ${world.competitions.filter((c) => c.type === "coupe").map((c) =>
+            `<option value="${c.id}"${comp && c.id === comp.id ? " selected" : ""}>${esc(c.nom)}${c.winner ? ` — 🏆 ${esc(clubNameById(c.winner))}` : ""}</option>`).join("")}
+        </optgroup>
+      </select></div>
+    ${competitionHtml(comp)}
+    <h2 id="selections">🌍 Compétitions internationales & sélections</h2>
+    <section class="card">
+      <p class="lead" style="margin-top:0">Les équipes nationales sont là, mais inutilisables :
+      Coupe du Monde, Euro, Copa América, CAN, Coupe d'Asie, Gold Cup et Ligue des Nations se jouent
+      en simulé, aux dates de leur calendrier, comme les trêves FIFA de septembre, octobre, novembre, mars et juin.
+      Pendant une trêve ou un tournoi, tes sélectionnés sont <strong>indisponibles</strong> pour tes amicaux
+      ou autres matchs de club — surtout si ton petit club joue pendant que les sélections sont parties.
+      Au retour, ils reviennent <strong>contents ou fâchés</strong> selon les résultats de leur équipe nationale :
+      l'humeur pèse quelques journées sur le moral du vestiaire, les fans et la confiance.</p>
+      <p class="club-meta">💭 Moral du vestiaire : <strong>${esc(morale.label)}</strong>${morale.players.length ? ` (${morale.value > 0 ? "+" : ""}${morale.value}) — ${morale.players.map((pl) => `${esc(pl.name)} ${esc(pl.moodLabel || "")}`).join(", ")}` : " — aucun sélectionné rentré avec une humeur marquée pour l'instant."}</p>
+      <h3>📅 Calendrier international de la saison</h3>
+      ${[...(world.internationalWindows || []), ...intlComps]
+        .sort((a, b) => a.start.localeCompare(b.start))
+        .map((e) => `<p style="margin:6px 0">${e.slug ? compLogoHtml(e.slug, e.nom, 30) : "🌍"}
+          <strong>${esc(e.nom)}</strong> <small class="club-meta">${esc(e.start)} → ${esc(e.end)} ·
+          ${e.winner ? `🏆 ${esc(e.winner)}` : e.status === "terminee" ? "terminé" : e.status === "convocations" ? "convocations envoyées" : "à venir"}</small></p>`).join("")}
+      <p class="club-meta">${NATIONAL_TEAMS.length} équipes nationales créées, inutilisables en jeu.</p>
+    </section>
+    ${intlComps.length ? `<div class="field"><label for="world-intl">Compétition internationale</label>
+      <select id="world-intl">
+        ${intlComps.map((c) => `<option value="${c.id}"${intlComp && c.id === intlComp.id ? " selected" : ""}>${esc(c.nom)}${c.winner ? ` — 🏆 ${esc(c.winner)}` : ""}</option>`).join("")}
+        ${(world.internationalHistory || []).map((c) => `<option value="hist:${c.id}"${worldFilter.intlId === `hist:${c.id}` ? " selected" : ""}>${esc(c.nom)} (saison passée) — 🏆 ${esc(c.winner || "")}</option>`).join("")}
+      </select></div>
+    ${worldFilter.intlId.startsWith("hist:")
+      ? internationalCompetitionHtml((world.internationalHistory || [])
+          .find((c) => `hist:${c.id}` === worldFilter.intlId))
+      : internationalCompetitionHtml(intlComp)}` : ""}
+    <section class="card">
+      <h2 style="margin-top:0">📋 Tes sélectionnés</h2>
+      ${world.selections.length ? world.selections.slice(0, 40).map(selectionRecordHtml).join("")
+        : `<p class="club-meta">Aucun joueur de ton effectif sélectionné pour l'instant. Les premières convocations tombent à la trêve de septembre.</p>`}
+    </section>
+    <h2>📰 Nouvelles du monde</h2>
+    <section class="card">
+      ${world.news.length ? world.news.slice(0, 25).map((n) =>
+        `<p style="margin:6px 0">${esc(n.icon)} ${esc(n.text)} <small class="club-meta">journée ${n.round}</small></p>`).join("")
+        : `<p class="club-meta">Le monde attend ton premier résultat.</p>`}
+    </section>
+    ${world.history && world.history.length ? `<h2>🏛️ Palmarès des saisons passées</h2>
+    <section class="card">${[...world.history].reverse().map((h) => `
+      <p style="margin:6px 0"><strong>Saison ${esc(seasonLabel({ ...career, season: h.season }))}</strong>
+      ${h.myRank ? ` · ton classement : ${h.myRank}e` : ""}${h.trophyAchieved ? " · 🏆 défi réussi" : ""}<br>
+      <small class="club-meta">${h.europeWinners.map((w) => `${esc(w.nom)} : ${esc(clubNameById(w.winner))}`).join(" · ")}</small>
+      ${(h.internationalWinners || []).length ? `<br><small class="club-meta">🌍 ${(h.internationalWinners || []).map((w) => `${esc(w.nom)} : ${esc(w.winner)}`).join(" · ")}</small>` : ""}</p>`).join("")}
+    </section>` : ""}
+    <p class="club-meta">Logos des compétitions${COMP_LOGO_COVERAGE ? ` (${COMP_LOGO_COVERAGE.found}/${COMP_LOGO_COVERAGE.total})` : ""} et des clubs : football-logos.cc / TheSportsDB · jeu fan gratuit et non commercial, non affilié à Konami, aux clubs ni aux fédérations. Les logos restent la propriété de leurs détenteurs.</p>`;
+  document.getElementById("world-league").addEventListener("change", (e) => {
+    worldFilter.leagueId = e.target.value; render();
+  });
+  document.getElementById("world-comp").addEventListener("change", (e) => {
+    worldFilter.competitionId = e.target.value; render();
+  });
+  const intlSelect = document.getElementById("world-intl");
+  if (intlSelect) intlSelect.addEventListener("change", (e) => {
+    worldFilter.intlId = e.target.value; render();
+  });
+  if (showSelections) {
+    document.getElementById("selections")?.scrollIntoView();
+  }
+}
+
+async function viewSeasonReview() {
+  if (!career) { location.hash = "#/accueil"; return; }
+  ensureBudget();
+  await ensureSquad();
+  ensureWorld();
+  if (currentWindow().phase !== "fin" && !career.world.pendingReview) {
+    app.innerHTML = `<h1>🏁 Bilan de saison</h1>
+      <section class="card empty">Le bilan s'ouvrira en fin de saison, à 20 matchs joués
+      (${playedThisSeason()}/20 pour l'instant). Le monde finira alors ses championnats,
+      ses coupes et l'Europe, puis les montées/descentes seront proposées.</section>
+      <a class="btn btn-primary" href="#/monde">🌍 Voir le monde vivant</a>`;
+    return;
+  }
+  const review = prepareSeasonReview(career, LEAGUES);
+  await persist();
+  const myPair = review.pairs.find((x) =>
+    x.d1 === review.myLeagueId || x.d2 === review.myLeagueId);
+  const leagueName = (id) => findLeague(id)?.nom || id;
+  app.innerHTML = `
+    <h1>🏁 Bilan de la saison ${esc(seasonLabel(career))}</h1>
+    <p class="lead">Le monde a fini de jouer : championnats, coupes et Europe sont terminés.
+    ${review.myRank ? `Ton club termine <strong>${review.myRank}e</strong> de ${esc(leagueName(review.myLeagueId))}.` : ""}
+    ${career.scenarioId === "defi" ? (review.trophyAchieved
+      ? "🏆 <strong>Défi réussi : le trophée rêvé est là !</strong>"
+      : "🏆 Le trophée rêvé n'est pas venu cette saison…") : ""}</p>
+    <section class="card">
+      <h2 style="margin-top:0">⭐ Europe</h2>
+      ${review.europeWinners.map((w) => `<p class="trophy-row">${compLogoHtml(w.id, w.nom, 40)}<span>${esc(w.nom)} : <strong>${esc(clubNameById(w.winner))}</strong></span></p>`).join("")}
+      <h2>🥇 Coupes nationales</h2>
+      ${review.cupWinners.map((w) => `<p class="trophy-row">${compLogoHtml(w.id, w.nom, 40)}<span>${esc(w.nom)} : <strong>${esc(clubNameById(w.winner))}</strong></span></p>`).join("")}
+      ${(review.internationalWinners || []).length ? `<h2>🌍 Compétitions internationales</h2>
+      ${review.internationalWinners.map((w) => `<p class="trophy-row">${compLogoHtml(w.slug, w.nom, 44)}<span>${esc(w.nom)} : <strong>${esc(w.winner)}</strong></span></p>`).join("")}
+      ${(review.selectionReturns || []).length ? `<h3>💭 Retours de sélection</h3>
+      ${review.selectionReturns.map(selectionRecordHtml).join("")}` : ""}` : ""}
+    </section>
+    <section class="card">
+      <h2 style="margin-top:0">🏆 Champions</h2>
+      ${Object.entries(review.champions).map(([lid, cid]) =>
+        `<p class="trophy-row">${compLogoHtml(lid, leagueName(lid), 40)}<span>${esc(leagueName(lid))} : <strong>${esc(clubNameById(cid))}</strong></span></p>`).join("")}
+    </section>
+    <h2>⬆️⬇️ Montées et descentes</h2>
+    ${review.pairs.map((pair) => `<section class="card">
+      <strong>${esc(leagueName(pair.d1))} ↔ ${esc(leagueName(pair.d2))}</strong>
+      <p class="club-meta" style="margin:8px 0">⬆️ Promus proposés : ${pair.promoted.map((id) => esc(clubNameById(id))).join(", ")}<br>
+      ⬇️ Relégués : ${pair.relegated.map((id) => esc(clubNameById(id))).join(", ")}</p>
+      ${myPair && pair.d1 === myPair.d1 ? `
+        <p><strong>✏️ Ton championnat : choisis les ${pair.count} équipes qui montent</strong>
+        <br><small class="club-meta">Coche exactement ${pair.count} clubs parmi les candidats de ${esc(leagueName(pair.d2))}.</small></p>
+        ${pair.candidates.map((id) => `<label class="check-row">
+          <input type="checkbox" data-promoted="${esc(id)}" ${pair.promoted.includes(id) ? "checked" : ""}>
+          ${dataCrestHtml(clubAnywhere(id).club, 32)}<span>${esc(clubNameById(id))}</span>
+        </label>`).join("")}` : ""}
+    </section>`).join("")}
+    <button class="btn btn-primary" id="validate-season" type="button">✅ Valider et commencer la nouvelle saison</button>
+    <a class="btn btn-ghost" href="#/mercato">🔁 Retour au mercato</a>
+    <p class="club-meta">Validation : compositions D1/D2 mises à jour et sauvegardées, nouvelle enveloppe en euros,
+    missions renouvelées, joueurs +1 an, qualifications européennes selon les classements finaux.</p>`;
+  document.getElementById("validate-season").addEventListener("click", async () => {
+    let promotedOverride = null;
+    if (myPair) {
+      promotedOverride = [...app.querySelectorAll("[data-promoted]:checked")]
+        .map((x) => x.dataset.promoted);
+      if (promotedOverride.length !== myPair.count) {
+        showToast(`Choisis exactement ${myPair.count} équipes promues`);
+        return;
+      }
+    }
+    const m = career.mercato;
+    const confidence = evaluateMissions(career).confidence;
+    const { club: myClub, league: myLeague } = myClubInfo();
+    const envelope = seasonEnvelopeEUR(myClub, myLeague, confidence,
+      findScenario(career.scenarioId).budgetFactor);
+    const result = applySeasonReview(career, LEAGUES, promotedOverride);
+    m.budgetEUR = (m.budgetEUR || 0) + envelope;
+    m.seasonStartPlayed = playedTotal();
+    career.squad.forEach((pl) => {
+      if (pl.age) pl.age += 1;
+      pl.transferListed = false;
+      // Fatigue et humeur des tournois d'été survivent à la préparation :
+      // elles s'estompent pendant les premières journées.
+      pl.fatigue = Math.min(pl.fatigue || 0, 25);
+      if (!(pl.unavailableSeason >= career.season)) pl.injuredUntilRound = null;
+    });
+    m.negotiations = {};
+    m.offers = m.offers.filter((o) => o.status !== "pending");
+    m.events = m.events.filter((e) => e.status !== "pending");
+    m.unavailableKeys = [];
+    m.protectedPlayerKey = null;
+    m.ownerTargetPos = null;
+    m.fanPromisePos = null;
+    m.fans = Math.round(m.fans + (55 - m.fans) * 0.3);
+    renewMissions(career);
+    await persist();
+    showToast(`🏁 Nouvelle saison ! Enveloppe reçue : ${formatEUR(envelope)}${result && result.newLeagueId ? ` · ${leagueName(result.newLeagueId)}` : ""}`);
+    location.hash = "#/monde";
+    render();
+  });
+}
+
 /* ---------- Routage ---------- */
 const routes = {
   accueil: viewHome,
@@ -1991,6 +2549,8 @@ const routes = {
   ligues: viewLeagues,
   joueurs: viewPlayers,
   mercato: viewMercato,
+  monde: viewWorld,
+  "bilan-saison": viewSeasonReview,
   "mon-effectif": viewMySquad,
   effectif: viewSquad,
   entraineurs: viewCoaches,
@@ -2017,7 +2577,15 @@ window.addEventListener("hashchange", render);
 
 (async () => {
   career = await loadCareer();
-  if (career && ensureBudget()) await persist();
+  if (career) {
+    // Migration : si des matchs sont déjà joués sans effectif initialisé,
+    // on l'initialise avant de synchroniser le monde (sélections).
+    if (!career.mercato.squadInitialized && playedThisSeason() > 0) {
+      await ensureSquad();
+    }
+    const changed = ensureBudget() || ensureWorld();
+    if (changed) await persist();
+  }
   customPortraits = await loadCustomPortraits().catch(() => ({}));
   if (career) {
     const time = new Date(career.updatedAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
