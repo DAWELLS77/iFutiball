@@ -19,25 +19,17 @@
       <span class="brand-name">iFuti<span>ball</span></span>
     </a>
     <span id="save-indicator" class="save-indicator" role="status" aria-live="polite"></span>
-    <button id="menu-button" class="menu-button" type="button" aria-haspopup="true" aria-expanded="false">☰ Menu</button>
   </header>
 
-  <nav id="main-menu" class="main-menu" aria-label="Menu principal" hidden>
-    <a href="#/accueil" data-route="accueil"><strong>🏠 Accueil</strong><small>Ta carrière en un coup d'œil</small></a>
-    <a href="#/calendrier" data-route="calendrier"><strong>📅 Mon calendrier</strong><small>Tes matchs, tes résultats</small></a>
-    <a href="#/ligues" data-route="ligues"><strong>🏆 Ligues eFootball</strong><small>Les clubs du jeu, faux noms compris</small></a>
-    <a href="#/missions" data-route="missions"><strong>🎯 Missions</strong><small>Les objectifs de la direction</small></a>
-    <a href="#/entraineurs" data-route="entraineurs"><strong>🧠 Entraîneurs</strong><small>Les coachs du jeu, par parcours</small></a>
-    <a href="#/joueurs" data-route="joueurs"><strong>👟 Joueurs</strong><small>Effectifs Europe 2026/27, postes et dossards</small></a>
-    <a href="#/mercato" data-route="mercato"><strong>🔁 Mercato</strong><small>Transferts en euros, fenêtres mi et fin de saison</small></a>
-    <a href="#/monde" data-route="monde"><strong>🌍 Monde vivant</strong><small>Classements, coupes, Europe, sélections</small></a>
-    <a href="#/ceremonie" data-route="ceremonie"><strong>🎉 Cérémonie du mois</strong><small>Vote à 5 voix, buteurs, jeune et entraîneur du mois</small></a>
-    <a href="#/ballon-or" data-route="ballon-or"><strong>🏆 Ballon d'Or & récompenses</strong><small>Grande cérémonie de fin de saison, en direct</small></a>
-    <a href="#/presse" data-route="presse"><strong>📰 Presse, direction & fans</strong><small>Rumeurs, conférences, objectifs par bloc de 5 matchs, réseaux</small></a>
-    <a href="#/vestiaire" data-route="vestiaire"><strong>🗳️ Vestiaire</strong><small>Capitaine, préféré, tireurs, dossards, vrai 23, jalousie</small></a>
-    <a href="#/mon-effectif" data-route="mon-effectif"><strong>👥 Mon effectif</strong><small>Tes joueurs, tes recrues, ta collection</small></a>
-    <a href="#/stats" data-route="stats"><strong>📊 Statistiques</strong><small>Victoires, buts, série en cours</small></a>
-    <a href="#/reglages" data-route="reglages"><strong>⚙️ Réglages</strong><small>Exporter, importer, supprimer</small></a>
+  <!-- Refonte FM (Dawells, 2026-12-22) : navigation horizontale en
+       rubriques (Accueil, Équipe, Compétitions, Mercato, Monde,
+       Récompenses, Actualités, Plus), construite par js/app.js depuis
+       js/navigation.js. Remplace le menu vertical plein écran.
+       Mobile : barre compacte défilante au doigt, panneau de
+       sous-catégories sous la barre. Desktop : barre + déroulant. -->
+  <nav id="fm-nav" class="fm-nav" aria-label="Navigation principale">
+    <div id="fm-nav-bar" class="fm-nav-bar" role="menubar"></div>
+    <div id="fm-nav-panel" class="fm-nav-panel" hidden></div>
   </nav>
 
   <main id="app" class="app" tabindex="-1">

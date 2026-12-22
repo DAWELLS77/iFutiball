@@ -82,42 +82,103 @@ button { font: inherit; cursor: pointer; }
 .brand-name { font-size: 1.25rem; font-weight: 800; letter-spacing: .2px; font-style: italic; }
 .brand-name span { color: var(--jaune); }
 .save-indicator { margin-left: auto; font-size: .8rem; color: var(--muted); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.menu-button {
-  background: var(--jaune); color: var(--nuit); border: 0; border-radius: 12px;
-  padding: 10px 16px; font-weight: 800; min-height: 44px;
-  transition: transform .15s var(--ease), filter .15s var(--ease);
-}
-.menu-button:active { transform: scale(.96); filter: brightness(.92); }
-
-/* Menu vertical, ligne par ligne (préférence Dawells, pas de menu bas) */
-.main-menu {
+/* Navigation horizontale FM (refonte Dawells 2026-12-22).
+   Barre de rubriques compacte sous l'en-tête, défilante au doigt sur
+   mobile, panneau de sous-catégories sous la barre (jamais plein
+   écran). Desktop : barre centrée, panneau déroulant large.
+   Aucun backdrop-filter ni fond fixe : fluidité A15 (v26). */
+.fm-nav {
   position: sticky; top: 59px; z-index: 29;
-  display: flex; flex-direction: column;
-  background: var(--fond-2); border-bottom: 1px solid var(--line);
-  max-height: calc(100dvh - 59px); overflow-y: auto;
-  animation: menu-in .22s var(--ease) both;
+  background: rgba(7, 20, 38, .97);
+  border-bottom: 1px solid var(--line);
 }
+.fm-nav-bar {
+  display: flex; gap: 6px; padding: 8px 10px;
+  overflow-x: auto; scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.fm-nav-bar::-webkit-scrollbar { display: none; }
+.fm-nav-btn {
+  flex: none; min-height: 44px; padding: 9px 14px;
+  border-radius: 999px; border: 1px solid var(--line);
+  background: var(--fond-2); color: var(--gris);
+  font-weight: 700; font-size: .95rem; white-space: nowrap;
+  transition: background .15s var(--ease), color .15s var(--ease), transform .15s var(--ease);
+}
+.fm-nav-btn:active { transform: scale(.96); }
+.fm-nav-btn.active {
+  background: var(--jaune); color: var(--nuit); border-color: var(--jaune);
+  box-shadow: 0 4px 14px rgba(255, 214, 0, .22);
+}
+.fm-nav-btn[aria-expanded="true"] { border-color: var(--jaune); color: var(--jaune); }
+.fm-nav-btn.active[aria-expanded="true"] { color: var(--nuit); }
+.fm-nav-panel {
+  border-top: 1px solid var(--line); background: var(--fond-2);
+  max-height: min(62dvh, 520px); overflow-y: auto;
+  animation: menu-in .2s var(--ease) both;
+}
+.fm-nav-panel[hidden] { display: none; }
 @keyframes menu-in {
-  from { opacity: 0; transform: translateY(-8px); }
+  from { opacity: 0; transform: translateY(-6px); }
   to { opacity: 1; transform: none; }
 }
-.main-menu[hidden] { display: none; }
-.main-menu a {
-  display: flex; flex-direction: column; gap: 2px;
-  padding: 15px 18px 15px 22px; text-decoration: none; color: var(--text);
-  border-top: 1px solid var(--line); min-height: 56px;
-  border-left: 4px solid transparent;
-  transition: background .15s var(--ease);
+.fm-nav-panel-head {
+  padding: 12px 16px 4px; font-weight: 800; color: var(--jaune);
+  font-size: .85rem; text-transform: uppercase; letter-spacing: .08em;
 }
-.main-menu a:first-child { border-top: 0; }
-.main-menu a strong { font-size: 1.05rem; }
-.main-menu a small { color: var(--muted); }
-.main-menu a:active { background: rgba(8, 123, 255, .14); }
-.main-menu a.active {
-  background: linear-gradient(90deg, rgba(255, 214, 0, .13), transparent 70%);
-  border-left-color: var(--jaune);
+.fm-nav-items { display: grid; grid-template-columns: 1fr; padding: 6px 10px 12px; gap: 4px; }
+.fm-nav-item {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 11px 12px; min-height: 52px; text-align: left;
+  border-radius: 12px; border: 1px solid transparent;
+  background: transparent; color: var(--text); text-decoration: none;
+  transition: background .15s var(--ease), transform .15s var(--ease);
 }
-.main-menu a.active strong { color: var(--jaune); }
+.fm-nav-item:active { background: rgba(8, 123, 255, .14); transform: scale(.99); }
+.fm-nav-item.active { background: rgba(255, 214, 0, .1); border-color: rgba(255, 214, 0, .45); }
+.fm-nav-item.active strong { color: var(--jaune); }
+.fm-nav-item-icon { font-size: 1.15rem; flex: none; width: 28px; text-align: center; }
+.fm-nav-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.fm-nav-item-text strong { font-size: 1rem; }
+.fm-nav-item-text small { color: var(--muted); }
+.fm-nav-item.is-soon { opacity: .72; }
+.fm-nav-item.is-soon strong { color: var(--gris); }
+
+/* Badge + écran « Bientôt disponible » */
+.soon-badge {
+  flex: none; font-size: .68rem; font-weight: 800; letter-spacing: .04em;
+  text-transform: uppercase; color: var(--jaune);
+  border: 1px solid rgba(255, 214, 0, .55); border-radius: 999px;
+  padding: 3px 8px; background: rgba(255, 214, 0, .08); white-space: nowrap;
+}
+.soon-card { text-align: center; padding: 8px 4px 4px; animation: soon-in .35s var(--ease) both; }
+.soon-logo { display: block; margin: 0 auto 12px; }
+@keyframes soon-in {
+  from { opacity: 0; transform: translateY(8px) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Tableau de bord FM : cartes compactes, essentiel d'abord */
+.dash-head { border-color: rgba(255, 214, 0, .28); }
+.dash-grid { display: grid; grid-template-columns: 1fr; gap: 0; }
+.dash-next { border-color: rgba(255, 214, 0, .45); }
+.dash-score {
+  font-weight: 900; font-variant-numeric: tabular-nums; color: var(--jaune);
+  background: var(--fond-2); border: 1px solid var(--line);
+  border-radius: 10px; padding: 2px 10px; margin-left: 6px; white-space: nowrap;
+}
+.dash-alerts { border-color: rgba(255, 214, 0, .5); padding: 14px 16px; }
+.dash-alert {
+  display: flex; align-items: center; gap: 10px; min-height: 48px;
+  padding: 8px 4px; color: var(--text); text-decoration: none; font-weight: 600;
+  border-top: 1px solid var(--line);
+}
+.dash-alert:first-of-type { border-top: 0; }
+.dash-alert-arrow { margin-left: auto; color: var(--jaune); font-size: 1.3rem; }
+.dash-quick { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+.dash-quick .btn-primary { flex: 1 1 100%; }
+.dash-quick .btn-small { flex: 1 1 auto; text-align: center; margin-top: 0; }
+.dash-quick .btn + .btn { margin-top: 0; }
 
 .app { max-width: 640px; margin: 0 auto; padding: 18px 14px 48px; }
 h1 { font-size: 1.6rem; margin: 6px 0 4px; font-weight: 800; letter-spacing: -.01em; }
@@ -628,6 +689,23 @@ img { max-width: 100%; }
 @keyframes confetti-fall {
   from { transform: translateY(0) rotate(0); opacity: 1; }
   to { transform: translateY(105dvh) rotate(560deg); opacity: .15; }
+}
+
+
+/* Desktop et tablette : barre centrée, panneau en colonnes,
+   tableau de bord en grille, contenu plus large. */
+@media (min-width: 760px) {
+  .app { max-width: 980px; padding: 22px 20px 56px; }
+  .fm-nav-bar { justify-content: center; flex-wrap: wrap; overflow-x: visible; }
+  .fm-nav-items { grid-template-columns: repeat(2, 1fr); max-width: 980px; margin: 0 auto; }
+  .fm-nav-panel-head { max-width: 980px; margin: 0 auto; }
+  .dash-grid { grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+  .dash-grid .card { margin-bottom: 0; }
+  .dash-quick .btn-primary { flex: 0 1 260px; }
+}
+@media (min-width: 1180px) {
+  .app { max-width: 1120px; }
+  .fm-nav-items { grid-template-columns: repeat(3, 1fr); }
 }
 
 /* Réduction des animations du système : tout devient instantané */

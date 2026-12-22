@@ -2,6 +2,16 @@
 
 Ta Master League sur mobile, construite étape par étape.
 
+**Refonte FM (v27, 2026-12-22)** : navigation horizontale façon
+Football Manager (Accueil, Équipe, Compétitions, Mercato, Monde,
+Récompenses, Actualités, Plus) remplaçant le menu vertical, tableau
+de bord centre de contrôle (prochain match, dernier résultat,
+classement, forme, alertes, objectifs, mercato), système
+« Bientôt disponible » automatique pour les rubriques futures
+(tactiques, centre de formation, finances détaillées, palmarès
+personnel, paramètres avancés) — jamais de badge sur une
+fonctionnalité existante. Aucun système de jeu modifié.
+
 **Identité premium (v25, 2026-12-22)** : logo officiel de Dawells
 (blason bleu nuit/jaune, couronne, entraîneur devant son tableau
 tactique) intégré en icônes PWA, favicon, en-tête, accueil et écran
@@ -9,7 +19,7 @@ de chargement personnalisé. Palette officielle globale : bleu nuit
 #071426 dominant, jaune signature #FFD600 en accent (boutons
 principaux, section active, récompenses), bleu électrique #087BFF en
 secondaire. Design system unique (cartes bleu profond, boutons,
-navigation verticale à indicateur jaune), animations légères
+navigation à indicateur jaune), animations légères
 transform/opacity 120-600 ms, `prefers-reduced-motion` respecté.
 Aucun système de jeu modifié.
 

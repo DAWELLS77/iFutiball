@@ -11,6 +11,9 @@ import { loadCareer, saveCareer, deleteCareer, exportCareerJson, parseImportedCa
   loadCustomPortraits, saveCustomPortrait, deleteCustomPortrait,
   replaceCustomPortraits, parseImportedPortraits } from "./store.js";
 import { LEAGUES, findLeague, findClub, searchClubs, starsLabel, totalClubs, leaguesByDivision } from "./data-leagues.js";
+// Refonte FM (Dawells, 2026-12-22) : rubriques horizontales +
+// « Bientôt disponible » automatique, module pur sans DOM.
+import { NAV_SECTIONS, navItemIsSoon, navSectionForRoute, navItemHref } from "./navigation.js";
 // v17 découpage (demande Dawells : « créer un fichier pour alléger les
 // charges de chaque fichier ») : les gros modules de logique et les
 // écrans sont chargés à la demande. L'accueil ne charge que le socle
@@ -202,8 +205,9 @@ export function initAtlasesWhenIdle() {
 }
 
 export const app = document.getElementById("app");
-export const menu = document.getElementById("main-menu");
-export const menuButton = document.getElementById("menu-button");
+export const fmNav = document.getElementById("fm-nav");
+export const fmNavBar = document.getElementById("fm-nav-bar");
+export const fmNavPanel = document.getElementById("fm-nav-panel");
 export const saveIndicator = document.getElementById("save-indicator");
 export const sheet = document.getElementById("sheet");
 export const sheetBackdrop = document.getElementById("sheet-backdrop");
@@ -591,10 +595,7 @@ if (sheetClose) sheetClose.addEventListener("click", closeSheet);
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (!sheet.hidden) closeSheet();
-  else if (!menu.hidden) {
-    menu.hidden = true;
-    menuButton.setAttribute("aria-expanded", "false");
-  }
+  else if (fmNavPanel && !fmNavPanel.hidden) closeNavPanel();
 });
 
 
@@ -1318,6 +1319,54 @@ export function viewNeedCareer(title, desc) {
   document.getElementById("need-import").addEventListener("click", () => importCareerFlow());
 }
 
+
+/* ---------- Tableau de bord FM (refonte Dawells 2026-12-22) ----------
+   Centre de contrôle : essentiel d'abord (prochain match, dernier
+   résultat, classement, forme, alertes), le reste en cartes
+   compactes. Réutilise les résumés existants, aucune donnée nouvelle. */
+export function dashAlertsHtml() {
+  if (!career) return "";
+  const alerts = [];
+  if (logicReady && !dossardsReady()) {
+    alerts.push({ icon: "👕", text: "Vrai 23 et dossards à valider avant de jouer", href: "#/vestiaire" });
+  }
+  if (career.camps && career.camps.pendingDecision) {
+    alerts.push({ icon: "⚖️", text: "Une décision des camps t'attend", href: "#/presse" });
+  }
+  if (logicReady) {
+    const win = currentWindow();
+    if (win.open) alerts.push({ icon: "🔁", text: `${win.label} ouverte — budget ${formatEUR(career.mercato.budgetEUR || 0)}`, href: "#/mercato" });
+    const offers = (career.mercato.offers || []).filter((o) => o.status === "pending");
+    if (offers.length) alerts.push({ icon: "📨", text: `${offers.length} offre${offers.length > 1 ? "s" : ""} reçue${offers.length > 1 ? "s" : ""} pour tes joueurs`, href: "#/mercato" });
+  }
+  if (career.owners && career.owners.fired) {
+    alerts.push({ icon: "🚪", text: "Licencié : le marché des entraîneurs t'attend", href: "#/vestiaire" });
+  }
+  if (!alerts.length) return "";
+  return `<section class="card dash-alerts" aria-label="Alertes">
+    <h2 style="margin-top:0">🔔 À traiter</h2>
+    ${alerts.map((a) => `<a class="dash-alert" href="${a.href}"><span aria-hidden="true">${a.icon}</span> ${esc(a.text)} <span class="dash-alert-arrow" aria-hidden="true">›</span></a>`).join("")}
+  </section>`;
+}
+export function dashLastAndUpcomingHtml(stats) {
+  const { upcoming, played } = sortMatches(career.matches);
+  const last = played[0] || null;
+  const next3 = upcoming.slice(0, 3);
+  return `<section class="card">
+    <h2 style="margin-top:0">⚽ Résultats & calendrier</h2>
+    ${last ? `<p style="margin:0">${outcomeBadge(last)} <strong>${esc(matchTitle(last))}</strong>
+      <span class="dash-score">${last.scoreFor}–${last.scoreAgainst}</span><br>
+      <small class="club-meta">Dernier résultat · ${esc(matchMeta(last))}</small></p>`
+    : `<p class="club-meta" style="margin:0">Aucun résultat saisi pour l'instant.</p>`}
+    ${stats.form.length ? `<p style="margin:10px 0 0">Forme récente : <span class="form-badges" style="display:inline-flex;vertical-align:middle">${stats.form.map((o) => `<span class="badge badge-${o}">${o}</span>`).join("")}</span></p>` : ""}
+    ${next3.length ? `<div class="dash-upcoming">${next3.map((m) =>
+      `<p style="margin:8px 0 0"><strong>${esc(matchTitle(m))}</strong><br><small class="club-meta">${esc(matchMeta(m))}</small></p>`).join("")}</div>`
+    : ""}
+    <div class="match-actions"><a class="btn btn-ghost btn-small" href="#/calendrier">📅 Mon calendrier</a>
+    <a class="btn btn-ghost btn-small" href="#/stats">📊 Statistiques</a></div>
+  </section>`;
+}
+
 export function viewHome() {
   if (!career) {
     app.innerHTML = `
@@ -1338,7 +1387,7 @@ export function viewHome() {
   const stats = computeStats(career);
   const next = nextMatch(career);
   app.innerHTML = `
-    <section class="card">
+    <section class="card dash-head">
       <div class="club-head">
         ${crestHtml({ ...career.club, seed: career.club.clubId || career.club.name, logoId: career.club.clubId })}
         <div>
@@ -1350,34 +1399,37 @@ export function viewHome() {
       ${career.coachId && findCoach(career.coachId) ? `<div class="coach-home">${coachCardHtml(findCoach(career.coachId))}</div>` : ""}
       ${career.club.clubId && clubAnywhere(career.club.clubId) ? honoursHtml(clubAnywhere(career.club.clubId).league, clubAnywhere(career.club.clubId).club, 40) : ""}
       ${statsRow(stats)}
-      ${stats.form.length ? `<p style="margin:16px 0 0">Forme : <span class="form-badges" style="display:inline-flex;vertical-align:middle">${stats.form.map((o) => `<span class="badge badge-${o}">${o}</span>`).join("")}</span></p>` : ""}
     </section>
-    <section class="card">
-      <h2 style="margin-top:0">Prochain match</h2>
-      ${next ? `
-        <div class="match-teams">${matchTitle(next)}</div>
-        <div class="match-meta">${matchMeta(next)}</div>
-        ${internationalClashHtml(next)}
-        <div class="match-actions">
-          <button class="btn btn-primary" id="home-result" type="button">✍️ Saisir le résultat</button>
-        </div>`
-      : `<p class="lead" style="margin:0">Aucun match à venir. Ajoute ton prochain match à ton calendrier.</p>
-         <div class="match-actions"><a class="btn btn-primary" href="#/calendrier">📅 Ajouter un match</a></div>`}
-    </section>
-    ${preseasonSummaryHtml()}
-    ${vestiaireSummaryHtml()}
-    ${missionsSummaryHtml()}
-    ${worldSummaryHtml()}
-    ${mercatoSummaryHtml()}
-    <a class="btn btn-primary" href="#/calendrier">▶️ Continuer</a>
-    <a class="btn btn-ghost" href="#/mercato">🔁 Mercato</a>
-    <a class="btn btn-ghost" href="#/monde">🌍 Monde vivant</a>
-    <a class="btn btn-ghost" href="#/vestiaire">🗳️ Vestiaire, dossards & votes</a>
-    <a class="btn btn-ghost" href="#/missions">🎯 Missions de la direction</a>
-    <a class="btn btn-ghost" href="#/entraineurs">🧠 Entraîneurs eFootball</a>
-    <a class="btn btn-ghost" href="#/ligues">🏆 Ligues eFootball</a>
-    <a class="btn btn-ghost" href="#/joueurs">👟 Joueurs (Europe)</a>
-    <a class="btn btn-ghost" href="#/stats">📊 Statistiques</a>`;
+    ${dashAlertsHtml()}
+    <div class="dash-grid">
+      <section class="card dash-next">
+        <h2 style="margin-top:0">▶️ Prochain match</h2>
+        ${next ? `
+          <div class="match-teams">${matchTitle(next)}</div>
+          <div class="match-meta">${matchMeta(next)}</div>
+          ${internationalClashHtml(next)}
+          <div class="match-actions">
+            <button class="btn btn-primary" id="home-result" type="button">✍️ Saisir le résultat</button>
+            <a class="btn btn-ghost" href="#/calendrier">📅 Calendrier</a>
+          </div>`
+        : `<p class="lead" style="margin:0">Aucun match à venir. Ajoute ton prochain match à ton calendrier.</p>
+           <div class="match-actions"><a class="btn btn-primary" href="#/calendrier">📅 Ajouter un match</a></div>`}
+      </section>
+      ${dashLastAndUpcomingHtml(stats)}
+      ${worldSummaryHtml()}
+      ${mercatoSummaryHtml()}
+      ${missionsSummaryHtml()}
+      ${vestiaireSummaryHtml()}
+      ${preseasonSummaryHtml()}
+    </div>
+    <nav class="dash-quick" aria-label="Accès rapide">
+      <a class="btn btn-primary" href="#/calendrier">▶️ Continuer</a>
+      <a class="btn btn-ghost btn-small" href="#/mon-effectif">👥 Équipe</a>
+      <a class="btn btn-ghost btn-small" href="#/mercato">🔁 Mercato</a>
+      <a class="btn btn-ghost btn-small" href="#/monde">🌍 Monde</a>
+      <a class="btn btn-ghost btn-small" href="#/presse">📰 Actualités</a>
+      <a class="btn btn-ghost btn-small" href="#/ceremonie">🎉 Récompenses</a>
+    </nav>`;
   const btn = document.getElementById("home-result");
   if (btn) btn.addEventListener("click", async () => {
       await ensureLogic();
@@ -1473,6 +1525,99 @@ export const routes = {
   stats: { load: () => import("./screen-divers.js"), fn: "viewStats" },
   reglages: { load: () => import("./screen-divers.js"), fn: "viewSettings" },
 };
+
+/* ---------- Navigation horizontale FM + Bientôt disponible ----------
+   Refonte Dawells 2026-12-22 : barre de rubriques horizontale
+   (Accueil, Équipe, Compétitions, Mercato, Monde, Récompenses,
+   Actualités, Plus) remplaçant le menu vertical plein écran.
+   Tap sur une rubrique = panneau de sous-catégories sous la barre
+   (mobile compact, desktop déroulant). Les items sans route réelle
+   sont détectés automatiquement (navItemIsSoon) et affichent le
+   badge « Bientôt disponible » ; jamais de badge sur du fonctionnel,
+   jamais de bouton sans action. */
+let openNavSectionId = null;
+export function functionalRouteSet() { return new Set(Object.keys(routes)); }
+export function closeNavPanel() {
+  openNavSectionId = null;
+  if (fmNavPanel) { fmNavPanel.hidden = true; fmNavPanel.innerHTML = ""; }
+  if (fmNavBar) fmNavBar.querySelectorAll(".fm-nav-btn").forEach((b) =>
+    b.setAttribute("aria-expanded", "false"));
+}
+export function openComingSoon(section, item) {
+  closeNavPanel();
+  openSheet(`${item.icon || "✨"} ${item.label}`, `
+    <div class="soon-card">
+      <img class="soon-logo" src="icons/logo-small.svg" alt="" width="84" height="88">
+      <span class="soon-badge">Bientôt disponible</span>
+      <p class="lead" style="margin:12px 0 6px">Cette fonctionnalité arrive prochainement dans iFutiball.</p>
+      <p class="club-meta" style="margin:0">${esc(item.desc || "")}${section ? `<br>Rubrique ${esc(section.label)} — elle reste visible ici en attendant son arrivée.` : ""}</p>
+      <button class="btn btn-primary" id="soon-ok" type="button" style="margin-top:16px">Compris, je continue ma carrière</button>
+    </div>`);
+  document.getElementById("soon-ok").addEventListener("click", closeSheet);
+}
+function navPanelHtml(section) {
+  const functional = functionalRouteSet();
+  const [routeName, routeParam] = (location.hash.replace("#/", "") || "accueil").split("?");
+  const items = section.items.map((item, i) => {
+    if (navItemIsSoon(item, functional)) {
+      return `<button class="fm-nav-item is-soon" type="button" data-soon="${i}" aria-label="${esc(item.label)}, bientôt disponible">
+        <span class="fm-nav-item-icon" aria-hidden="true">${esc(item.icon || "•")}</span>
+        <span class="fm-nav-item-text"><strong>${esc(item.label)}</strong><small>${esc(item.desc || "")}</small></span>
+        <span class="soon-badge">Bientôt disponible</span>
+      </button>`;
+    }
+    const active = item.route === routeName &&
+      (!item.param || item.param === routeParam);
+    return `<a class="fm-nav-item${active ? " active" : ""}" href="${esc(navItemHref(item))}" data-route="${esc(item.route)}">
+      <span class="fm-nav-item-icon" aria-hidden="true">${esc(item.icon || "•")}</span>
+      <span class="fm-nav-item-text"><strong>${esc(item.label)}</strong><small>${esc(item.desc || "")}</small></span>
+    </a>`;
+  }).join("");
+  return `<div class="fm-nav-panel-head">${esc(section.icon)} ${esc(section.label)}</div>
+    <div class="fm-nav-items">${items}</div>`;
+}
+export function toggleNavSection(sectionId) {
+  const section = NAV_SECTIONS.find((x) => x.id === sectionId);
+  if (!section || !fmNavPanel) return;
+  if (openNavSectionId === sectionId) { closeNavPanel(); return; }
+  openNavSectionId = sectionId;
+  fmNavPanel.innerHTML = navPanelHtml(section);
+  fmNavPanel.hidden = false;
+  fmNavBar.querySelectorAll(".fm-nav-btn").forEach((b) =>
+    b.setAttribute("aria-expanded", String(b.dataset.section === sectionId)));
+  fmNavPanel.querySelectorAll("[data-soon]").forEach((btn) => {
+    btn.addEventListener("click", () =>
+      openComingSoon(section, section.items[Number(btn.dataset.soon)]));
+  });
+  fmNavPanel.querySelectorAll("a.fm-nav-item").forEach((a) =>
+    a.addEventListener("click", closeNavPanel));
+}
+export function buildNav() {
+  if (!fmNavBar) return;
+  fmNavBar.innerHTML = NAV_SECTIONS.map((section) =>
+    `<button class="fm-nav-btn" type="button" role="menuitem" data-section="${esc(section.id)}"
+       aria-haspopup="true" aria-expanded="false">
+       <span aria-hidden="true">${esc(section.icon)}</span> ${esc(section.label)}
+     </button>`).join("");
+  fmNavBar.querySelectorAll(".fm-nav-btn").forEach((btn) =>
+    btn.addEventListener("click", () => toggleNavSection(btn.dataset.section)));
+  updateNavActive();
+}
+export function updateNavActive() {
+  if (!fmNavBar) return;
+  const [name, param] = (location.hash.replace("#/", "") || "accueil").split("?");
+  const activeSection = navSectionForRoute(name, param);
+  fmNavBar.querySelectorAll(".fm-nav-btn").forEach((btn) => {
+    const on = btn.dataset.section === activeSection;
+    btn.classList.toggle("active", on);
+    if (on) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
+  });
+}
+document.addEventListener("click", (e) => {
+  if (fmNav && openNavSectionId && !fmNav.contains(e.target)) closeNavPanel();
+});
+
 const loadedScreens = new Map();
 
 let lastRouteKey = null;
@@ -1547,12 +1692,9 @@ export function render() {
       if (el && app.contains(el)) el.focus({ preventScroll: true });
     }
   }
-  const activeRoute = { effectif: "ligues", "bilan-saison": "mercato" }[name] || name;
-  menu.querySelectorAll("a").forEach((a) =>
-    a.classList.toggle("active", a.dataset.route === activeRoute));
+  updateNavActive();
   if (!sameScreen) {
-    menu.hidden = true;
-    menuButton.setAttribute("aria-expanded", "false");
+    closeNavPanel();
     if (name === "monde" && param === "selections") {
       // Ancre Sélections : après le rendu, pas avant (étape 9).
       document.getElementById("selections")?.scrollIntoView();
@@ -1567,10 +1709,7 @@ export function render() {
   lastRouteKey = routeKey;
 }
 
-menuButton.addEventListener("click", () => {
-  menu.hidden = !menu.hidden;
-  menuButton.setAttribute("aria-expanded", String(!menu.hidden));
-});
+buildNav();
 window.addEventListener("hashchange", render);
 
 (async () => {
