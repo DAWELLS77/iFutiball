@@ -1,30 +1,40 @@
 // iFutiball — sauvegarde automatique locale.
 // IndexedDB en principal, repli localStorage si IndexedDB est indisponible.
 // Une seule carrière à l'étape 1 ; la clé est versionnée pour la suite.
+// Étape 6 : portraits personnalisés des joueurs (images choisies par
+// l'utilisateur sur son appareil), stockés localement, jamais envoyés
+// sur un serveur. Base v2 : ajout du magasin « portraits » sans toucher
+// à la carrière existante.
 
 import { normalizeCareer } from "./model.js";
 
 const DB_NAME = "ifutiball";
 const DB_STORE = "carriere";
+const DB_PORTRAITS = "portraits";
 const KEY = "carriere-v1";
 const LS_KEY = "ifutiball-carriere-v1";
+const LS_PORTRAITS_KEY = "ifutiball-portraits-v1";
 
 function idbOpen() {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === "undefined") return reject(new Error("no-idb"));
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(DB_STORE);
+    const req = indexedDB.open(DB_NAME, 2);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE);
+      if (!db.objectStoreNames.contains(DB_PORTRAITS)) db.createObjectStore(DB_PORTRAITS);
+    };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
 
-function idbOp(mode, run) {
+function idbOp(storeName, mode, run) {
   return idbOpen().then(
     (db) =>
       new Promise((resolve, reject) => {
-        const tx = db.transaction(DB_STORE, mode);
-        const req = run(tx.objectStore(DB_STORE));
+        const tx = db.transaction(storeName, mode);
+        const req = run(tx.objectStore(storeName));
         tx.oncomplete = () => { db.close(); resolve(req ? req.result : undefined); };
         tx.onerror = () => { db.close(); reject(tx.error); };
       })
@@ -33,7 +43,7 @@ function idbOp(mode, run) {
 
 export async function loadCareer() {
   try {
-    const raw = await idbOp("readonly", (s) => s.get(KEY));
+    const raw = await idbOp(DB_STORE, "readonly", (s) => s.get(KEY));
     const career = normalizeCareer(raw);
     if (career) return career;
   } catch (_) { /* repli ci-dessous */ }
@@ -49,7 +59,7 @@ export async function saveCareer(career) {
   const snapshot = JSON.parse(JSON.stringify(career));
   let saved = false;
   try {
-    await idbOp("readwrite", (s) => s.put(snapshot, KEY));
+    await idbOp(DB_STORE, "readwrite", (s) => s.put(snapshot, KEY));
     saved = true;
   } catch (_) { /* repli ci-dessous */ }
   try {
@@ -60,16 +70,90 @@ export async function saveCareer(career) {
 }
 
 export async function deleteCareer() {
-  try { await idbOp("readwrite", (s) => s.delete(KEY)); } catch (_) {}
+  try { await idbOp(DB_STORE, "readwrite", (s) => s.delete(KEY)); } catch (_) {}
   try { localStorage.removeItem(LS_KEY); } catch (_) {}
 }
 
-export function exportCareerJson(career) {
-  return JSON.stringify(
-    { app: "iFutiball", exportedAt: new Date().toISOString(), career },
-    null,
-    2
-  );
+/* ---------- Portraits personnalisés (étape 6) ---------- */
+// Clé joueur : « clubId|nom normalisé ». Valeur : data URL image carrée
+// redimensionnée côté client (voir app.js). Tout reste sur l'appareil.
+
+export async function loadCustomPortraits() {
+  try {
+    const entries = await idbOp(DB_PORTRAITS, "readonly", (s) => s.getAllKeys())
+      .then(async (keys) => {
+        const out = {};
+        for (const k of keys || []) {
+          out[k] = await idbOp(DB_PORTRAITS, "readonly", (s) => s.get(k));
+        }
+        return out;
+      });
+    if (entries && Object.keys(entries).length) return entries;
+  } catch (_) { /* repli ci-dessous */ }
+  try {
+    const text = localStorage.getItem(LS_PORTRAITS_KEY);
+    if (text) return JSON.parse(text) || {};
+  } catch (_) { /* stockage indisponible */ }
+  return {};
+}
+
+export async function saveCustomPortrait(key, dataUrl) {
+  let saved = false;
+  try {
+    await idbOp(DB_PORTRAITS, "readwrite", (s) => s.put(dataUrl, key));
+    saved = true;
+  } catch (_) { /* repli ci-dessous */ }
+  if (!saved) {
+    try {
+      const all = JSON.parse(localStorage.getItem(LS_PORTRAITS_KEY) || "{}");
+      all[key] = dataUrl;
+      localStorage.setItem(LS_PORTRAITS_KEY, JSON.stringify(all));
+      saved = true;
+    } catch (_) { /* quota */ }
+  }
+  return saved;
+}
+
+export async function deleteCustomPortrait(key) {
+  try { await idbOp(DB_PORTRAITS, "readwrite", (s) => s.delete(key)); } catch (_) {}
+  try {
+    const all = JSON.parse(localStorage.getItem(LS_PORTRAITS_KEY) || "{}");
+    delete all[key];
+    localStorage.setItem(LS_PORTRAITS_KEY, JSON.stringify(all));
+  } catch (_) {}
+}
+
+export async function replaceCustomPortraits(portraits) {
+  const clean = sanitizePortraits(portraits);
+  try {
+    await idbOp(DB_PORTRAITS, "readwrite", (s) => s.clear());
+    for (const [k, v] of Object.entries(clean)) {
+      await idbOp(DB_PORTRAITS, "readwrite", (s) => s.put(v, k));
+    }
+  } catch (_) { /* repli ci-dessous */ }
+  try {
+    localStorage.setItem(LS_PORTRAITS_KEY, JSON.stringify(clean));
+  } catch (_) { /* quota */ }
+  return clean;
+}
+
+function sanitizePortraits(portraits) {
+  const out = {};
+  if (!portraits || typeof portraits !== "object") return out;
+  for (const [k, v] of Object.entries(portraits)) {
+    if (typeof k === "string" && k.length <= 200 &&
+        typeof v === "string" && v.startsWith("data:image/") && v.length <= 600000) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+export function exportCareerJson(career, customPortraits) {
+  const payload = { app: "iFutiball", exportedAt: new Date().toISOString(), career };
+  const clean = sanitizePortraits(customPortraits);
+  if (Object.keys(clean).length) payload.customPortraits = clean;
+  return JSON.stringify(payload, null, 2);
 }
 
 export function parseImportedCareer(text) {
@@ -77,4 +161,13 @@ export function parseImportedCareer(text) {
   const career = normalizeCareer(data && data.career ? data.career : data);
   if (!career) throw new Error("Fichier de carrière invalide");
   return career;
+}
+
+export function parseImportedPortraits(text) {
+  try {
+    const data = JSON.parse(text);
+    return sanitizePortraits(data && data.customPortraits);
+  } catch (_) {
+    return {};
+  }
 }

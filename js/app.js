@@ -7,7 +7,9 @@ import {
   evaluateMissions, missionLabel, renewMissions,
 } from "./model.js";
 import { PATHS, COACHES, findPath, findCoach, coachesByPath, searchCoaches, playstyleLabel } from "./data-coaches.js";
-import { loadCareer, saveCareer, deleteCareer, exportCareerJson, parseImportedCareer } from "./store.js";
+import { loadCareer, saveCareer, deleteCareer, exportCareerJson, parseImportedCareer,
+  loadCustomPortraits, saveCustomPortrait, deleteCustomPortrait,
+  replaceCustomPortraits, parseImportedPortraits } from "./store.js";
 import { LEAGUES, findLeague, findClub, searchClubs, starsLabel, totalClubs, leaguesByDivision } from "./data-leagues.js";
 import { LOGO_ATLAS, LOGO_INDEX, LOGO_COLS, LOGO_ROWS } from "./data-logos.js";
 import { PORTRAIT_ATLAS, PORTRAIT_INDEX, PORTRAIT_COLS, PORTRAIT_ROWS } from "./data-coach-portraits.js";
@@ -65,6 +67,52 @@ let toastTimer = null;
 let pendingClub = null; // club choisi depuis l'écran Ligues avant création
 let selectedLeagueId = null;
 let leaguesQuery = "";
+
+// Étape 6 : base joueurs (Europe d'abord). Le fichier de données et les
+// atlas de portraits sont chargés paresseusement, seulement quand un
+// écran joueurs/effectif s'ouvre : l'ouverture de l'app reste légère.
+const PLAYER_LEAGUE_IDS = ["english", "spanish", "italian", "german", "ligue1",
+  "portugal", "eredivisie", "scotland", "belgium", "turkey",
+  "english2", "spanish2", "italian2", "french2"];
+let playersModule = null;
+let playersLoadError = false;
+const portraitAtlases = new Map(); // leagueId -> { url, cols, rows, ready }
+let customPortraits = {}; // clé joueur -> data URL (portrait mis par l'utilisateur)
+const playersFilter = { q: "", pos: "", leagueId: "", clubId: "" };
+
+async function ensurePlayers() {
+  if (playersModule) return playersModule;
+  try {
+    playersModule = await import("./data-players.js");
+    playersLoadError = false;
+  } catch (_) {
+    playersLoadError = true;
+  }
+  return playersModule;
+}
+
+function ensurePortraitAtlas(leagueId, onReady) {
+  if (!PLAYER_LEAGUE_IDS.includes(leagueId)) return;
+  const existing = portraitAtlases.get(leagueId);
+  if (existing) {
+    if (existing.ready && onReady) onReady();
+    return;
+  }
+  const entry = { url: null, cols: 0, rows: 0, ready: false };
+  portraitAtlases.set(leagueId, entry);
+  import(`./data-portraits-${leagueId}.js`).then((mod) => {
+    const bin = atob(mod.ATLAS);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    entry.url = URL.createObjectURL(new Blob([bytes], { type: "image/webp" }));
+    entry.cols = mod.COLS;
+    entry.rows = mod.ROWS;
+    const img = new Image();
+    img.onload = () => { entry.ready = true; if (onReady) onReady(); };
+    img.onerror = () => { entry.ready = false; };
+    img.src = entry.url;
+  }).catch(() => { entry.ready = false; });
+}
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -235,6 +283,7 @@ function viewHome() {
         <a class="btn btn-primary" href="#/nouvelle">⚽ Nouvelle carrière</a>
         <a class="btn btn-ghost" href="#/ligues">🏆 Voir les ligues eFootball</a>
         <a class="btn btn-ghost" href="#/entraineurs">🧠 Voir les entraîneurs</a>
+        <a class="btn btn-ghost" href="#/joueurs">👟 Joueurs (Europe)</a>
         <button class="btn btn-ghost" id="home-import" type="button">Importer une carrière</button>
       </section>`;
     document.getElementById("home-import").addEventListener("click", () => importCareerFlow());
@@ -272,6 +321,7 @@ function viewHome() {
     <a class="btn btn-ghost" href="#/missions">🎯 Missions de la direction</a>
     <a class="btn btn-ghost" href="#/entraineurs">🧠 Entraîneurs eFootball</a>
     <a class="btn btn-ghost" href="#/ligues">🏆 Ligues eFootball</a>
+    <a class="btn btn-ghost" href="#/joueurs">👟 Joueurs (Europe)</a>
     <a class="btn btn-ghost" href="#/stats">📊 Statistiques</a>`;
   const btn = document.getElementById("home-result");
   if (btn) btn.addEventListener("click", () => resultSheet(next));
@@ -681,12 +731,15 @@ function clubRowHtml(league, club) {
     : career
       ? `<button type="button" class="btn btn-ghost btn-small" data-add-match="${league.id}:${club.id}">➕ Match</button>`
       : `<button type="button" class="btn btn-ghost btn-small" data-pick-club="${league.id}:${club.id}">Choisir</button>`;
+  const squadBtn = PLAYER_LEAGUE_IDS.includes(league.id)
+    ? `<button type="button" class="btn btn-ghost btn-small" data-squad="${league.id}:${club.id}">👟 Effectif</button>`
+    : "";
   return `<div class="club-row static">
     ${dataCrestHtml(club, 48)}
     <span class="club-info"><strong>${esc(club.nom)}</strong>
     <small>${esc(clubSubLabel(league, club))}</small></span>
     <span class="stars" title="Force estimée">${starsLabel(club.force)}</span>
-    ${action}
+    <span class="club-actions">${action}${squadBtn}</span>
   </div>`;
 }
 
@@ -698,6 +751,11 @@ function bindClubActions() {
       if (!found) return;
       matchFormSheet(null, { opponent: found.club.nom, competition: found.league.nom,
         opponentLeagueId: leagueId, opponentClubId: clubId });
+    }));
+  app.querySelectorAll("[data-squad]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const [leagueId, clubId] = b.dataset.squad.split(":");
+      location.hash = `#/effectif?${leagueId}:${clubId}`;
     }));
   app.querySelectorAll("[data-pick-club]").forEach((b) =>
     b.addEventListener("click", () => {
@@ -757,6 +815,272 @@ function viewLeagues() {
   bindClubActions();
 }
 
+
+/* ---------- Joueurs (étape 6, Europe) ---------- */
+function playerAvatarHtml(player, club, leagueId, size) {
+  const px = size || 52;
+  const custom = customPortraits[player.key];
+  if (custom) {
+    return `<img class="player-avatar" src="${custom}" width="${px}" height="${px}" alt="Portrait de ${esc(player.name)}">`;
+  }
+  const atlas = portraitAtlases.get(leagueId);
+  if (player.portrait !== null && player.portrait !== undefined && atlas && atlas.ready && atlas.url) {
+    const col = player.portrait % atlas.cols;
+    const row = Math.floor(player.portrait / atlas.cols);
+    const style = `width:${px}px;height:${px}px;background-image:url(${atlas.url});background-size:${atlas.cols * px}px ${atlas.rows * px}px;background-position:${-col * px}px ${-row * px}px`;
+    return `<div class="player-avatar player-portrait" style="${style}" role="img" aria-label="Portrait de ${esc(player.name)}"></div>`;
+  }
+  // Repli : avatar généré initiales + couleur du club.
+  const style = `background:linear-gradient(150deg, ${club ? club.couleur : "#0066ff"}, #05070d 170%);width:${px}px;height:${px}px`;
+  return `<div class="player-avatar" style="${style}" aria-hidden="true">${esc(initialsFromName(player.name))}</div>`;
+}
+
+function positionChipsHtml(mod, player) {
+  const main = mod.POSITIONS[player.pos];
+  const subs = player.alt.map((i) => mod.POSITIONS[i]).filter(Boolean);
+  return `<span class="pos-chip pos-main" title="${esc(main.label)}">${esc(main.code)}</span>` +
+    subs.map((s) => `<span class="pos-chip" title="Peut aussi jouer : ${esc(s.label)}">${esc(s.code)}</span>`).join("");
+}
+
+function playerMetaText(player) {
+  const parts = [];
+  if (player.shirt) parts.push(`n°${player.shirt}`);
+  if (player.age) parts.push(`${player.age} ans`);
+  if (player.nat) parts.push(player.nat);
+  return parts.join(" · ");
+}
+
+function playerRowHtml(mod, entry) {
+  const { player, club, league } = entry;
+  return `<button type="button" class="player-row" data-player="${esc(player.key)}">
+    ${playerAvatarHtml(player, club, league.id, 52)}
+    <span class="club-info"><strong>${player.shirt ? `<span class="shirt-no">${player.shirt}</span> ` : ""}${esc(player.name)}</strong>
+    <small>${esc(club.nom)} · ${esc(league.nom)}${playerMetaText(player) ? ` · ${esc(playerMetaText(player))}` : ""}</small></span>
+    <span class="pos-chips">${positionChipsHtml(mod, player)}</span>
+  </button>`;
+}
+
+function bindPlayerRows(mod, entries) {
+  const byKey = new Map(entries.map((e) => [e.player.key, e]));
+  app.querySelectorAll("[data-player]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const entry = byKey.get(b.dataset.player);
+      if (entry) playerSheet(mod, entry);
+    }));
+}
+
+function playerSheet(mod, entry) {
+  const { player, club, league } = entry;
+  const main = mod.POSITIONS[player.pos];
+  const subs = player.alt.map((i) => mod.POSITIONS[i]).filter(Boolean);
+  const hasCustom = Boolean(customPortraits[player.key]);
+  openSheet(player.name, `
+    <div class="club-head">
+      ${playerAvatarHtml(player, club, league.id, 96)}
+      <div>
+        <strong style="font-size:1.2rem">${player.shirt ? `n°${player.shirt} · ` : ""}${esc(player.name)}</strong>
+        <div class="club-meta">${esc(club.nom)}${club.nomReel !== club.nom ? ` (${esc(club.nomReel)})` : ""}<br>
+        ${esc(league.nom)} · ${esc(league.pays)} · saison 2026/27</div>
+      </div>
+      ${dataCrestHtml(club, 56)}
+    </div>
+    <section class="card" style="margin-top:14px">
+      <p style="margin:0"><strong>Poste principal :</strong> ${esc(main.code)} — ${esc(main.label)}</p>
+      <p style="margin:8px 0 0"><strong>Sous-postes possibles :</strong> ${
+        subs.length ? subs.map((s) => `${esc(s.code)} (${esc(s.label)})`).join(" · ") : "aucun connu"}</p>
+      <p style="margin:8px 0 0"><strong>Âge :</strong> ${player.age ? `${player.age} ans` : "non renseigné"}
+      · <strong>Dossard :</strong> ${player.shirt ? `n°${player.shirt}` : "non renseigné"}
+      · <strong>Nationalité :</strong> ${player.nat ? esc(player.nat) : "non renseignée"}</p>
+    </section>
+    <div class="match-actions" style="flex-direction:column;align-items:stretch">
+      <button class="btn btn-primary" id="p-custom" type="button">📷 ${hasCustom ? "Changer le portrait" : "Mettre un portrait"}</button>
+      ${hasCustom ? `<button class="btn btn-ghost" id="p-custom-remove" type="button">↩️ Retirer mon portrait (revenir à celui du jeu)</button>` : ""}
+      <button class="btn btn-ghost" id="p-close" type="button">Fermer</button>
+    </div>
+    <p class="club-meta">Ton portrait reste sur ton téléphone, aucun envoi serveur.
+    Il est inclus dans l'export de carrière.</p>`);
+  document.getElementById("p-close").addEventListener("click", closeSheet);
+  document.getElementById("p-custom").addEventListener("click", () => pickCustomPortrait(mod, entry));
+  const remove = document.getElementById("p-custom-remove");
+  if (remove) remove.addEventListener("click", async () => {
+    delete customPortraits[player.key];
+    await deleteCustomPortrait(player.key);
+    showToast("Portrait personnalisé retiré ↩️");
+    playerSheet(mod, entry);
+    render();
+  });
+}
+
+function pickCustomPortrait(mod, entry) {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = "image/*";
+  input.addEventListener("change", async () => {
+    const file = input.files[0];
+    if (!file) return;
+    try {
+      const dataUrl = await processPortraitImage(file);
+      customPortraits[entry.player.key] = dataUrl;
+      const ok = await saveCustomPortrait(entry.player.key, dataUrl);
+      showToast(ok ? `Portrait de ${entry.player.name} enregistré 📷` : "Portrait gardé pour cette session (stockage plein ?)");
+      playerSheet(mod, entry);
+      render();
+    } catch (_) {
+      showToast("Image illisible, essaie une autre photo");
+    }
+  });
+  input.click();
+}
+
+// Recadrage carré centré + redimensionnement 256 px, compression WebP/JPEG.
+async function processPortraitImage(file) {
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  let source = bitmap;
+  if (!source) {
+    source = await new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = URL.createObjectURL(file);
+    });
+  }
+  const w = source.width, h = source.height;
+  const side = Math.min(w, h);
+  const sx = Math.round((w - side) / 2);
+  const sy = Math.round((h - side * 0.92) / 2); // léger biais vers le haut (visage)
+  const canvas = document.createElement("canvas");
+  canvas.width = 256; canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(source, sx, Math.max(0, sy), side, side, 0, 0, 256, 256);
+  const webp = canvas.toDataURL("image/webp", 0.85);
+  return webp.startsWith("data:image/webp") ? webp : canvas.toDataURL("image/jpeg", 0.85);
+}
+
+function playersLoadingHtml() {
+  return `<h1>👟 Joueurs</h1>
+    <section class="card empty">${playersLoadError
+      ? "La base joueurs n'a pas pu se charger. Vérifie ta connexion et rouvre cet écran."
+      : "⏳ Chargement de la base joueurs…"}</section>`;
+}
+
+function viewPlayers() {
+  if (!playersModule) {
+    app.innerHTML = playersLoadingHtml();
+    ensurePlayers().then(() => { if (location.hash.startsWith("#/joueurs")) render(); });
+    return;
+  }
+  const mod = playersModule;
+  const europeLeagues = LEAGUES.filter((l) => PLAYER_LEAGUE_IDS.includes(l.id));
+  const f = playersFilter;
+  app.innerHTML = `
+    <h1>👟 Joueurs</h1>
+    <p class="lead">${mod.PLAYERS_TOTAL.toLocaleString("fr-FR")} joueurs des clubs européens du jeu,
+    saison 2026/27 : poste principal, sous-postes possibles, âge et dossard.
+    Appuie sur un joueur pour sa fiche et pour lui mettre ton propre portrait.
+    <br><small>Effectifs : dataset EA FC 27 (snapshot sept. 2026) · dossards : PesLig (clubs allemands : Wikipédia) ·
+    portraits : FUTBIN · jeu fan gratuit, non affilié à Konami ni à EA.</small></p>
+    <div class="field">
+      <label for="players-q">Rechercher un joueur</label>
+      <input id="players-q" type="search" value="${esc(f.q)}" placeholder="Ex. Mbappé, Haaland, Bellingham…" autocomplete="off">
+    </div>
+    <div class="players-filters">
+      <div class="field"><label for="players-pos">Poste</label>
+        <select id="players-pos">
+          <option value="">Tous les postes</option>
+          ${mod.POSITIONS.map((p, i) => `<option value="${i}"${String(i) === f.pos ? " selected" : ""}>${esc(p.code)} — ${esc(p.label)}</option>`).join("")}
+        </select></div>
+      <div class="field"><label for="players-league">Ligue</label>
+        <select id="players-league">
+          <option value="">Toutes (Europe)</option>
+          ${europeLeagues.map((l) => `<option value="${l.id}"${l.id === f.leagueId ? " selected" : ""}>${esc(l.nom)}${l.division === 2 ? " · D2" : ""}</option>`).join("")}
+        </select></div>
+      <div class="field"><label for="players-club">Club</label>
+        <select id="players-club"><option value="">Tous les clubs</option></select></div>
+    </div>
+    <div id="players-results"></div>`;
+  const resultsEl = document.getElementById("players-results");
+  const clubSelect = document.getElementById("players-club");
+  const fillClubs = () => {
+    const league = europeLeagues.find((l) => l.id === f.leagueId);
+    clubSelect.innerHTML = `<option value="">Tous les clubs</option>` +
+      (league ? league.clubs.map((c) =>
+        `<option value="${c.id}"${c.id === f.clubId ? " selected" : ""}>${esc(c.nom)}</option>`).join("") : "");
+    clubSelect.disabled = !league;
+  };
+  const renderList = () => {
+    const { total, entries } = mod.searchPlayers({
+      query: f.q, position: f.pos === "" ? null : Number(f.pos),
+      leagueId: f.leagueId || null, clubId: f.clubId || null, limit: 80,
+    });
+    resultsEl.innerHTML = entries.length
+      ? `<p class="club-meta">${total.toLocaleString("fr-FR")} joueur${total > 1 ? "s" : ""}${
+          total > entries.length ? ` · ${entries.length} affichés, précise ta recherche` : ""}</p>
+         <section class="card club-list">${entries.map((e) => playerRowHtml(mod, e)).join("")}</section>`
+      : `<section class="card empty">Aucun joueur trouvé avec ces filtres.</section>`;
+    bindPlayerRows(mod, entries);
+    // Portraits : charge les atlas des ligues présentes dans les résultats.
+    for (const leagueId of new Set(entries.map((e) => e.league.id))) {
+      ensurePortraitAtlas(leagueId, () => {
+        if (location.hash.startsWith("#/joueurs")) renderList();
+      });
+    }
+  };
+  fillClubs();
+  renderList();
+  document.getElementById("players-q").addEventListener("input", (e) => {
+    f.q = e.target.value;
+    renderList();
+  });
+  document.getElementById("players-pos").addEventListener("change", (e) => {
+    f.pos = e.target.value; renderList();
+  });
+  document.getElementById("players-league").addEventListener("change", (e) => {
+    f.leagueId = e.target.value; f.clubId = ""; fillClubs(); renderList();
+  });
+  clubSelect.addEventListener("change", (e) => {
+    f.clubId = e.target.value; renderList();
+  });
+}
+
+function viewSquad(param) {
+  const [leagueId, clubId] = String(param || "").split(":");
+  const found = leagueId && clubId ? findClub(leagueId, clubId) : null;
+  if (!found) { location.hash = "#/ligues"; return; }
+  const { league, club } = found;
+  if (!playersModule) {
+    app.innerHTML = playersLoadingHtml();
+    ensurePlayers().then(() => { if (location.hash.startsWith("#/effectif")) render(); });
+    return;
+  }
+  const mod = playersModule;
+  const squad = mod.squadOf(club.id);
+  ensurePortraitAtlas(league.id, () => {
+    if (location.hash.startsWith("#/effectif")) render();
+  });
+  const lines = ["Gardiens", "Défense", "Milieu", "Attaque"];
+  app.innerHTML = `
+    <button class="btn btn-ghost btn-small" id="squad-back" type="button">← ${esc(league.nom)}</button>
+    <div class="club-head" style="margin-top:12px">
+      ${dataCrestHtml(club, 64)}
+      <div><h1 style="margin:0">${esc(club.nom)}</h1>
+      <div class="club-meta">${esc(clubSubLabel(league, club))}<br>
+      Effectif 2026/27 · ${squad.length} joueurs · poste, sous-postes, âge, dossard</div></div>
+    </div>
+    ${squad.length ? lines.map((line) => {
+      const players = squad.filter((pl) => mod.POSITIONS[pl.pos].line === line);
+      if (!players.length) return "";
+      return `<h2 class="division-title">${line} <small>(${players.length})</small></h2>
+        <section class="card club-list">${players.map((player) =>
+          playerRowHtml(mod, { player, club, league })).join("")}</section>`;
+    }).join("") : `<section class="card empty">Effectif pas encore disponible pour ce club.</section>`}
+    <p class="lead"><small>Appuie sur un joueur pour sa fiche et pour lui mettre ton propre portrait 📷</small></p>`;
+  document.getElementById("squad-back").addEventListener("click", () => {
+    selectedLeagueId = league.id;
+    location.hash = "#/ligues";
+  });
+  bindPlayerRows(mod, squad.map((player) => ({ player, club, league })));
+}
+
 function viewStats() {
   if (!career) { location.hash = "#/accueil"; return; }
   const s = computeStats(career);
@@ -788,9 +1112,14 @@ function importCareerFlow() {
     const file = input.files[0];
     if (!file) return;
     try {
-      const imported = parseImportedCareer(await file.text());
+      const text = await file.text();
+      const imported = parseImportedCareer(text);
+      const importedPortraits = parseImportedPortraits(text);
       const apply = async () => {
         career = imported;
+        if (Object.keys(importedPortraits).length) {
+          customPortraits = await replaceCustomPortraits(importedPortraits);
+        }
         await persist(); closeSheet();
         location.hash = "#/accueil"; render();
         showToast(`Carrière importée : ${career.club.name} ✓`);
@@ -930,10 +1259,10 @@ function viewSettings() {
       <small>Efface définitivement ${esc(career.club.name)} et tout son calendrier de cet appareil.</small>
       <button class="btn btn-danger" id="s-delete" type="button">🗑️ Supprimer la carrière</button>
     </section>` : ""}
-    <p class="lead" style="text-align:center">iFutiball — Master League · Étape 3</p>`;
+    <p class="lead" style="text-align:center">iFutiball — Master League · Étape 6</p>`;
   const exp = document.getElementById("s-export");
   if (exp) exp.addEventListener("click", () => {
-    const blob = new Blob([exportCareerJson(career)], { type: "application/json" });
+    const blob = new Blob([exportCareerJson(career, customPortraits)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `ifutiball-${career.club.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.json`;
@@ -963,6 +1292,8 @@ const routes = {
   nouvelle: viewCreate,
   calendrier: viewCalendar,
   ligues: viewLeagues,
+  joueurs: viewPlayers,
+  effectif: viewSquad,
   entraineurs: viewCoaches,
   missions: viewMissions,
   stats: viewStats,
@@ -970,8 +1301,8 @@ const routes = {
 };
 
 function render() {
-  const name = (location.hash.replace("#/", "") || "accueil").split("?")[0];
-  (routes[name] || viewHome)();
+  const [name, param] = (location.hash.replace("#/", "") || "accueil").split("?");
+  (routes[name] || viewHome)(param);
   menu.querySelectorAll("a").forEach((a) =>
     a.classList.toggle("active", a.dataset.route === name));
   menu.hidden = true;
@@ -987,6 +1318,7 @@ window.addEventListener("hashchange", render);
 
 (async () => {
   career = await loadCareer();
+  customPortraits = await loadCustomPortraits().catch(() => ({}));
   if (career) {
     const time = new Date(career.updatedAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
     saveIndicator.textContent = `Sauvegardé ✓ ${time}`;

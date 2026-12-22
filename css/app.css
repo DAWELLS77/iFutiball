@@ -252,3 +252,32 @@ button.club-row { cursor: pointer; }
 .mission-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .mission-accomplie { outline: 1px solid rgba(0,255,157,.45); }
 .mission-echouee { opacity: .75; }
+
+/* Étape 6 : joueurs (Europe), effectifs, portraits */
+.club-actions { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.players-filters { display: grid; grid-template-columns: 1fr; gap: 0; }
+@media (min-width: 640px) {
+  .players-filters { grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+}
+.player-row {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 10px 2px; min-height: 68px; text-align: left;
+  background: transparent; color: var(--text); font: inherit;
+  border: 0; border-bottom: 1px solid rgba(34, 48, 110, .55); cursor: pointer;
+}
+.player-row:last-child { border-bottom: 0; }
+.player-avatar {
+  flex: none; border-radius: 14px; object-fit: cover;
+  display: grid; place-items: center; font-weight: 900; color: #fff;
+  box-shadow: inset 0 0 0 2px rgba(255,255,255,.25), 0 6px 18px rgba(0,0,0,.45);
+  background-repeat: no-repeat; background-color: #0a1130;
+}
+.shirt-no { color: var(--cyan); }
+.pos-chips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; flex: none; max-width: 118px; }
+.pos-chip {
+  font-size: .72rem; font-weight: 800; letter-spacing: .4px;
+  padding: 3px 7px; border-radius: 999px;
+  background: rgba(0, 194, 255, .14); color: var(--cyan);
+  border: 1px solid rgba(0, 194, 255, .4);
+}
+.pos-main { background: var(--blue); color: #fff; border-color: var(--blue); }
