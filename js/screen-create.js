@@ -1,6 +1,19 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
 import { COACH_STYLES_TERRAIN, COACH_STYLES_HORS, findStyleTerrain, findStyleHors, OWNER_TYPES, findOwnerType, contractDemandsDefault, evaluateContract, CLUB_COLORS, CLUB_SUGGESTIONS, COACHES, DIFFICULTIES, LEAGUES, PATHS, SCENARIOS, TROPHY_TARGETS, app, career, closeSheet, clubSubLabel, coachInfoHtml, coachesByPath, createCareer, crestHtml, dataCrestHtml, ensureBudget, ensureSquad, ensureWorld, esc, findClub, findCoach, findLeague, findPath, findScenario, initialsFromName, leaguesByDivision, loadMarket, marketKeyOf, openSheet, pendingClub, persist, playstyleLabel, render, saveMarket, searchCoaches, setCareer, setPendingClub, showToast, starsLabel } from "./app.js";
 
+function groupedStyleOptions(styles) {
+  const families = [];
+  for (const style of styles) {
+    const family = style.famille || "Autres styles";
+    let group = families.find((g) => g.family === family);
+    if (!group) { group = { family, styles: [] }; families.push(group); }
+    group.styles.push(style);
+  }
+  return families.map((group) => `<optgroup label="${esc(group.family)}">
+    ${group.styles.map((st) => `<option value="${st.id}">${st.icon} ${esc(st.nom)}</option>`).join("")}
+  </optgroup>`).join("");
+}
+
 export function viewCreate() {
   if (career) {
     showToast(`Tu as déjà une carrière : ${career.club.name}. Supprime-la dans Réglages pour en créer une autre.`);
@@ -94,16 +107,16 @@ export function viewCreate() {
         </select>
       </div>
       <div class="field">
-        <label for="f-style-terrain">Ton style d'entraîneur sur le terrain</label>
-        <select id="f-style-terrain">
-          ${COACH_STYLES_TERRAIN.map((st) => `<option value="${st.id}">${st.icon} ${esc(st.nom)}</option>`).join("")}
+        <label for="f-style-terrain">Ton style d'entraîneur sur le terrain (${COACH_STYLES_TERRAIN.length} profils)</label>
+        <select id="f-style-terrain" class="style-select" aria-describedby="f-style-terrain-info">
+          ${groupedStyleOptions(COACH_STYLES_TERRAIN)}
         </select>
         <div class="hint" id="f-style-terrain-info"></div>
       </div>
       <div class="field">
-        <label for="f-style-hors">Ton style hors du terrain</label>
-        <select id="f-style-hors">
-          ${COACH_STYLES_HORS.map((st) => `<option value="${st.id}">${st.icon} ${esc(st.nom)}</option>`).join("")}
+        <label for="f-style-hors">Ton style hors du terrain (${COACH_STYLES_HORS.length} profils)</label>
+        <select id="f-style-hors" class="style-select" aria-describedby="f-style-hors-info">
+          ${groupedStyleOptions(COACH_STYLES_HORS)}
         </select>
         <div class="hint" id="f-style-hors-info"></div>
       </div>
@@ -269,9 +282,9 @@ export function viewCreate() {
     const t = findStyleTerrain(styleTerrainSelect.value);
     const h = findStyleHors(styleHorsSelect.value);
     document.getElementById("f-style-terrain-info").textContent =
-      `${t.desc || ""} Effet : ${t.effet || ""}`;
+      `${t.famille || ""} · ${t.desc || ""} Effet : ${t.effet || ""}`;
     document.getElementById("f-style-hors-info").textContent =
-      `${h.desc || ""} Effet : ${h.effet || ""}`;
+      `${h.famille || ""} · ${h.desc || ""} Effet : ${h.effet || ""}`;
   };
   styleTerrainSelect.addEventListener("change", fillStyles);
   styleHorsSelect.addEventListener("change", fillStyles);

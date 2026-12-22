@@ -243,3 +243,12 @@ garantis dans les listes, tout dépend des résultats ; aucun bonus
 pour le club du joueur dans les coupes/Europe simulées. Modules
 calendrier.js et screen-tirages.js chargés à la demande, rien au
 démarrage.
+
+**Styles d'entraîneur élargis (2026-12-22)** : 26 profils terrain
+regroupés par famille (gardiens, défenseurs, milieux, ailiers,
+attaquants, polyvalent) avec rôles précis façon eFootball et
+26 choix lisibles sur mobile ; 16 profils hors terrain (gestion du
+groupe, communication, méthode, ambition). Chaque style a un effet
+réel et borné : recrutement ciblé, respect/relation des joueurs du
+profil, votes, rôles, jalousie, réactions des fans, de la direction
+et de la presse. Anciens styles et carrières conservés.

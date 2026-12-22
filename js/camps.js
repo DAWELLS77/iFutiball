@@ -40,8 +40,28 @@
 
 import { seededRng } from "./mercato.js";
 import { PRESSE, presseForLeague, presseLeagueId } from "./presse.js";
+import { coachStyleModifiers } from "./vestiaire.js";
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+
+// Le style hors terrain module les réactions des camps : showman et
+// romantique amplifient fans/presse, stratège/pragmatique rassurent
+// la direction, motivateur/père de famille protègent le vestiaire,
+// innovateur intrigue la presse mais déroute parfois la direction.
+export function applyCoachStyleToCampEffects(career, effets = {}) {
+  const mods = coachStyleModifiers(career);
+  const out = { fans: effets.fans || 0, direction: effets.direction || 0,
+    vestiaire: effets.vestiaire || 0, presse: effets.presse || 0 };
+  if (out.fans && mods.fansFactor) out.fans = Math.round(out.fans * mods.fansFactor);
+  if (out.fans && mods.conferenceFans) out.fans += Math.sign(out.fans) * mods.conferenceFans;
+  if (mods.conferenceDirection && out.direction >= 0) out.direction += mods.conferenceDirection;
+  if (mods.conferenceDirection && out.direction < 0 && mods.conferenceDirection < 0) {
+    out.direction += mods.conferenceDirection;
+  }
+  if (mods.conferenceVestiaire && out.vestiaire >= 0) out.vestiaire += mods.conferenceVestiaire;
+  if (mods.conferencePresse && out.presse >= 0) out.presse += mods.conferencePresse;
+  return out;
+}
 const pick = (rng, arr) => arr[Math.floor(rng() * arr.length) % arr.length];
 
 // ---------------------------------------------------------------------
@@ -892,7 +912,7 @@ export function applyConferenceAnswers(career, conference, answers, round) {
     if (answer.freeText && String(answer.freeText).trim()) {
       libre = String(answer.freeText).trim().slice(0, 240);
     }
-    const effets = choice ? choice.effets : freeTextEffects(libre);
+    const effets = applyCoachStyleToCampEffects(career, choice ? choice.effets : freeTextEffects(libre));
     fansDelta += effets.fans || 0;
     directionDelta += effets.direction || 0;
     vestiaireDelta += effets.vestiaire || 0;
@@ -1082,7 +1102,7 @@ export function applyCampDecision(career, answer, round) {
   }
   const choice = answer.choiceId
     ? decision.choices.find((c) => c.id === answer.choiceId) : null;
-  const effets = choice ? choice.effets : freeTextEffects(answer.freeText);
+  const effets = applyCoachStyleToCampEffects(career, choice ? choice.effets : freeTextEffects(answer.freeText));
   applyCampDeltas(career, {
     fansDelta: effets.fans || 0, directionDelta: effets.direction || 0,
     vestiaireDelta: effets.vestiaire || 0,

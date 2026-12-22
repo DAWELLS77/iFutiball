@@ -144,6 +144,9 @@ input[type="text"], input[type="date"], input[type="number"], select, textarea {
   background: #0a1130; color: var(--text); border: 1px solid var(--line);
   font: inherit; font-size: 1rem;
 }
+.style-select { min-height: 58px; font-weight: 700; }
+.style-select optgroup { color: var(--cyan); font-weight: 800; }
+.style-select option { color: var(--text); font-weight: 500; padding: 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
 .chip {
   background: #0a1130; color: var(--text); border: 1px solid var(--line);

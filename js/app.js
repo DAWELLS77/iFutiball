@@ -18,7 +18,7 @@ import { LEAGUES, findLeague, findClub, searchClubs, starsLabel, totalClubs, lea
 // cérémonie arrivent quand on ouvre l'écran, ou au repos après
 // l'accueil pour les résumés. Bindings mutables assignés par
 // ensureLogic(), exportés pour les modules d'écran.
-export let formatEUR, clubBudgetEUR, startingBudgetEUR, seasonEnvelopeEUR, playerValueEUR, askingPriceEUR, isStar, windowState, windowId, evaluateOffer, analyzeSquad, directionPriority, generateIncomingOffers, generateEvents, applyEventChoice, MAX_NEGOTIATION_ROUNDS, collectionFeeEUR, affordableStaffTargets, createWorld, advanceWorldDay, adjustWorldUserResult, prepareSeasonReview, applySeasonReview, standings, clubLeagueId, userLeaguePosition, NATIONAL_TEAMS, LEAGUE_PAIRS, ensureInternationalWorld, teamMorale, nextInternationalEvent, internationalClashForMatch, monthOfRound, nextCeremonyRound, ROUNDS_PER_MONTH, ensureMonthlyAwardsData, computeScorers, parseScorersText, COACH_STYLES_TERRAIN, COACH_STYLES_HORS, findStyleTerrain, findStyleHors, playerMatchesStyle, styleRecruitmentBonus, suggestedShirt, shirtCoherence, validateDossards, OWNER_TYPES, findOwnerType, defaultOwners, ownerObjectives, updateOwnerPatience, contractDemandsDefault, evaluateContract, applyCoachVote, applyRoleChoices, jealousyAfterMatch, mortPool, gateReceiptsEUR, gpCostForCollection, directionShirtChangeDecision, pickBalanced23;
+export let formatEUR, clubBudgetEUR, startingBudgetEUR, seasonEnvelopeEUR, playerValueEUR, askingPriceEUR, isStar, windowState, windowId, evaluateOffer, analyzeSquad, directionPriority, generateIncomingOffers, generateEvents, applyEventChoice, MAX_NEGOTIATION_ROUNDS, collectionFeeEUR, affordableStaffTargets, createWorld, advanceWorldDay, adjustWorldUserResult, prepareSeasonReview, applySeasonReview, standings, clubLeagueId, userLeaguePosition, NATIONAL_TEAMS, LEAGUE_PAIRS, ensureInternationalWorld, teamMorale, nextInternationalEvent, internationalClashForMatch, monthOfRound, nextCeremonyRound, ROUNDS_PER_MONTH, ensureMonthlyAwardsData, computeScorers, parseScorersText, COACH_STYLES_TERRAIN, COACH_STYLES_HORS, findStyleTerrain, findStyleHors, coachStyleModifiers, playerMatchesStyle, styleRecruitmentBonus, suggestedShirt, shirtCoherence, validateDossards, OWNER_TYPES, findOwnerType, defaultOwners, ownerObjectives, updateOwnerPatience, contractDemandsDefault, evaluateContract, applyCoachVote, applyRoleChoices, jealousyAfterMatch, mortPool, gateReceiptsEUR, gpCostForCollection, directionShirtChangeDecision, pickBalanced23;
 // Étape 11 : les camps vivants (presse, direction, fans), module
 // chargé à la demande comme les autres logiques, rien au démarrage.
 export let ensureCamps, campsAfterMatch, campsBeforeMatch, buildConference, applyConferenceAnswers, applyCampDecision, blockProgress, mediaCredibility, journalistForMedia, FAN_ARCHETYPES, JOURNALIST_STYLES;
@@ -50,7 +50,7 @@ export function ensureLogic() {
       ({ ensureMonthlyAwardsData, computeScorers, parseScorersText,
         coachOfClub } = monthly);
       ({ COACH_STYLES_TERRAIN, COACH_STYLES_HORS, findStyleTerrain,
-        findStyleHors, playerMatchesStyle, styleRecruitmentBonus, suggestedShirt,
+        findStyleHors, coachStyleModifiers, playerMatchesStyle, styleRecruitmentBonus, suggestedShirt,
         shirtCoherence, validateDossards, OWNER_TYPES, findOwnerType, defaultOwners,
         ownerObjectives, updateOwnerPatience, contractDemandsDefault,
         evaluateContract, applyCoachVote, applyRoleChoices, jealousyAfterMatch,

@@ -47,68 +47,186 @@ const roundTo = (v, step) => Math.round(v / step) * step;
 // jouer. Effet réel : réduction du seuil de négociation au mercato
 // quand le profil du joueur correspond (styleRecruitmentBonus).
 export const COACH_STYLES_TERRAIN = [
-  { id: "pivot", icon: "🎯", nom: "Attaquant de pivot",
-    desc: "Tu construis autour d'un point d'appui dos au but qui fait jouer les autres.",
-    effet: "Recruter un avant-centre ou un second attaquant coûte moins cher en négociation.",
-    pos: [12, 11] },
-  { id: "ailier-rapide", icon: "⚡", nom: "Ailier rapide",
-    desc: "La vitesse sur les côtés, c'est ton arme : déborder, centrer, répéter.",
-    effet: "Recruter un ailier ou un milieu latéral coûte moins cher en négociation.",
-    pos: [9, 10, 7, 8] },
-  { id: "milieu-createur", icon: "🎩", nom: "Milieu créateur",
-    desc: "Un meneur qui voit avant les autres, et le ballon qui passe par lui.",
-    effet: "Recruter un milieu offensif ou central créatif coûte moins cher en négociation.",
-    pos: [6, 5] },
-  { id: "box-to-box", icon: "🔋", nom: "Box-to-box",
-    desc: "Des milieux qui courent partout, récupèrent et se projettent.",
-    effet: "Recruter un milieu central ou défensif coûte moins cher en négociation.",
-    pos: [5, 4] },
-  { id: "defenseur-rugueux", icon: "🧱", nom: "Défenseur rugueux",
+  // Gardiens
+  { id: "gardien-moderne", icon: "🧤", nom: "Gardien moderne", famille: "🧤 Gardiens",
+    desc: "Un gardien premier relanceur, propre balle au pied et présent dans le jeu.",
+    effet: "Recruter un gardien coûte moins cher ; ton vote et tes rôles pour lui créent moins de friction.",
+    pos: [0], affinity: 1 },
+  { id: "gardien-ligne", icon: "🧱", nom: "Gardien sur sa ligne", famille: "🧤 Gardiens",
+    desc: "Réflexes, placement et arrêts décisifs avant tout : le dernier rempart classique.",
+    effet: "Profil précis : recruter un gardien coûte moins cher et il te respecte particulièrement.",
+    pos: [0], affinity: 2 },
+  { id: "gardien-libero", icon: "🦅", nom: "Gardien-libéro", famille: "🧤 Gardiens",
+    desc: "Il sort loin de sa surface, coupe la profondeur et relance comme un défenseur.",
+    effet: "Profil précis : bonus de recrutement pour un gardien de 32 ans ou moins, respect renforcé.",
+    pos: [0], ageMax: 32, affinity: 2 },
+  // Défenseurs
+  { id: "defenseur-rugueux", icon: "🧱", nom: "Défenseur rugueux", famille: "🛡️ Défenseurs",
     desc: "D'abord ne pas encaisser : des défenseurs durs sur l'homme, sans fioritures.",
     effet: "Recruter un défenseur coûte moins cher en négociation.",
-    pos: [2, 1, 3] },
-  { id: "defenseur-relanceur", icon: "🧭", nom: "Défenseur relanceur",
+    pos: [2, 1, 3], affinity: 1 },
+  { id: "defenseur-relanceur", icon: "🧭", nom: "Défenseur relanceur", famille: "🛡️ Défenseurs",
     desc: "La première passe part de derrière : des défenseurs propres balle au pied.",
     effet: "Recruter un défenseur ou un milieu défensif coûte moins cher en négociation.",
-    pos: [2, 1, 3, 4] },
-  { id: "gardien-moderne", icon: "🧤", nom: "Gardien moderne",
-    desc: "Un gardien-libéro, premier relanceur, qui joue loin de sa ligne.",
-    effet: "Recruter un gardien coûte moins cher en négociation.",
-    pos: [0] },
-  { id: "polyvalent", icon: "🧩", nom: "Polyvalent",
+    pos: [2, 1, 3, 4], affinity: 1 },
+  { id: "defenseur-rapide", icon: "💨", nom: "Défenseur rapide", famille: "🛡️ Défenseurs",
+    desc: "Vitesse de couverture pour défendre haut et rattraper les attaquants lancés.",
+    effet: "Profil précis : latéraux et centraux capables de jouer sur un côté coûtent moins cher.",
+    pos: [1, 3], altPos: [1, 3, 7, 8], affinity: 2 },
+  { id: "lateral-offensif", icon: "🚀", nom: "Latéral offensif", famille: "🛡️ Défenseurs",
+    desc: "Des latéraux qui montent, débordent et participent comme des ailiers.",
+    effet: "Profil précis : un latéral avec un sous-poste de couloir offensif coûte moins cher.",
+    pos: [1, 3], requireAlt: [7, 8, 9, 10], affinity: 2 },
+  { id: "lateral-defensif", icon: "🔒", nom: "Latéral défensif", famille: "🛡️ Défenseurs",
+    desc: "Un latéral qui verrouille son couloir avant de penser à attaquer.",
+    effet: "Profil précis : un latéral sans sous-poste offensif coûte moins cher et te respecte plus.",
+    pos: [1, 3], forbiddenAlt: [7, 8, 9, 10], affinity: 2 },
+  { id: "stoppeur", icon: "🪨", nom: "Stoppeur", famille: "🛡️ Défenseurs",
+    desc: "Un central pur, fort dans les duels et dans sa surface, sans bricolage.",
+    effet: "Profil précis : recruter un défenseur central coûte moins cher, respect renforcé.",
+    pos: [2], altPos: [2], affinity: 2 },
+  // Milieux
+  { id: "milieu-createur", icon: "🎩", nom: "Milieu créateur", famille: "🎼 Milieux",
+    desc: "Un meneur qui voit avant les autres, et le ballon qui passe par lui.",
+    effet: "Recruter un milieu offensif ou central créatif coûte moins cher en négociation.",
+    pos: [6, 5], affinity: 1 },
+  { id: "box-to-box", icon: "🔋", nom: "Box-to-box", famille: "🎼 Milieux",
+    desc: "Des milieux qui courent partout, récupèrent et se projettent.",
+    effet: "Recruter un milieu central ou défensif coûte moins cher en négociation.",
+    pos: [5, 4], affinity: 1 },
+  { id: "recuperateur", icon: "🧲", nom: "Récupérateur", famille: "🎼 Milieux",
+    desc: "Pressing, duels et ballons grattés : il éteint les attaques avant la surface.",
+    effet: "Profil précis : milieu défensif, ou central capable de descendre d'un cran, moins cher.",
+    pos: [4], altPos: [4], affinity: 2 },
+  { id: "meneur-recule", icon: "🕸️", nom: "Meneur reculé", famille: "🎼 Milieux",
+    desc: "Il organise depuis bas, casse les lignes par la passe et donne le tempo.",
+    effet: "Profil précis : milieu bas avec un sous-poste central ou offensif moins cher.",
+    pos: [4, 5], requireAlt: [5, 6], affinity: 2 },
+  { id: "milieu-ancre", icon: "⚓", nom: "Milieu défensif ancre", famille: "🎼 Milieux",
+    desc: "Il reste devant la défense, protège l'axe et sécurise chaque transition.",
+    effet: "Profil précis : milieu défensif pur, sans sous-poste offensif, moins cher.",
+    pos: [4], altPos: [4], forbiddenAlt: [6, 11], affinity: 2 },
+  { id: "milieu-offensif-libre", icon: "🪄", nom: "Milieu offensif libre", famille: "🎼 Milieux",
+    desc: "Un électron libre entre les lignes, autorisé à créer partout dans le dernier tiers.",
+    effet: "Profil précis : milieu offensif capable de jouer second attaquant ou ailier moins cher.",
+    pos: [6], altPos: [6], requireAlt: [11, 9, 10], affinity: 2 },
+  // Ailiers
+  { id: "ailier-rapide", icon: "⚡", nom: "Ailier rapide", famille: "🌪️ Ailiers",
+    desc: "La vitesse sur les côtés, c'est ton arme : déborder, centrer, répéter.",
+    effet: "Recruter un ailier ou un milieu latéral coûte moins cher en négociation.",
+    pos: [9, 10, 7, 8], affinity: 1 },
+  { id: "ailier-dribbleur", icon: "🌀", nom: "Ailier dribbleur", famille: "🌪️ Ailiers",
+    desc: "Un contre un, provocation et élimination : il fait lever le stade.",
+    effet: "Profil précis : ailier capable de jouer meneur ou second attaquant moins cher.",
+    pos: [9, 10], altPos: [9, 10], requireAlt: [6, 11], affinity: 2 },
+  { id: "ailier-rentrant", icon: "↩️", nom: "Ailier rentrant", famille: "🌪️ Ailiers",
+    desc: "Faux pied, rentrée dans l'axe et frappe enroulée : le couloir s'ouvre au latéral.",
+    effet: "Profil précis : ailier avec un sous-poste axial moins cher, respect renforcé.",
+    pos: [9, 10], requireAlt: [6, 11], affinity: 2 },
+  { id: "ailier-centreur", icon: "🎯", nom: "Ailier centreur", famille: "🌪️ Ailiers",
+    desc: "Il reste large, déborde et sert l'attaquant avec des centres répétés.",
+    effet: "Profil précis : joueur de couloir capable de reculer d'un cran moins cher.",
+    pos: [7, 8, 9, 10], requireAlt: [1, 3, 7, 8], affinity: 2 },
+  // Attaquants
+  { id: "pivot", icon: "🎯", nom: "Attaquant de pivot", famille: "⚽ Attaquants",
+    desc: "Tu construis autour d'un point d'appui dos au but qui fait jouer les autres.",
+    effet: "Recruter un avant-centre ou un second attaquant coûte moins cher en négociation.",
+    pos: [12, 11], affinity: 1 },
+  { id: "renard-surfaces", icon: "🦊", nom: "Renard des surfaces", famille: "⚽ Attaquants",
+    desc: "Peu de touches, beaucoup de buts : il vit dans la surface et finit tout.",
+    effet: "Profil précis : avant-centre pur, au plus un sous-poste, moins cher.",
+    pos: [12], maxAlt: 1, affinity: 2 },
+  { id: "faux-9", icon: "👻", nom: "Faux 9", famille: "⚽ Attaquants",
+    desc: "Il décroche, attire les centraux et crée l'espace pour les autres.",
+    effet: "Profil précis : attaquant capable de jouer meneur, second attaquant ou ailier moins cher.",
+    pos: [12, 11], requireAlt: [6, 11, 9, 10], affinity: 2 },
+  { id: "attaquant-complet", icon: "👑", nom: "Attaquant complet", famille: "⚽ Attaquants",
+    desc: "Pivot, finition, profondeur et jeu combiné : le package total devant.",
+    effet: "Profil précis : avant-centre avec au moins deux sous-postes moins cher.",
+    pos: [12], minAlt: 2, affinity: 2 },
+  { id: "second-attaquant", icon: "♟️", nom: "Second attaquant", famille: "⚽ Attaquants",
+    desc: "Il tourne autour du 9, combine entre les lignes et arrive lancé.",
+    effet: "Profil précis : recruter un second attaquant coûte moins cher, respect renforcé.",
+    pos: [11], altPos: [11], affinity: 2 },
+  { id: "sprinteur-profondeur", icon: "🏎️", nom: "Sprinteur de profondeur", famille: "⚽ Attaquants",
+    desc: "Appels dans le dos, courses plein champ et finition en pleine vitesse.",
+    effet: "Profil précis : attaquant ou ailier capable de changer de couloir/axe moins cher.",
+    pos: [12, 9, 10], requireAlt: [11, 9, 10, 7, 8], affinity: 2 },
+  { id: "polyvalent", icon: "🧩", nom: "Polyvalent", famille: "🧩 Profil libre",
     desc: "Tu aimes les joueurs couteaux suisses, capables de dépanner partout.",
     effet: "Recruter un joueur polyvalent (plusieurs sous-postes) coûte moins cher en négociation.",
-    pos: [4, 5, 7, 8, 9, 10], polyvalent: true },
+    pos: [4, 5, 7, 8, 9, 10], polyvalent: true, affinity: 1 },
 ];
 
-// Profil hors terrain : la façon de gérer les hommes. Effet réel sur
-// la jalousie, les relations et les fans (applyCoachVote,
-// applyRoleChoices, jealousyAfterMatch).
+// Profil hors terrain : la façon de gérer les hommes. Chaque style a
+// des modificateurs réels et bornés (mods) appliqués aux votes, aux
+// rôles, à la jalousie après match, au recrutement et aux réactions
+// presse/fans/direction en conférence et décision des camps.
 export const COACH_STYLES_HORS = [
-  { id: "travailleur", icon: "🛠️", nom: "Travailleur",
+  { id: "travailleur", icon: "🛠️", nom: "Travailleur", famille: "👥 Gestion du groupe",
     desc: "Tu vis au centre d'entraînement. Le groupe respecte l'exemple.",
-    effet: "La jalousie monte moins vite et retombe plus vite après les victoires." },
-  { id: "franc", icon: "🗣️", nom: "Franc",
+    effet: "Jalousie apaisée par le travail ; les victoires calment encore plus le groupe.",
+    mods: { roleFriction: -1, results: -2, winJealousy: -1 } },
+  { id: "franc", icon: "🗣️", nom: "Franc", famille: "🎙️ Communication",
     desc: "Tu dis les choses en face, même quand ça pique. Pas de non-dits.",
-    effet: "Les frictions de vote et de rôles sont divisées par deux : tout est expliqué." },
-  { id: "leader-silencieux", icon: "🤫", nom: "Leader silencieux",
+    effet: "Les frictions de vote et de rôles sont divisées par deux : tout est expliqué.",
+    mods: { frictionFactor: 0.5 } },
+  { id: "leader-silencieux", icon: "🤫", nom: "Leader silencieux", famille: "👥 Gestion du groupe",
     desc: "Peu de mots, beaucoup de présence. Le vestiaire te suit sans bruit.",
-    effet: "La jalousie retombe doucement après chaque match, même sans victoire." },
-  { id: "showman", icon: "🎤", nom: "Showman",
+    effet: "La jalousie retombe doucement après chaque match, même sans victoire.",
+    mods: { friction: -1, afterMatchJealousy: -1 } },
+  { id: "showman", icon: "🎤", nom: "Showman", famille: "🎙️ Communication",
     desc: "Conférences de presse de légende, tu fais le spectacle et les fans adorent.",
-    effet: "Les fans réagissent plus fort à tes votes : en bien comme en mal." },
-  { id: "loyal", icon: "🤝", nom: "Loyal",
+    effet: "Fans et presse réagissent plus fort à tes votes et déclarations, en bien comme en mal.",
+    mods: { fansFactor: 2, conferenceFans: 1, conferencePresse: 1 } },
+  { id: "loyal", icon: "🤝", nom: "Loyal", famille: "👥 Gestion du groupe",
     desc: "Tu protèges tes cadres et tu ne les lâches jamais en public.",
-    effet: "Voter pour ton capitaine ou ton préféré apaise ; les délaisser blesse plus." },
-  { id: "exigeant", icon: "📏", nom: "Exigeant",
+    effet: "Voter pour ton capitaine ou ton préféré apaise ; les délaisser blesse plus.",
+    mods: { loyal: true } },
+  { id: "exigeant", icon: "📏", nom: "Exigeant", famille: "🏆 Ambition",
     desc: "Jamais satisfait, toujours un reproche prêt. La pression est permanente.",
-    effet: "Les mauvais résultats aggravent la jalousie beaucoup plus vite." },
-  { id: "protecteur-jeunes", icon: "🌱", nom: "Protecteur des jeunes",
+    effet: "Les mauvais résultats aggravent la jalousie beaucoup plus vite.",
+    mods: { badResultsFactor: 1.5, lossJealousy: 2 } },
+  { id: "protecteur-jeunes", icon: "🌱", nom: "Protecteur des jeunes", famille: "👥 Gestion du groupe",
     desc: "Tu lances les jeunes et tu les couves. Le centre de formation te vénère.",
-    effet: "Voter pour un jeune apaise le groupe ; recruter un jeune est plus facile." },
-  { id: "mercenaire", icon: "💼", nom: "Mercenaire",
+    effet: "Voter pour un jeune apaise le groupe ; recruter un jeune est plus facile.",
+    mods: { youngRecruitment: 0.02, youngVoteFriction: -2 } },
+  { id: "mercenaire", icon: "💼", nom: "Mercenaire", famille: "🏆 Ambition",
     desc: "Tu es là pour le contrat, pas pour l'écusson. Tout le monde le sait.",
-    effet: "La direction apprécie tes votes alignés, mais les fans te pardonnent moins." },
+    effet: "La direction apprécie tes votes alignés, mais les fans te pardonnent moins.",
+    mods: { directionAligned: 1, fansFactor: 1.5, conferenceDirection: 1 } },
+  { id: "stratege", icon: "♟️", nom: "Stratège", famille: "🧠 Méthode",
+    desc: "Plans, données et coups préparés : tu gagnes d'abord dans ta tête.",
+    effet: "Direction rassurée par tes choix alignés ; recruter un joueur polyvalent est plus facile.",
+    mods: { directionAligned: 1, versatileRecruitment: 0.01, conferenceDirection: 1 } },
+  { id: "motivateur", icon: "🔥", nom: "Motivateur", famille: "👥 Gestion du groupe",
+    desc: "Discours qui soulèvent un vestiaire et énergie contagieuse les jours de match.",
+    effet: "Relations renforcées, rebond après défaite et fans plus sensibles à tes votes positifs.",
+    mods: { relation: 1, lossJealousy: -1, conferenceVestiaire: 1, conferenceFans: 1 } },
+  { id: "pere-famille", icon: "🏠", nom: "Père de famille", famille: "👥 Gestion du groupe",
+    desc: "Tu connais chaque joueur, ses doutes et sa famille. Le groupe se sent protégé.",
+    effet: "Frictions réduites ; jeunes et vétérans signent un peu plus facilement.",
+    mods: { friction: -1, youngRecruitment: 0.01, veteranRecruitment: 0.01, conferenceVestiaire: 1 } },
+  { id: "disciplinaire", icon: "🚨", nom: "Disciplinaire", famille: "🧠 Méthode",
+    desc: "Règles claires, sanctions nettes, aucun passe-droit dans le groupe.",
+    effet: "Direction rassurée et profils défensifs plus faciles à recruter, mais fans moins patients.",
+    mods: { directionAligned: 1, defensiveRecruitment: 0.01, conferenceDirection: 1, fansFactor: 1.25 } },
+  { id: "innovateur", icon: "💡", nom: "Innovateur", famille: "🧠 Méthode",
+    desc: "Nouvelles idées, rôles réinventés et jeunes lancés sans peur.",
+    effet: "Jeunes plus faciles à recruter, presse curieuse, mais direction parfois déroutée.",
+    mods: { youngRecruitment: 0.02, youngVoteFriction: -1, conferencePresse: 1, conferenceDirection: -1 } },
+  { id: "pragmatique", icon: "🧮", nom: "Pragmatique", famille: "🧠 Méthode",
+    desc: "Résultat d'abord, spectacle ensuite : tu adaptes tout à l'adversaire.",
+    effet: "Direction rassurée, réactions des fans amorties, profils défensifs plus faciles à recruter.",
+    mods: { directionAligned: 1, fansFactor: 0.5, defensiveRecruitment: 0.01, conferenceDirection: 1 } },
+  { id: "romantique-beau-jeu", icon: "🎨", nom: "Romantique du beau jeu", famille: "🎙️ Communication",
+    desc: "Possession, créativité et panache : gagner ne suffit pas, il faut émouvoir.",
+    effet: "Fans et presse plus réactifs ; créateurs et ailiers plus faciles à recruter.",
+    mods: { fansFactor: 1.5, creativeRecruitment: 0.01, conferenceFans: 1, conferencePresse: 1 } },
+  { id: "gagneur", icon: "🏆", nom: "Gagneur à tout prix", famille: "🏆 Ambition",
+    desc: "Seul le tableau d'affichage compte. Le reste est de la littérature.",
+    effet: "Victoires très apaisantes, défaites très tendues ; direction sensible à tes choix alignés.",
+    mods: { winJealousy: -2, lossJealousy: 2, directionAligned: 1, fansFactor: 1.25 } },
 ];
 
 export function findStyleTerrain(id) {
@@ -117,12 +235,14 @@ export function findStyleTerrain(id) {
 export function findStyleHors(id) {
   return COACH_STYLES_HORS.find((s) => s.id === id) || COACH_STYLES_HORS[0];
 }
+export function coachStyleModifiers(career) {
+  return findStyleHors(career && career.coachStyle && career.coachStyle.horsTerrain).mods || {};
+}
 
-// Le joueur correspond-il au profil terrain de l'entraîneur ?
-// Poste principal ou sous-poste dans la liste du style. Cas
-// « polyvalent » : au moins deux sous-postes, ou un milieu/ailier
-// (MC, MG, MD) capable de jouer ailleurs (au moins un sous-poste) —
-// ce sont les profils qui dépannent vraiment dans un effectif.
+// Le joueur correspond-il au profil terrain de l'entraîneur ? Les
+// anciens profils restent larges ; les profils précis utilisent aussi
+// les sous-postes et parfois l'âge pour éviter que tous les styles
+// d'une même famille soient identiques. Poste principal ou sous-poste.
 export function playerMatchesStyle(player, terrainId) {
   if (!player || !Number.isInteger(player.pos)) return false;
   const style = findStyleTerrain(terrainId);
@@ -130,30 +250,40 @@ export function playerMatchesStyle(player, terrainId) {
   if (style.polyvalent) {
     return alt.length >= 2 || ([5, 7, 8].includes(player.pos) && alt.length >= 1);
   }
-  return style.pos.includes(player.pos) || alt.some((p) => style.pos.includes(p));
+  if (Number.isFinite(player.age) && Number.isFinite(style.ageMax) && player.age > style.ageMax) return false;
+  if (Number.isFinite(player.age) && Number.isFinite(style.ageMin) && player.age < style.ageMin) return false;
+  if (Number.isInteger(style.minAlt) && alt.length < style.minAlt) return false;
+  if (Number.isInteger(style.maxAlt) && alt.length > style.maxAlt) return false;
+  if (Array.isArray(style.forbiddenAlt) && alt.some((p) => style.forbiddenAlt.includes(p))) return false;
+  const direct = style.pos.includes(player.pos);
+  const viaAlt = Array.isArray(style.altPos)
+    ? alt.some((p) => style.altPos.includes(p))
+    : alt.some((p) => style.pos.includes(p));
+  if (!direct && !viaAlt) return false;
+  if (Array.isArray(style.requireAlt) && !alt.some((p) => style.requireAlt.includes(p))) return false;
+  return true;
 }
 
-// Réduction du seuil de négociation au mercato (0 à 0,05) quand le
-// profil du joueur correspond au style de l'entraîneur : poste
-// principal pile dans le profil = 0,05, sous-poste seulement = 0,03.
-// Le protecteur des jeunes ajoute 0,02 pour un joueur de 21 ans et
-// moins. Le total ne dépasse jamais 0,05.
+// Réduction du seuil de négociation au mercato (0 à 0,05). Profil
+// terrain exact = 0,05, sous-poste seulement = 0,03. Le style hors
+// terrain peut ajouter un petit bonus ciblé (jeune, vétéran,
+// polyvalent, défensif ou créatif), toujours plafonné à 0,05.
 export function styleRecruitmentBonus(career, player) {
   if (!career || !career.coachStyle || !player) return 0;
   const style = findStyleTerrain(career.coachStyle.terrain);
   const alt = Array.isArray(player.alt) ? player.alt : [];
   let bonus = 0;
-  if (style.polyvalent) {
-    if (playerMatchesStyle(player, style.id)) bonus = alt.length >= 2 ? 0.05 : 0.03;
-  } else if (style.pos.includes(player.pos)) {
-    bonus = 0.05;
-  } else if (alt.some((p) => style.pos.includes(p))) {
-    bonus = 0.03;
+  if (playerMatchesStyle(player, style.id)) {
+    if (style.polyvalent) bonus = alt.length >= 2 ? 0.05 : 0.03;
+    else if (style.pos.includes(player.pos)) bonus = 0.05;
+    else bonus = 0.03;
   }
-  if (career.coachStyle.horsTerrain === "protecteur-jeunes" &&
-      player.age && player.age <= 21) {
-    bonus += 0.02;
-  }
+  const mods = coachStyleModifiers(career);
+  if (mods.youngRecruitment && player.age && player.age <= 21) bonus += mods.youngRecruitment;
+  if (mods.veteranRecruitment && player.age && player.age >= 32) bonus += mods.veteranRecruitment;
+  if (mods.versatileRecruitment && alt.length >= 2) bonus += mods.versatileRecruitment;
+  if (mods.defensiveRecruitment && [0, 1, 2, 3, 4].includes(player.pos)) bonus += mods.defensiveRecruitment;
+  if (mods.creativeRecruitment && [6, 7, 8, 9, 10, 11].includes(player.pos)) bonus += mods.creativeRecruitment;
   return clamp(bonus, 0, 0.05);
 }
 
@@ -869,7 +999,7 @@ export function computeMonthlyVotes({ career, award, periodScorers, seasonScorer
     .filter((p) => !teamKeys.has(p.key))
     .map((p) => ({
       key: p.key, name: p.name, clubId: myClubId, goals: 0, assists: 0,
-      age: p.age ?? null, pos: p.pos, shirt: p.shirt ?? null,
+      age: p.age ?? null, pos: p.pos, alt: Array.isArray(p.alt) ? p.alt : [], shirt: p.shirt ?? null,
       nat: p.nat || "", portrait: p.portrait ?? null,
     }))
     .sort((a, b) => roleRank(b.key) - roleRank(a.key) ||
@@ -1052,6 +1182,7 @@ export function applyCoachVote(career, award, teamKey, generalKey, period) {
 
   // --- Jalousie : vote répété et/ou injustifié ---
   const style = horsStyle(career);
+  const mods = coachStyleModifiers(career);
   let friction = 0;
   if (teamCandidate && teamBlock) {
     const bestScore = Math.max(...teamBlock.candidates.map(periodScore), 0);
@@ -1105,12 +1236,20 @@ export function applyCoachVote(career, award, teamKey, generalKey, period) {
         friction += 1;
       }
     }
-    if (style === "protecteur-jeunes" && teamCandidate.age &&
-        teamCandidate.age <= 21) {
-      friction -= 2;
+    if (mods.youngVoteFriction && teamCandidate.age && teamCandidate.age <= 21) {
+      friction += mods.youngVoteFriction;
       bumpRelation(vestiaire, teamKey, 1);
       messages.push(`Ton vote pour le jeune ${teamCandidate.name} fait plaisir à tout le centre de formation.`);
     }
+    const squadPlayer = (career.squad || []).find((p) => p.key === teamKey);
+    const profilePlayer = { ...teamCandidate, ...(squadPlayer || {}) };
+    if (playerMatchesStyle(profilePlayer, career.coachStyle && career.coachStyle.terrain)) {
+      const affinity = findStyleTerrain(career.coachStyle.terrain).affinity || 1;
+      // Le profil renforce la relation, mais n'excuse pas un vote
+      // répété et sportivement injustifié.
+      bumpRelation(vestiaire, teamKey, affinity);
+    }
+    if (mods.relation) bumpRelation(vestiaire, teamKey, mods.relation);
   }
 
   // --- Résultats du mois : ils apaisent ou aggravent ---
@@ -1122,10 +1261,12 @@ export function applyCoachVote(career, award, teamKey, generalKey, period) {
     else if (points <= 4) resultsDelta = 5;
     else resultsDelta = 1;
   }
-  if (style === "exigeant" && resultsDelta > 0) resultsDelta = Math.round(resultsDelta * 1.5);
-  if (style === "travailleur") resultsDelta -= 2;
-  if (style === "franc" && friction > 0) friction = Math.ceil(friction / 2);
-  if (style === "leader-silencieux" && friction > 0) friction -= 1;
+  if (mods.badResultsFactor && resultsDelta > 0) {
+    resultsDelta = Math.round(resultsDelta * mods.badResultsFactor);
+  }
+  if (mods.results) resultsDelta += mods.results;
+  if (friction > 0 && mods.frictionFactor) friction = Math.ceil(friction * mods.frictionFactor);
+  if (friction > 0 && mods.friction) friction = Math.max(0, friction + mods.friction);
   const jealousyDelta = applyJealousy(vestiaire, friction + resultsDelta);
   if (points !== null && points >= 10 && jealousyDelta < 0) {
     messages.push("Les bons résultats du mois apaisent le vestiaire : quand ça gagne, personne ne se plaint.");
@@ -1134,16 +1275,16 @@ export function applyCoachVote(career, award, teamKey, generalKey, period) {
   }
 
   // --- Fans : le chouchou ignoré ou célébré ---
-  const showmanFactor = style === "showman" ? 2 : 1;
+  const showmanFactor = mods.fansFactor || 1;
   if (vestiaire.fansFavoriteKey && teamCandidate) {
     if (teamKey === vestiaire.fansFavoriteKey) {
-      mercato.fans = clamp(mercato.fans + 2 * showmanFactor, 0, 100);
+      mercato.fans = clamp(mercato.fans + Math.round(2 * showmanFactor), 0, 100);
       messages.push("Les fans adorent : tu as voté pour leur chouchou.");
     } else {
       const chouchouRow = teamBlock.candidates.find(
         (r) => r.key === vestiaire.fansFavoriteKey);
       if (chouchouRow) {
-        mercato.fans = clamp(mercato.fans - 2 * showmanFactor, 0, 100);
+        mercato.fans = clamp(mercato.fans - Math.round(2 * showmanFactor), 0, 100);
         bumpRelation(vestiaire, vestiaire.fansFavoriteKey, -1);
         messages.push(`Les fans boudent : leur chouchou ${chouchouRow.name} n'a pas eu ton vote.`);
       }
@@ -1161,7 +1302,7 @@ export function applyCoachVote(career, award, teamKey, generalKey, period) {
   if (generalBlock && generalBlock.voix.direction &&
       generalBlock.voix.direction.key === generalKey) aligned += 1;
   if (aligned > 0) {
-    mercato.confidenceDelta += aligned === 2 ? 3 : 2;
+    mercato.confidenceDelta += (aligned === 2 ? 3 : 2) + (mods.directionAligned || 0);
     messages.push("La direction apprécie : ton vote rejoint le sien.");
   }
 
@@ -1261,8 +1402,26 @@ export function applyRoleChoices(career, choices) {
   }
 
   const style = horsStyle(career);
-  if (style === "franc" && friction > 0) friction = Math.ceil(friction / 2);
-  if (style === "travailleur" && friction > 0) friction -= 1;
+  const mods = coachStyleModifiers(career);
+  const profileKeys = [...new Set(roleNames.map((role) => next[role]).filter(Boolean))]
+    .filter((key) => playerMatchesStyle(byKey.get(key), career.coachStyle && career.coachStyle.terrain));
+  if (profileKeys.length) {
+    const affinity = findStyleTerrain(career.coachStyle && career.coachStyle.terrain).affinity || 1;
+    friction -= Math.min(2, profileKeys.length * affinity);
+    for (const key of profileKeys) bumpRelation(vestiaire, key, affinity);
+  }
+  if (captain && captain.age && captain.age < 23 &&
+      (style === "protecteur-jeunes" || style === "innovateur" || style === "disciplinaire")) {
+    friction -= 2;
+  }
+  if (!firstSetup && style === "loyal" &&
+      ((old.captainKey && next.captainKey !== old.captainKey) ||
+       (old.favoriteKey && next.favoriteKey !== old.favoriteKey))) {
+    friction += 2;
+  }
+  if (friction > 0 && mods.frictionFactor) friction = Math.ceil(friction * mods.frictionFactor);
+  if (friction > 0 && mods.friction) friction = Math.max(0, friction + mods.friction);
+  if (friction > 0 && mods.roleFriction) friction = Math.max(0, friction + mods.roleFriction);
   if (firstSetup) friction = Math.min(friction, 2); // premier réglage : delta faible
   const jealousyDelta = applyJealousy(vestiaire, Math.max(0, friction));
 
@@ -1277,15 +1436,16 @@ export function applyRoleChoices(career, choices) {
 // aggrave si le groupe est déjà tendu. Le style hors terrain module.
 export function jealousyAfterMatch(career, outcome) {
   const vestiaire = ensureVestiaire(career);
-  const style = horsStyle(career);
+  const mods = coachStyleModifiers(career);
   let delta = 0;
   if (outcome === "V") delta = vestiaire.jealousy > 0 ? -2 : 0;
   else if (outcome === "N") delta = vestiaire.jealousy >= 50 ? 1 : 0;
   else if (outcome === "D") delta = vestiaire.jealousy > 0 ? 3 : 0;
-  if (style === "travailleur" && outcome === "V") delta -= 1;
-  if (style === "leader-silencieux") delta -= 1;
-  if (style === "franc" && delta > 0) delta = Math.ceil(delta / 2);
-  if (style === "exigeant" && outcome === "D" && vestiaire.jealousy > 0) delta += 2;
+  if (outcome === "V" && mods.winJealousy) delta += mods.winJealousy;
+  if (outcome === "N" && mods.drawJealousy) delta += mods.drawJealousy;
+  if (outcome === "D" && vestiaire.jealousy > 0 && mods.lossJealousy) delta += mods.lossJealousy;
+  if (mods.afterMatchJealousy) delta += mods.afterMatchJealousy;
+  if (delta > 0 && mods.frictionFactor) delta = Math.ceil(delta * mods.frictionFactor);
   return applyJealousy(vestiaire, delta);
 }
 
