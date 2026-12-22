@@ -410,3 +410,11 @@ button.club-row { cursor: pointer; }
 @media (max-width: 400px) {
   .standing-club .crest, .standing-club img { display: none; }
 }
+
+/* Étape 9 : cérémonie du mois */
+.award-card { outline: 1px solid rgba(255, 179, 0, .45); }
+.award-title {
+  margin: 0 0 12px; font-weight: 900; letter-spacing: .4px;
+  color: var(--amber); text-transform: uppercase; font-size: .85rem;
+}
+.standing-rank { flex: none; width: 28px; text-align: center; color: var(--cyan); }

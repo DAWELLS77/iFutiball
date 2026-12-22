@@ -375,6 +375,26 @@ function europeParticipants(world, leagues, previousTables) {
   return comps;
 }
 
+// Étape 9 (rythme de Dawells) : tous les 5 matchs joués, un mois
+// passe dans le monde — matchs simulés compris. À chaque fin de mois :
+// actualisation des meilleurs buteurs et cérémonie des récompenses
+// (joueur, jeune joueur et entraîneur du mois, calculés dans app.js
+// avec la base joueurs, historique conservé dans monthlyAwards).
+export const ROUNDS_PER_MONTH = 5;
+export const MONTH_NAMES = ["Août", "Septembre", "Octobre", "Novembre",
+  "Décembre", "Janvier", "Février", "Mars", "Avril", "Mai"];
+export function monthOfRound(round) {
+  // round = journées déjà jouées. Mois 1 : journées 1-5, etc.
+  const index = Math.max(0, Math.floor((Math.max(1, round) - 1) / ROUNDS_PER_MONTH));
+  return { index, numero: index + 1,
+    nom: MONTH_NAMES[index % MONTH_NAMES.length],
+    fromRound: index * ROUNDS_PER_MONTH + 1,
+    toRound: (index + 1) * ROUNDS_PER_MONTH };
+}
+export function nextCeremonyRound(round) {
+  return (Math.floor(round / ROUNDS_PER_MONTH) + 1) * ROUNDS_PER_MONTH;
+}
+
 export function createWorld(leagues, career, options = {}) {
   const compositions = options.compositions ||
     Object.fromEntries(leagues.map((l) => [l.id, l.clubs.map((c) => c.id)]));
@@ -393,6 +413,10 @@ export function createWorld(leagues, career, options = {}) {
     internationalHistory: options.internationalHistory || [],
     nationalForm: options.nationalForm || {},
     news: [],
+    // Scores finaux de chaque journée, par ligue : dévoilés à Dawells
+    // uniquement à la fin de son match, et base des buteurs/cérémonies.
+    resultsByRound: {},
+    monthlyAwards: options.monthlyAwards || [],
     history: options.history || [],
     pendingReview: null,
     trophyAchieved: false,
@@ -1119,6 +1143,8 @@ export function advanceWorldDay(career, leagues, userResult = null) {
       for (const [h, a] of pairingsForRound(ids, round - 1)) playPair(h, a);
     }
     world.lastResults[league.id] = results;
+    if (!world.resultsByRound) world.resultsByRound = {};
+    (world.resultsByRound[round] ||= {})[league.id] = results;
   }
 
   for (const comp of world.competitions) {
@@ -1304,6 +1330,7 @@ export function applySeasonReview(career, leagues, promotedOverride = null) {
   career.season = (career.season || 1) + 1;
   career.world = createWorld(leagues, career, {
     compositions, previousTables, history, nationalForm, internationalHistory,
+    monthlyAwards: world.monthlyAwards || [],
   });
   career.world.selections = selections;
   for (const [icon, text] of movementNews.reverse()) {

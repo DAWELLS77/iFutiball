@@ -19,7 +19,9 @@ import { createWorld, advanceWorldDay, adjustWorldUserResult,
   prepareSeasonReview, applySeasonReview, standings, clubLeagueId,
   userLeaguePosition, NATIONAL_TEAMS, LEAGUE_PAIRS,
   ensureInternationalWorld, teamMorale, nextInternationalEvent,
-  internationalClashForMatch } from "./world.js";
+  internationalClashForMatch, monthOfRound, nextCeremonyRound,
+  ROUNDS_PER_MONTH } from "./world.js";
+import { ensureMonthlyAwardsData } from "./monthly.js";
 
 // Atlas logos (2,67 Mo) et portraits coachs (312 Ko) : chargés
 // PARESSEUSEMENT après le premier rendu (étape 7, retour Dawells :
@@ -558,7 +560,7 @@ function worldSummaryHtml() {
     <p style="margin:0">${scenario.icon} <strong>${esc(scenario.nom)}</strong>${
       career.scenarioId === "defi"
         ? ` · rêve : ${esc((TROPHY_TARGETS.find((t) => t.id === career.trophyTarget) || {}).label || "un trophée")}${career.world.trophyAchieved ? " — RÉUSSI 🏆" : ""}` : ""}<br>
-    Journée du monde : <strong>${career.world.round}</strong>${
+    Journée du monde : <strong>${career.world.round}</strong> · 📅 ${esc(monthOfRound(Math.max(1, career.world.round)).nom)} (mois ${monthOfRound(Math.max(1, career.world.round)).numero}) · 🎉 cérémonie dans <strong>${nextCeremonyRound(career.world.round) - career.world.round} match${nextCeremonyRound(career.world.round) - career.world.round > 1 ? "s" : ""}</strong>${
       pos ? ` · ${esc(league.nom)} : <strong>${pos.rank}e</strong> (${pos.points} pts, ${pos.wins}V ${pos.draws}N ${pos.losses}D)` : ""}</p>
     ${nextIntl ? `<p class="club-meta" style="margin:8px 0 0">🌍 Prochain rendez-vous international : <strong>${esc(nextIntl.nom)}</strong> (${esc(nextIntl.start)} → ${esc(nextIntl.end)})${nextIntl.kind === "tournoi" ? " — tes sélectionnés seront indisponibles pour tes amicaux pendant le tournoi" : " — trêve FIFA, sélectionnés indisponibles pendant la fenêtre"}.</p>` : ""}
     ${unavailable.length ? `<p class="club-meta" style="margin:8px 0 0">🚫 Indisponibles (sélection) : ${unavailable.map((pl) => `${esc(pl.name)} (${esc(pl.nat)}, jusqu'au ${esc(pl.unavailableUntilDate)})`).join(", ")}.</p>` : ""}
@@ -567,6 +569,7 @@ function worldSummaryHtml() {
     <div class="match-actions">
       <a class="btn btn-ghost btn-small" href="#/monde">Classements, coupes & Europe</a>
       <a class="btn btn-ghost btn-small" href="#/monde?selections">🌍 Sélections</a>
+      <a class="btn btn-ghost btn-small" href="#/ceremonie">🎉 Cérémonie du mois</a>
     </div>
   </section>`;
 }
@@ -1079,7 +1082,9 @@ function viewCalendar() {
   const shownPlayed = calendarShowAllPlayed ? played : played.slice(0, 40);
   app.innerHTML = `
     <h1>Mon calendrier</h1>
-    <p class="lead">Ton calendrier, rien que le tien : ajoute tes matchs et saisis les résultats quand ils sont joués.</p>
+    <p class="lead">Ton calendrier, rien que le tien : ajoute tes matchs et saisis les résultats quand ils sont joués.
+    À la fin de ton match seulement, les scores finaux des autres équipes de ton championnat se dévoilent.
+    Tous les ${ROUNDS_PER_MONTH} matchs, un mois passe : buteurs actualisés et cérémonie des récompenses.</p>
     <button class="btn btn-primary" id="add-match" type="button">➕ Ajouter un match</button>
     <h2>À venir (${upcoming.length})</h2>
     ${upcoming.length ? upcoming.map(matchCard).join("") : `<div class="card empty">Aucun match à venir.<br>Appuie sur « Ajouter un match » pour commencer.</div>`}
@@ -1254,9 +1259,16 @@ function resultSheet(match) {
       match.worldScoreFor = scoreFor;
       match.worldScoreAgainst = scoreAgainst;
     }
-    await persist(); closeSheet(); render();
-    const o = matchOutcome(match);
-    showToast(o === "V" ? "Victoire ! 🎉" : o === "N" ? "Match nul" : "Défaite… on repart au travail");
+    await persist();
+    render();
+    if (wasApplied) {
+      closeSheet();
+      showToast("Résultat corrigé ✓");
+    } else {
+      // Étape 9 : fin de match — c'est maintenant, et seulement
+      // maintenant, que les autres scores finaux se dévoilent.
+      await endMatchSheet(match);
+    }
   });
   const unplay = document.getElementById("r-unplay");
   if (unplay) unplay.addEventListener("click", async () => {
@@ -2458,9 +2470,165 @@ function selectionRecordHtml(sel) {
   </div>`;
 }
 
+
+/* ---------- Rythme mensuel & cérémonie (étape 9) ---------- */
+// Tous les 5 matchs, un mois passe (simulés compris) : buteurs
+// actualisés, joueur / jeune joueur / entraîneur du mois.
+async function ensureMonthlyAwards() {
+  if (!career || !career.world || career.world.round < ROUNDS_PER_MONTH) return 0;
+  const mod = await ensurePlayers();
+  if (!mod) return 0;
+  const added = ensureMonthlyAwardsData(career, mod);
+  if (added) await persist();
+  return added;
+}
+function monthProgressHtml() {
+  const round = career.world.round;
+  const month = monthOfRound(Math.max(1, round));
+  const next = nextCeremonyRound(round);
+  return `📅 <strong>${esc(month.nom)}</strong> · mois ${month.numero} de la saison
+    (journées ${month.fromRound}–${month.toRound}) · journée <strong>${round}</strong> ·
+    🎉 prochaine cérémonie dans <strong>${next - round} match${next - round > 1 ? "s" : ""}</strong>
+    (journée ${next})`;
+}
+function awardPlayerHtml(mod, award, entry, title, icon) {
+  if (!entry) return "";
+  const found = clubAnywhere(entry.clubId);
+  const club = found ? found.club : { nom: "", couleur: "#0066ff" };
+  const leagueId = currentLeagueOfClub(entry.clubId)?.id || award.leagueId;
+  ensurePortraitAtlas(leagueId, () => {
+    if (location.hash.startsWith("#/ceremonie")) render();
+  });
+  return `<section class="card award-card">
+    <p class="award-title">${icon} ${esc(title)}</p>
+    <div class="club-head">
+      ${playerAvatarHtml(entry, club, leagueId, 96)}
+      <div><strong style="font-size:1.25rem">${esc(entry.name)}</strong>
+      <div class="club-meta">${esc(club.nom)}${entry.age ? ` · ${entry.age} ans` : ""}${entry.nat ? ` · ${esc(entry.nat)}` : ""}<br>
+      ⚽ <strong>${entry.goals} but${entry.goals > 1 ? "s" : ""}</strong> sur le mois</div></div>
+      ${found ? dataCrestHtml(club, 56) : ""}
+    </div>
+  </section>`;
+}
+function topScorersHtml(award) {
+  if (!award || !award.topScorers.length) return "";
+  return `<section class="card club-list">
+    ${award.topScorers.map((sc, i) => {
+      const found = clubAnywhere(sc.clubId);
+      return `<div class="player-row static">
+        <span class="standing-rank"><strong>${i + 1}</strong></span>
+        ${found ? dataCrestHtml(found.club, 36) : ""}
+        <span class="club-info"><strong>${esc(sc.name)}</strong>
+        <small>${found ? esc(found.club.nom) : ""}${sc.age ? ` · ${sc.age} ans` : ""}</small></span>
+        <span class="money">${sc.goals} ⚽</span>
+      </div>`;
+    }).join("")}
+  </section>`;
+}
+async function viewCeremony() {
+  if (!career) { viewNeedCareer("🎉 Cérémonie du mois", "Tous les 5 matchs, un mois passe dans ta carrière : meilleurs buteurs actualisés et récompenses du mois."); return; }
+  ensureWorld();
+  app.innerHTML = `<h1>🎉 Cérémonie du mois</h1>
+    <section class="card empty">⏳ Préparation de la cérémonie…</section>`;
+  const mod = await ensurePlayers();
+  if (!location.hash.startsWith("#/ceremonie")) return;
+  await ensureMonthlyAwards();
+  if (!location.hash.startsWith("#/ceremonie")) return;
+  const awards = [...(career.world.monthlyAwards || [])]
+    .sort((a, b) => a.season - b.season || a.round - b.round);
+  const latest = awards[awards.length - 1];
+  const history = awards.slice(0, -1).reverse();
+  app.innerHTML = `
+    <h1>🎉 Cérémonie du mois</h1>
+    <p class="lead">${monthProgressHtml()}<br>
+    Tous les ${ROUNDS_PER_MONTH} matchs joués, un mois passe dans le monde — matchs simulés compris.
+    Le classement des buteurs de ton championnat est alors actualisé, et les récompenses du mois sont remises.</p>
+    ${latest ? `
+    <h2>🏆 ${esc(latest.monthNom)} · saison ${esc(seasonLabel({ ...career, season: latest.season }))}</h2>
+    <p class="club-meta">Championnat : ${esc(latest.leagueNom)} · cérémonie à la journée ${latest.round}</p>
+    ${awardPlayerHtml(mod, latest, latest.player, "Joueur du mois", "⭐")}
+    ${awardPlayerHtml(mod, latest, latest.young, "Jeune joueur du mois (21 ans et moins)", "🌱")}
+    ${latest.coach ? `<section class="card award-card">
+      <p class="award-title">🧠 Entraîneur du mois</p>
+      <div class="club-head">
+        ${latest.coach.coachId && findCoach(latest.coach.coachId)
+          ? coachAvatarHtml(findCoach(latest.coach.coachId), 96) : ""}
+        <div><strong style="font-size:1.25rem">${esc(latest.coach.coachNom)}</strong>
+        <div class="club-meta">${esc(clubNameById(latest.coach.clubId))}<br>
+        ${latest.coach.points} pts sur le mois · ${latest.coach.wins} victoire${latest.coach.wins > 1 ? "s" : ""} ·
+        ${latest.coach.gf} buts marqués, ${latest.coach.ga} encaissés</div></div>
+        ${clubAnywhere(latest.coach.clubId) ? dataCrestHtml(clubAnywhere(latest.coach.clubId).club, 56) : ""}
+      </div>
+    </section>` : ""}
+    <h2>⚽ Meilleurs buteurs — actualisé à la journée ${latest.round}</h2>
+    ${topScorersHtml(latest)}
+    <p class="club-meta">Prochaine actualisation à la journée ${nextCeremonyRound(career.world.round)},
+    à la fin de ton ${nextCeremonyRound(career.world.round) - career.world.round}e prochain match.</p>`
+    : `<section class="card empty">Pas encore de cérémonie : la première aura lieu à la journée
+       ${ROUNDS_PER_MONTH}, après ton ${ROUNDS_PER_MONTH}e match. Encore
+       <strong>${ROUNDS_PER_MONTH - career.world.round} match${ROUNDS_PER_MONTH - career.world.round > 1 ? "s" : ""}</strong> à jouer.</section>`}
+    ${history.length ? `<h2>🏛️ Lauréats des mois passés</h2>
+    <section class="card">${history.map((a) => `
+      <p style="margin:8px 0"><strong>${esc(a.monthNom)}</strong>
+      <small class="club-meta">saison ${esc(seasonLabel({ ...career, season: a.season }))} · journée ${a.round}</small><br>
+      ⭐ ${a.player ? `${esc(a.player.name)} (${a.player.goals} ⚽)` : "—"} ·
+      🌱 ${a.young ? esc(a.young.name) : "—"} ·
+      🧠 ${a.coach ? esc(a.coach.coachNom) : "—"}</p>`).join("")}
+    </section>` : ""}
+    <div class="match-actions">
+      <a class="btn btn-ghost btn-small" href="#/calendrier">📅 Mon calendrier</a>
+      <a class="btn btn-ghost btn-small" href="#/monde">🌍 Monde vivant</a>
+    </div>`;
+}
+// Fin de match : ton score, puis les scores finaux des autres
+// équipes de ton championnat — dévoilés uniquement maintenant.
+async function endMatchSheet(match) {
+  ensureWorld();
+  const world = career.world;
+  const added = await ensureMonthlyAwards();
+  const myLeagueId = career.club.clubId
+    ? clubLeagueId(world, career.club.clubId) : null;
+  const results = myLeagueId ? (world.lastResults[myLeagueId] || []) : [];
+  const others = results.filter((m) => !m.mine);
+  const pos = userLeaguePosition(career, LEAGUES);
+  const ceremonyDue = world.round > 0 && world.round % ROUNDS_PER_MONTH === 0;
+  const o = matchOutcome(match);
+  openSheet("🏁 Fin du match", `
+    <p class="lead" style="text-align:center;font-size:1.15rem">
+      <strong>${esc(career.club.name)} ${match.scoreFor}–${match.scoreAgainst} ${esc(match.opponent)}</strong><br>
+      ${o === "V" ? "Victoire ! 🎉" : o === "N" ? "Match nul" : "Défaite… on repart au travail"}
+      ${match.scorers ? `<br>⚽ ${esc(match.scorers)}` : ""}</p>
+    <p class="club-meta" style="text-align:center">${monthProgressHtml()}
+      ${pos ? `<br>📊 Tu es <strong>${pos.rank}e</strong> de ton championnat (${pos.points} pts)` : ""}</p>
+    ${others.length ? `<h3>📋 Les autres scores finaux de la journée ${world.round}</h3>
+    <section class="card club-list">
+      ${others.map((m) => `<div class="player-row static">
+        <span class="club-info"><strong>${esc(clubNameById(m.h))}</strong></span>
+        <span class="money">${m.hg}–${m.ag}</span>
+        <span class="club-info" style="text-align:right"><strong>${esc(clubNameById(m.a))}</strong></span>
+      </div>`).join("")}
+    </section>
+    <p class="club-meta">Scores finaux uniquement, dévoilés à la fin de ton match — comme dans My League, mais en mieux.</p>`
+    : `<p class="club-meta">Pas d'autres résultats à dévoiler pour cette journée.</p>`}
+    ${ceremonyDue ? `<p class="lead">🎉 <strong>Un mois vient de passer !</strong>
+      Buteurs actualisés, joueur, jeune joueur et entraîneur du mois t'attendent.</p>
+      <a class="btn btn-primary" href="#/ceremonie" id="end-ceremony">🎉 Voir la cérémonie du mois</a>` : ""}
+    <a class="btn btn-ghost" href="#/monde" id="end-world">🌍 Classements et monde vivant</a>
+    <button class="btn btn-ghost" id="end-close" type="button">Retour au calendrier</button>`);
+  document.getElementById("end-close").addEventListener("click", closeSheet);
+  for (const id of ["end-ceremony", "end-world"]) {
+    const link = document.getElementById(id);
+    if (link) link.addEventListener("click", closeSheet);
+  }
+  void added;
+}
+
 function viewWorld(param) {
   if (!career) { viewNeedCareer("🌍 Monde vivant", "Classements, coupes, Europe et sélections simulées en même temps que ta saison : tout démarre avec ta carrière."); return; }
   ensureWorld();
+  ensureMonthlyAwards().then((added) => {
+    if (added && location.hash.startsWith("#/monde")) render();
+  });
   const world = career.world;
   if (!worldFilter.leagueId) {
     worldFilter.leagueId = (career.club.clubId && clubLeagueId(world, career.club.clubId)) || LEAGUES[0].id;
@@ -2478,8 +2646,9 @@ function viewWorld(param) {
   const showSelections = param === "selections";
   app.innerHTML = `
     <h1>🌍 Monde vivant</h1>
-    <p class="lead">Saison ${esc(seasonLabel(career))} · journée du monde <strong>${world.round}</strong>.
-    Chaque résultat que tu saisis fait jouer tous les championnats en même temps.
+    <p class="lead">Saison ${esc(seasonLabel(career))} · journée du monde <strong>${world.round}</strong> · ${monthProgressHtml()}.
+    Chaque résultat que tu saisis à la fin de ton match fait jouer tous les championnats en même temps,
+    et c'est seulement là que leurs scores finaux se dévoilent.
     Les coupes et l'Europe sont simulées selon la force et la forme : tu n'as aucun pouvoir dessus.</p>
     ${worldSummaryHtml()}
     <h2>📊 Classements</h2>
@@ -2503,9 +2672,22 @@ function viewWorld(param) {
           <span class="form-mini">${[...r.form].map((o) => `<i class="badge badge-${o}">${o}</i>`).join("")}</span>
         </div>`).join("")}
       </div>
-      ${last.length ? `<h3>Dernière journée simulée</h3>
+      ${last.length ? `<h3>Scores finaux de la journée ${world.round} (dévoilés à la fin de ton match)</h3>
         ${last.map((m) => `<p class="club-meta" style="margin:4px 0">${esc(clubNameById(m.h))} <strong>${m.hg}–${m.ag}</strong> ${esc(clubNameById(m.a))}${m.mine ? " · ton résultat saisi" : ""}</p>`).join("")}` : `<p class="club-meta">Aucune journée jouée : saisis ton premier résultat pour lancer le monde.</p>`}
     </section>
+    ${(() => {
+      const awards = [...(world.monthlyAwards || [])]
+        .filter((a) => a.season === career.season)
+        .sort((a, b) => a.round - b.round);
+      const latest = awards[awards.length - 1];
+      return `<h2>⚽ Meilleurs buteurs de ton championnat</h2>
+      ${latest ? `<p class="club-meta">Actualisé à la journée ${latest.round} (${esc(latest.monthNom)}) ·
+        prochaine actualisation à la journée ${nextCeremonyRound(world.round)}.</p>
+        ${topScorersHtml(latest)}`
+      : `<section class="card empty">Premier classement des buteurs à la journée ${ROUNDS_PER_MONTH},
+         à la cérémonie du premier mois. Encore ${Math.max(0, ROUNDS_PER_MONTH - world.round)} match(s) à jouer.</section>`}
+      <div class="match-actions"><a class="btn btn-ghost btn-small" href="#/ceremonie">🎉 Cérémonie du mois et lauréats</a></div>`;
+    })()}
     <h2>🏆 Coupes & Europe simulées</h2>
     <div class="field"><label for="world-comp">Compétition</label>
       <select id="world-comp">
@@ -2716,6 +2898,7 @@ const routes = {
   joueurs: viewPlayers,
   mercato: viewMercato,
   monde: viewWorld,
+  ceremonie: viewCeremony,
   "bilan-saison": viewSeasonReview,
   "mon-effectif": viewMySquad,
   effectif: viewSquad,

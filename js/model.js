@@ -457,7 +457,7 @@ export function normalizeCareer(raw) {
     // Import abîmé : garantir les tableaux/objets lus par les écrans.
     for (const k of ["competitions", "selections", "news", "history",
                      "internationalWindows", "internationalCompetitions",
-                     "internationalHistory"]) {
+                     "internationalHistory", "monthlyAwards"]) {
       if (!Array.isArray(career.world[k])) career.world[k] = [];
     }
     if (!career.world.lastResults || typeof career.world.lastResults !== "object") {
@@ -465,6 +465,10 @@ export function normalizeCareer(raw) {
     }
     if (!career.world.nationalForm || typeof career.world.nationalForm !== "object") {
       career.world.nationalForm = {};
+    }
+    if (!career.world.resultsByRound ||
+        typeof career.world.resultsByRound !== "object") {
+      career.world.resultsByRound = {};
     }
     if (!Number.isInteger(career.world.round) || career.world.round < 0) {
       career.world.round = 0;

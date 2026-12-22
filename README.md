@@ -127,3 +127,15 @@ collection complet, moteur de match, connexion Google.
 
 PWA installable, HTML/CSS/JS vanilla, aucune dépendance externe.
 Site : https://dawells77.github.io/iFutiball/
+
+**Rythme mensuel (étape 9, demande de Dawells)** : à la fin de son match
+dans eFootball, Dawells saisit le score final (buteurs optionnels) ; c'est
+seulement là que les scores finaux des autres équipes de son championnat
+se dévoilent, dans l'écran « Fin du match ». Tous les 5 matchs joués, un
+mois passe dans le monde, matchs simulés compris : le classement des
+meilleurs buteurs de son championnat est actualisé et une cérémonie
+remet les récompenses du mois (joueur, jeune joueur de 21 ans et moins,
+entraîneur du mois), avec historique des lauréats conservé. Les buteurs
+des matchs simulés sont attribués de façon déterministe aux vrais
+joueurs des effectifs, pondérés par poste ; les buts de Dawells viennent
+de ses buteurs saisis quand il les écrit.
