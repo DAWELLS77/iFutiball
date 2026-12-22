@@ -223,3 +223,14 @@ button.club-row { cursor: pointer; }
 .stars { color: var(--amber); white-space: nowrap; font-size: .9rem; letter-spacing: 1px; }
 .club-results { margin-top: 6px; }
 .club-results:empty { margin-top: 0; }
+
+/* Étape 3 : entraîneurs et missions */
+.coach-home { margin: 14px 0 4px; }
+.coach-avatar { border-radius: 16px; font-size: 1rem; }
+.coach-row { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid rgba(255,255,255,.08); }
+.coach-row:first-of-type { border-top: 0; }
+.confidence { height: 12px; border-radius: 999px; background: rgba(255,255,255,.10); overflow: hidden; margin-top: 10px; }
+.confidence-bar { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #00c2ff, #00ff9d); transition: width .4s ease; }
+.mission-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.mission-accomplie { outline: 1px solid rgba(0,255,157,.45); }
+.mission-echouee { opacity: .75; }

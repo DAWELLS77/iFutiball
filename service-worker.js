@@ -1,5 +1,5 @@
 // iFutiball — service worker. Bump CACHE_VERSION à chaque publication.
-const CACHE_VERSION = "ifutiball-v2";
+const CACHE_VERSION = "ifutiball-v3";
 
 // Critiques : si l'un échoue, l'installation du SW est abandonnée proprement.
 const CRITICAL = ["./", "index.html", "manifest.webmanifest"];
@@ -10,6 +10,7 @@ const OPTIONAL = [
   "js/model.js",
   "js/store.js",
   "js/data-leagues.js",
+  "js/data-coaches.js",
   "icons/icon-192.png",
   "icons/icon-512.png",
   "icons/icon-maskable-512.png",

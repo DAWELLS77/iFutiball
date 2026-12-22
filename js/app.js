@@ -4,7 +4,9 @@ import {
   CLUB_COLORS, CLUB_SUGGESTIONS, DIFFICULTIES,
   createCareer, createMatch, computeStats, matchOutcome,
   nextMatch, seasonLabel, sortMatches, initialsFromName,
+  evaluateMissions, missionLabel, renewMissions,
 } from "./model.js";
+import { PATHS, COACHES, findPath, findCoach, coachesByPath, searchCoaches, playstyleLabel } from "./data-coaches.js";
 import { loadCareer, saveCareer, deleteCareer, exportCareerJson, parseImportedCareer } from "./store.js";
 import { LEAGUES, findLeague, findClub, searchClubs, starsLabel, totalClubs } from "./data-leagues.js";
 
@@ -65,6 +67,34 @@ function careerLeagueLabel() {
   return found ? `${found.league.nom} · ${found.league.pays}` : "";
 }
 
+function coachAvatarHtml(coach, size) {
+  const style = `background:linear-gradient(150deg, ${coach.couleur}, #05070d 170%)${size ? `;width:${size}px;height:${size}px` : ""}`;
+  return `<div class="crest coach-avatar" style="${style}" aria-hidden="true">${esc(initialsFromName(coach.nom))}</div>`;
+}
+function coachCardHtml(coach) {
+  const path = career && career.pathId ? findPath(career.pathId) : findPath(coach.parcours[0]);
+  return `<div class="club-head">
+    ${coachAvatarHtml(coach)}
+    <div>
+      <strong>${esc(coach.nom)}</strong>
+      <div class="club-meta">${path ? `${path.icon} ${esc(path.nom)} · ` : ""}${esc(coach.nationalite)}<br>
+      🔒 Formation ${esc(coach.formation)} · ${coach.styles.map((st) => esc(playstyleLabel(st))).join(" · ")}</div>
+    </div>
+  </div>`;
+}
+function missionsSummaryHtml() {
+  if (!career || !career.missions) return "";
+  const ev = evaluateMissions(career);
+  const done = ev.missions.filter((m) => m.status === "accomplie").length;
+  return `<section class="card">
+    <h2 style="margin-top:0">🎯 Missions de la direction</h2>
+    <div class="confidence"><div class="confidence-bar" style="width:${ev.confidence}%"></div></div>
+    <p class="club-meta" style="margin:8px 0 0">Confiance de la direction : <strong>${ev.confidence} %</strong> ·
+    ${done}/${ev.missions.length} mission${done > 1 ? "s" : ""} accomplie${done > 1 ? "s" : ""}</p>
+    <div class="match-actions"><a class="btn btn-ghost btn-small" href="#/missions">Voir mes missions</a></div>
+  </section>`;
+}
+
 function outcomeBadge(match) {
   const o = matchOutcome(match);
   return o ? `<span class="badge badge-${o}" aria-label="${o === "V" ? "Victoire" : o === "N" ? "Nul" : "Défaite"}">${o}</span>` : "";
@@ -118,6 +148,7 @@ function viewHome() {
         Tout est sauvegardé automatiquement sur ton téléphone.</p>
         <a class="btn btn-primary" href="#/nouvelle">⚽ Nouvelle carrière</a>
         <a class="btn btn-ghost" href="#/ligues">🏆 Voir les ligues eFootball</a>
+        <a class="btn btn-ghost" href="#/entraineurs">🧠 Voir les entraîneurs</a>
         <button class="btn btn-ghost" id="home-import" type="button">Importer une carrière</button>
       </section>`;
     document.getElementById("home-import").addEventListener("click", () => importCareerFlow());
@@ -135,6 +166,7 @@ function viewHome() {
           Saison ${esc(seasonLabel(career))} · Difficulté ${esc(career.difficulty)}${careerLeagueLabel() ? `<br>🏆 ${esc(careerLeagueLabel())}` : ""}</div>
         </div>
       </div>
+      ${career.coachId && findCoach(career.coachId) ? `<div class="coach-home">${coachCardHtml(findCoach(career.coachId))}</div>` : ""}
       ${statsRow(stats)}
       ${stats.form.length ? `<p style="margin:16px 0 0">Forme : <span class="form-badges" style="display:inline-flex;vertical-align:middle">${stats.form.map((o) => `<span class="badge badge-${o}">${o}</span>`).join("")}</span></p>` : ""}
     </section>
@@ -149,7 +181,10 @@ function viewHome() {
       : `<p class="lead" style="margin:0">Aucun match à venir. Ajoute ton prochain match à ton calendrier.</p>
          <div class="match-actions"><a class="btn btn-primary" href="#/calendrier">📅 Ajouter un match</a></div>`}
     </section>
+    ${missionsSummaryHtml()}
     <a class="btn btn-primary" href="#/calendrier">▶️ Continuer</a>
+    <a class="btn btn-ghost" href="#/missions">🎯 Missions de la direction</a>
+    <a class="btn btn-ghost" href="#/entraineurs">🧠 Entraîneurs eFootball</a>
     <a class="btn btn-ghost" href="#/ligues">🏆 Ligues eFootball</a>
     <a class="btn btn-ghost" href="#/stats">📊 Statistiques</a>`;
   const btn = document.getElementById("home-result");
@@ -207,6 +242,21 @@ function viewCreate() {
         </div>
       </div>
       <div class="field">
+        <label for="f-path">Ton parcours d'entraîneur</label>
+        <select id="f-path">
+          <option value="">✏️ Manager libre (toutes formations et styles)</option>
+          ${PATHS.map((pp) => `<option value="${pp.id}">${pp.icon} ${esc(pp.nom)}</option>`).join("")}
+        </select>
+        <div class="hint" id="f-path-info">La direction te donnera des missions de saison selon ton parcours : un génie absolu reçoit des missions plus dures qu'un ancien du staff.</div>
+      </div>
+      <div class="field" id="f-coach-field" hidden>
+        <label for="f-coach-search">Chercher un entraîneur du jeu</label>
+        <input id="f-coach-search" type="search" placeholder="Ex. Guardiola, Xabi, Mourinho…">
+        <label for="f-coach" style="margin-top:10px">Entraîneur (formation et style verrouillés)</label>
+        <select id="f-coach"></select>
+        <div class="hint" id="f-coach-info"></div>
+      </div>
+      <div class="field">
         <label>Difficulté</label>
         <div class="segmented" id="f-difficulty">
           ${DIFFICULTIES.map((d) => `<button type="button" data-difficulty="${d}" aria-pressed="${d === difficulty}">${d}</button>`).join("")}
@@ -224,6 +274,45 @@ function viewCreate() {
       </div>
       <button class="btn btn-primary" type="submit">🚀 Créer ma carrière</button>
     </form>`;
+  let pathId = "";
+  let coachId = null;
+  const pathSelect = document.getElementById("f-path");
+  const coachField = document.getElementById("f-coach-field");
+  const coachSelect = document.getElementById("f-coach");
+  const coachSearch = document.getElementById("f-coach-search");
+  const fillCoaches = () => {
+    if (!pathId) { coachField.hidden = true; coachId = null; return; }
+    coachField.hidden = false;
+    const q = coachSearch.value.trim();
+    let list = coachesByPath(pathId);
+    if (q) {
+      const found = searchCoaches(q, 60).map((c) => c.id);
+      list = list.filter((c) => found.includes(c.id));
+    }
+    coachSelect.innerHTML = list.length
+      ? list.map((c) => `<option value="${c.id}">${esc(c.nom)} — ${esc(c.formation)} · ${c.styles.map((st) => esc(playstyleLabel(st))).join("/")}</option>`).join("")
+      : `<option value="">Aucun entraîneur trouvé dans ce parcours</option>`;
+    if (!list.some((c) => c.id === coachId)) coachId = list.length ? list[0].id : null;
+    coachSelect.value = coachId || "";
+    const coach = findCoach(coachId);
+    document.getElementById("f-coach-info").textContent = coach
+      ? `${coach.resume} Formation verrouillée : ${coach.formation}. Styles du jeu : ${coach.styles.map(playstyleLabel).join(", ")}.`
+      : "";
+    const managerInput = document.getElementById("f-manager");
+    if (coach && (!managerInput.value.trim() || COACHES.some((c) => c.nom === managerInput.value.trim()))) {
+      managerInput.value = coach.nom;
+    }
+  };
+  pathSelect.addEventListener("change", () => {
+    pathId = pathSelect.value;
+    const path = findPath(pathId);
+    document.getElementById("f-path-info").textContent = path
+      ? path.desc
+      : "La direction te donnera des missions de saison selon ton parcours : un génie absolu reçoit des missions plus dures qu'un ancien du staff.";
+    fillCoaches();
+  });
+  coachSearch.addEventListener("input", fillCoaches);
+  coachSelect.addEventListener("change", () => { coachId = coachSelect.value || null; fillCoaches(); });
   const clubInput = document.getElementById("f-club");
   const leagueSelect = document.getElementById("f-league");
   const clubSelect = document.getElementById("f-club-select");
@@ -283,10 +372,15 @@ function viewCreate() {
     }));
   document.getElementById("create-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const coach = pathId ? findCoach(coachId) : null;
     const base = {
       manager: document.getElementById("f-manager").value,
       difficulty,
       seasonStartYear: Number(document.getElementById("f-season").value),
+      pathId: pathId || null,
+      coachId: coach ? coach.id : null,
+      formation: coach ? coach.formation : null,
+      playstyle: coach ? coach.styles[0] : null,
     };
     if (mode === "efootball") {
       const found = currentDataClub();
@@ -622,6 +716,101 @@ function importCareerFlow() {
   input.click();
 }
 
+function viewCoaches() {
+  app.innerHTML = `
+    <h1>Entraîneurs eFootball</h1>
+    <p class="lead">${COACHES.length} entraîneurs réellement présents dans le jeu, classés selon leur vrai parcours.
+    Un entraîneur peut apparaître dans deux parcours. Choisir un entraîneur verrouille sa formation et son style.
+    Les légendes sans carte entraîneur dans le jeu (Ancelotti, Simeone, Zidane…) ne sont pas là : pas de faux noms.</p>
+    <div class="field"><input id="coach-q" type="search" placeholder="🔎 Chercher un entraîneur…" aria-label="Chercher un entraîneur"></div>
+    <div id="coach-list"></div>`;
+  const listEl = document.getElementById("coach-list");
+  const renderList = (q) => {
+    const allowed = q ? new Set(searchCoaches(q, 100).map((c) => c.id)) : null;
+    listEl.innerHTML = PATHS.map((path) => {
+      const coaches = coachesByPath(path.id).filter((c) => !allowed || allowed.has(c.id));
+      if (!coaches.length) return "";
+      return `<section class="card">
+        <h2 style="margin-top:0">${path.icon} ${esc(path.nom)} <small>(${coaches.length})</small></h2>
+        <p class="club-meta">${esc(path.desc)}</p>
+        ${coaches.map((c) => `<article class="coach-row">
+          ${coachAvatarHtml(c, 52)}
+          <div>
+            <strong>${esc(c.nom)}</strong> <span class="club-meta">${esc(c.nationalite)} · ${esc(c.statut)}</span>
+            <div class="club-meta">🔒 ${esc(c.formation)} · ${c.styles.map((st) => esc(playstyleLabel(st))).join(" · ")}</div>
+            <div class="club-meta">${esc(c.resume)}</div>
+          </div>
+        </article>`).join("")}
+      </section>`;
+    }).join("") || `<section class="card"><p class="lead" style="margin:0">Aucun entraîneur trouvé.</p></section>`;
+  };
+  renderList("");
+  document.getElementById("coach-q").addEventListener("input", (e) => renderList(e.target.value.trim()));
+}
+
+function viewMissions() {
+  if (!career) { location.hash = "#/accueil"; return; }
+  const ev = evaluateMissions(career);
+  const coach = career.coachId ? findCoach(career.coachId) : null;
+  const path = career.pathId ? findPath(career.pathId) : null;
+  app.innerHTML = `
+    <h1>🎯 Missions de la direction</h1>
+    <p class="lead">La direction de ${esc(career.club.name)} te fixe des objectifs sur tes ${20} premiers matchs joués.
+    ${path ? `Parcours : ${path.icon} ${esc(path.nom)}.` : "Manager libre."}
+    ${coach ? `Entraîneur : ${esc(coach.nom)} (🔒 ${esc(coach.formation)} · ${coach.styles.map((st) => esc(playstyleLabel(st))).join(" · ")}).` : ""}</p>
+    <section class="card">
+      <h2 style="margin-top:0">Confiance de la direction : ${ev.confidence} %</h2>
+      <div class="confidence"><div class="confidence-bar" style="width:${ev.confidence}%"></div></div>
+      <p class="club-meta" style="margin:8px 0 0">Chaque mission accomplie : +12 %. Chaque mission échouée : −10 %.
+      Progression calculée automatiquement depuis tes résultats saisis (${ev.played} match${ev.played > 1 ? "s" : ""} joué${ev.played > 1 ? "s" : ""}).</p>
+    </section>
+    ${ev.missions.map((m) => `<section class="card mission mission-${m.status}">
+      <div class="mission-top"><strong>${esc(m.label)}</strong>
+      <span class="badge ${m.status === "accomplie" ? "badge-V" : m.status === "echouee" ? "badge-D" : "badge-N"}">${m.status === "accomplie" ? "Accomplie ✓" : m.status === "echouee" ? "Échouée" : "En cours"}</span></div>
+      <div class="confidence"><div class="confidence-bar" style="width:${Math.min(100, Math.round((m.progress / m.target) * 100))}%"></div></div>
+      <p class="club-meta" style="margin:8px 0 0">Progression : ${m.progress} / ${m.target}</p>
+    </section>`).join("")}
+    ${!career.coachId ? `<section class="card">
+      <h2 style="margin-top:0">🧠 Choisir ton parcours et ton entraîneur</h2>
+      <p class="club-meta">Ta carrière date d'avant l'étape 3 : tu peux ajouter un entraîneur du jeu maintenant.
+      Ses missions remplaceront les missions actuelles, adaptées à son parcours.</p>
+      <div class="field"><label for="m-path">Parcours</label>
+        <select id="m-path">${PATHS.map((pp) => `<option value="${pp.id}">${pp.icon} ${esc(pp.nom)}</option>`).join("")}</select></div>
+      <div class="field"><label for="m-coach">Entraîneur</label><select id="m-coach"></select>
+      <div class="hint" id="m-coach-info"></div></div>
+      <button class="btn btn-primary" id="m-apply" type="button">Valider cet entraîneur</button>
+    </section>` : ""}
+    <button class="btn btn-ghost" id="m-renew" type="button">🔄 Nouvelles missions de la direction</button>`;
+  document.getElementById("m-renew").addEventListener("click", () => confirmSheet(
+    "Nouvelles missions ?",
+    "La direction te donnera de nouvelles missions, adaptées à ton parcours et à ta difficulté. Les missions actuelles seront remplacées.",
+    async () => { renewMissions(career); await persist(); closeSheet(); render(); showToast("Nouvelles missions reçues 🎯"); }
+  ));
+  const mPath = document.getElementById("m-path");
+  if (mPath) {
+    const mCoach = document.getElementById("m-coach");
+    const fill = () => {
+      const list = coachesByPath(mPath.value);
+      mCoach.innerHTML = list.map((c) => `<option value="${c.id}">${esc(c.nom)} — ${esc(c.formation)} · ${c.styles.map((st) => esc(playstyleLabel(st))).join("/")}</option>`).join("");
+      const coach = findCoach(mCoach.value);
+      document.getElementById("m-coach-info").textContent = coach ? coach.resume : "";
+    };
+    mPath.addEventListener("change", fill);
+    mCoach.addEventListener("change", fill);
+    fill();
+    document.getElementById("m-apply").addEventListener("click", async () => {
+      const coach = findCoach(mCoach.value);
+      if (!coach) return;
+      Object.assign(career, { pathId: mPath.value, coachId: coach.id,
+        formation: coach.formation, playstyle: coach.styles[0], manager: coach.nom });
+      renewMissions(career);
+      await persist();
+      showToast(`${coach.nom} prend l'équipe 🧠`);
+      render();
+    });
+  }
+}
+
 function viewSettings() {
   app.innerHTML = `
     <h1>Réglages</h1>
@@ -649,7 +838,7 @@ function viewSettings() {
       <small>Efface définitivement ${esc(career.club.name)} et tout son calendrier de cet appareil.</small>
       <button class="btn btn-danger" id="s-delete" type="button">🗑️ Supprimer la carrière</button>
     </section>` : ""}
-    <p class="lead" style="text-align:center">iFutiball — Master League · Étape 2</p>`;
+    <p class="lead" style="text-align:center">iFutiball — Master League · Étape 3</p>`;
   const exp = document.getElementById("s-export");
   if (exp) exp.addEventListener("click", () => {
     const blob = new Blob([exportCareerJson(career)], { type: "application/json" });
@@ -682,6 +871,8 @@ const routes = {
   nouvelle: viewCreate,
   calendrier: viewCalendar,
   ligues: viewLeagues,
+  entraineurs: viewCoaches,
+  missions: viewMissions,
   stats: viewStats,
   reglages: viewSettings,
 };

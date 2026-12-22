@@ -3,7 +3,41 @@
 // Les étapes suivantes (joueurs, effectif, moteur de match) s'ajouteront ici
 // sans casser les sauvegardes : schemaVersion + migrations.
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
+
+// Étape 3 : parcours de l'entraîneur (choisi à la création de carrière).
+// Le génie absolu reçoit les missions les plus dures, l'ancien du staff
+// les plus douces : c'est le facteur d'exigence de la direction.
+export const PATH_IDS = ["legende", "pro", "staff", "genie"];
+export const PATH_MISSION_FACTOR = { legende: 1.15, pro: 1, staff: 0.8, genie: 1.35 };
+const DIFFICULTY_FACTOR = { Amateur: 0.8, Pro: 1, "Légende": 1.2 };
+
+// Missions de saison données par la direction. Horizon : 20 matchs joués.
+export const MISSION_HORIZON = 20;
+const MISSION_TEMPLATES = [
+  { type: "wins", icon: "🏆", label: (t) => `Gagner ${t} matchs`, base: 8 },
+  { type: "points", icon: "📈", label: (t) => `Prendre ${t} points`, base: 25 },
+  { type: "goals", icon: "⚽", label: (t) => `Marquer ${t} buts`, base: 20 },
+  { type: "winStreak", icon: "🔥", label: (t) => `Enchaîner ${t} victoires de suite`, base: 3 },
+  { type: "cleanSheets", icon: "🧱", label: (t) => `Garder ${t} fois ta cage inviolée`, base: 5 },
+  { type: "unbeatenStreak", icon: "🛡️", label: (t) => `Rester ${t} matchs sans perdre`, base: 5 },
+];
+
+export function generateMissions(pathId, difficulty, season) {
+  const factor = (PATH_MISSION_FACTOR[pathId] || 1) * (DIFFICULTY_FACTOR[difficulty] || 1);
+  return MISSION_TEMPLATES.map((tpl) => ({
+    id: `s${season || 1}-${tpl.type}`,
+    type: tpl.type,
+    icon: tpl.icon,
+    target: Math.max(2, Math.round(tpl.base * factor)),
+    season: season || 1,
+  }));
+}
+
+export function missionLabel(mission) {
+  const tpl = MISSION_TEMPLATES.find((t) => t.type === mission.type);
+  return tpl ? tpl.label(mission.target) : mission.type;
+}
 
 export const DIFFICULTIES = ["Amateur", "Pro", "Légende"];
 
@@ -47,7 +81,7 @@ export function initialsFromName(name) {
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
-export function createCareer({ manager, clubName, color, difficulty, seasonStartYear, leagueId, clubId }) {
+export function createCareer({ manager, clubName, color, difficulty, seasonStartYear, leagueId, clubId, pathId, coachId, formation, playstyle }) {
   const now = new Date().toISOString();
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -67,6 +101,15 @@ export function createCareer({ manager, clubName, color, difficulty, seasonStart
     difficulty: DIFFICULTIES.includes(difficulty) ? difficulty : "Pro",
     seasonStartYear: Number.isInteger(seasonStartYear) ? seasonStartYear : 2026,
     season: 1,
+    // Étape 3 : parcours + entraîneur eFootball (optionnels ; null =
+    // manager libre, comportement des étapes 1-2). Formation et style
+    // sont ceux de l'entraîneur choisi, verrouillés.
+    pathId: PATH_IDS.includes(pathId) ? pathId : null,
+    coachId: typeof coachId === "string" && coachId ? coachId : null,
+    formation: typeof formation === "string" && formation ? formation : null,
+    playstyle: typeof playstyle === "string" && playstyle ? playstyle : null,
+    // Missions de la direction pour la saison en cours.
+    missions: generateMissions(pathId, difficulty, 1),
     matches: [],
     // Réservé aux étapes suivantes (base joueurs, effectif, finances…) :
     squad: [],
@@ -158,6 +201,57 @@ export function computeStats(career) {
   return stats;
 }
 
+// Progression des missions, calculée depuis les résultats saisis.
+// État : "accomplie" si l'objectif est atteint, "echouee" si l'horizon
+// de 20 matchs joués est dépassé sans l'atteindre, sinon "en-cours".
+// La confiance de la direction part de 50 % : +12 par mission accomplie,
+// -10 par mission échouée, bornée entre 0 et 100.
+export function evaluateMissions(career) {
+  const stats = computeStats(career);
+  const played = career.matches.filter((m) => m.played);
+  const chrono = [...played].sort((a, b) =>
+    String(a.date || "9999").localeCompare(String(b.date || "9999"))
+  );
+  let bestWinStreak = 0, curWin = 0, bestUnbeaten = 0, curUnbeaten = 0, cleanSheets = 0;
+  for (const m of chrono) {
+    const o = matchOutcome(m);
+    curWin = o === "V" ? curWin + 1 : 0;
+    curUnbeaten = o === "D" ? 0 : curUnbeaten + 1;
+    bestWinStreak = Math.max(bestWinStreak, curWin);
+    bestUnbeaten = Math.max(bestUnbeaten, curUnbeaten);
+    if ((m.scoreAgainst || 0) === 0) cleanSheets++;
+  }
+  const progressByType = {
+    wins: stats.wins,
+    points: stats.points,
+    goals: stats.goalsFor,
+    winStreak: bestWinStreak,
+    cleanSheets,
+    unbeatenStreak: bestUnbeaten,
+  };
+  const missions = (career.missions || []).map((mission) => {
+    const progress = progressByType[mission.type] || 0;
+    const status = progress >= mission.target
+      ? "accomplie"
+      : stats.played >= MISSION_HORIZON
+        ? "echouee"
+        : "en-cours";
+    return { ...mission, label: missionLabel(mission), progress, status };
+  });
+  const done = missions.filter((m) => m.status === "accomplie").length;
+  const failed = missions.filter((m) => m.status === "echouee").length;
+  const confidence = Math.max(0, Math.min(100, 50 + done * 12 - failed * 10));
+  return { missions, done, failed, total: missions.length, confidence, played: stats.played };
+}
+
+// Nouvelle série de missions (nouvelle saison de missions) : la direction
+// redonne des objectifs adaptés au parcours et à la difficulté.
+export function renewMissions(career) {
+  const nextSeason = Math.max(1, ...((career.missions || []).map((m) => m.season || 1))) + 1;
+  career.missions = generateMissions(career.pathId, career.difficulty, nextSeason);
+  return career.missions;
+}
+
 // Validation douce d'une carrière importée / relue depuis le stockage.
 export function normalizeCareer(raw) {
   if (!raw || typeof raw !== "object") return null;
@@ -170,6 +264,10 @@ export function normalizeCareer(raw) {
     seasonStartYear: raw.seasonStartYear,
     leagueId: raw.club.leagueId,
     clubId: raw.club.clubId,
+    pathId: raw.pathId,
+    coachId: raw.coachId,
+    formation: raw.formation,
+    playstyle: raw.playstyle,
   });
   career.id = typeof raw.id === "string" ? raw.id : career.id;
   career.createdAt = raw.createdAt || career.createdAt;
@@ -192,5 +290,20 @@ export function normalizeCareer(raw) {
         }))
     : [];
   career.squad = Array.isArray(raw.squad) ? raw.squad : [];
+  // Missions : relues si valides, sinon régénérées (carrières étapes 1-2
+  // sans missions : la direction leur en donne à la première ouverture).
+  const validTypes = new Set(MISSION_TEMPLATES.map((t) => t.type));
+  if (Array.isArray(raw.missions) && raw.missions.length) {
+    const kept = raw.missions
+      .filter((m) => m && validTypes.has(m.type) && Number.isInteger(m.target) && m.target > 0)
+      .map((m) => ({
+        id: typeof m.id === "string" ? m.id : `s${m.season || 1}-${m.type}`,
+        type: m.type,
+        icon: typeof m.icon === "string" ? m.icon : "🎯",
+        target: m.target,
+        season: Number.isInteger(m.season) && m.season > 0 ? m.season : 1,
+      }));
+    if (kept.length) career.missions = kept;
+  }
   return career;
 }
