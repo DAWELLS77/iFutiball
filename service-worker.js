@@ -19,7 +19,10 @@
 // personnalisé créé puis verrouillé, identité automatique,
 // sous-tactique/sous-philosophie, club actuel pré-rempli) et code
 // aléatoire de 4 chiffres pour tout effacement.
-const CACHE_VERSION = "ifutiball-v29";
+// v30 : palmarès personnel du manager (ligues moteur eFootball,
+// coupes/Europe simulation, distinctions, frise, records) — l'ancien
+// item « Bientôt disponible » de la rubrique Plus devient un écran.
+const CACHE_VERSION = "ifutiball-v30";
 // Cache données PERSISTANT (étape 7, lenteur A15) : les gros fichiers
 // de données (atlas logos/portraits, base joueurs) vivent ici et ne
 // sont PAS purgés à chaque nouvelle version. Servis en
@@ -66,6 +69,9 @@ const OPTIONAL = [
   "js/screen-divers.js",
   "js/screen-monde.js",
   "js/screen-vestiaire.js",
+  // v30 : palmarès personnel, chargé à la demande.
+  "js/palmares.js",
+  "js/screen-palmares.js",
   // v28 : nouveau logo officiel (blason or), nouvelles adresses pour
   // ne jamais resservir l'ancien logo depuis le cache precedent.
   "icons/logo-or.svg",
