@@ -50,7 +50,7 @@ export const COACH_STYLES_TERRAIN = [
   // Gardiens
   { id: "gardien-moderne", icon: "🧤", nom: "Gardien moderne", famille: "🧤 Gardiens",
     desc: "Un gardien premier relanceur, propre balle au pied et présent dans le jeu.",
-    effet: "Recruter un gardien coûte moins cher ; ton vote et tes rôles pour lui créent moins de friction.",
+    effet: "Recruter un gardien coûte moins cher ; tes rôles pour lui créent moins de friction et renforcent la relation.",
     pos: [0], affinity: 1 },
   { id: "gardien-ligne", icon: "🧱", nom: "Gardien sur sa ligne", famille: "🧤 Gardiens",
     desc: "Réflexes, placement et arrêts décisifs avant tout : le dernier rempart classique.",
