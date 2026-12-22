@@ -219,7 +219,9 @@ export async function mountVolunteerPicker(container, options) {
     if (state.removedAccepted.some((r) => r.key === key)) return "removed";
     if (state.refused.some((r) => r.key === key)) return "refused";
     if (existingSquadKeys.has(key)) return "squad";
-    if (state.askedKeys.includes(key)) return "asked";
+    // askedKeys garde la trace des demandes. Seul un refus bloque
+    // définitivement : une acceptation pour un autre club/projet,
+    // effacée par l'écran de création, peut être redemandée ici.
     return "available";
   };
 

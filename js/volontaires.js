@@ -435,8 +435,11 @@ export function evaluateVolunteerRenewal({
     league: league || { id: null, division: 1 } };
   const valueEUR = player.volunteer && Number.isFinite(player.volunteer.valueEUR)
     ? player.volunteer.valueEUR : playerValueEUR(player, entry.club, entry.league);
-  const expected = Math.max(80000, roundEUR(
-    volunteerExpectedSalaryEUR(entry, { valueEUR }) * 1.15, 10000));
+  const promised = player.volunteer && player.volunteer.contract
+    ? player.volunteer.contract.salaryEUR || 0 : 0;
+  const expected = Math.max(80000, roundEUR(Math.max(
+    volunteerExpectedSalaryEUR(entry, { valueEUR }) * 1.15,
+    promised * 0.85), 10000));
   const o = normalizeVolunteerContract(offer, entry, scenarioId);
   const ratio = expected ? o.salaryEUR / expected : 1;
   const reasons = [];

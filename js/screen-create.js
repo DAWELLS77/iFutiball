@@ -723,11 +723,18 @@ export function viewCreate() {
   let volunteerPickerKey = "";
   const volunteerMode = () => draft.scenarioId === "mort" ||
     (draft.scenarioId === "perilleux" && draft.teamMode === "volontaires");
-  const resetVolunteerAccepted = (reason) => {
+  const resetVolunteerAccepted = (reason, keepRemoved = false) => {
     const had = draft.volunteers.accepted.length +
       draft.volunteers.removedAccepted.length;
+    if (keepRemoved) {
+      draft.volunteers.removedAccepted = [
+        ...draft.volunteers.removedAccepted,
+        ...draft.volunteers.accepted.filter((r) =>
+          !draft.volunteers.removedAccepted.some((x) => x.key === r.key))];
+    } else {
+      draft.volunteers.removedAccepted = [];
+    }
     draft.volunteers.accepted = [];
-    draft.volunteers.removedAccepted = [];
     volunteerPickerKey = "";
     if (had && reason) showToast(reason);
   };
@@ -759,7 +766,7 @@ export function viewCreate() {
           if (draft.teamMode === b.dataset.teamMode) return;
           draft.teamMode = b.dataset.teamMode;
           if (draft.teamMode !== "volontaires") {
-            resetVolunteerAccepted("Équipe authentique choisie : le groupe de volontaires est mis de côté");
+            resetVolunteerAccepted("Équipe authentique choisie : le groupe de volontaires est mis de côté", true);
           }
           fillTeamConstruction();
         }));
@@ -834,6 +841,8 @@ export function viewCreate() {
     $("f-path").value = draft.pathId;
     const current = coachCurrentClub(coach, LEAGUES);
     if (current) {
+      const clubChanged = draft.mode !== "efootball" ||
+        draft.leagueId !== current.league.id || draft.clubId !== current.club.id;
       draft.mode = "efootball";
       draft.leagueId = current.league.id;
       draft.clubId = current.club.id;
@@ -841,6 +850,9 @@ export function viewCreate() {
         x.setAttribute("aria-pressed", String(x.dataset.mode === draft.mode)));
       $("panel-efootball").hidden = false;
       $("panel-libre").hidden = true;
+      if (clubChanged) {
+        resetVolunteerAccepted("Club changé : les volontaires avaient accepté pour l'ancien projet, il faut redemander aux autres");
+      }
       fillClubs();
     }
     fillManagers();

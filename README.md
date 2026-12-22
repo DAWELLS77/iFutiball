@@ -2,7 +2,7 @@
 
 Ta Master League sur mobile, construite étape par étape.
 
-**Joueurs volontaires (v33, 2026-12-22)** : parcours de la mort =
+**Joueurs volontaires (v34, 2026-12-22)** : parcours de la mort =
 volontaires seulement ; route périlleuse = choix explicite entre
 ÉQUIPE AUTHENTIQUE et ÉQUIPE AVEC JOUEURS VOLONTAIRES. Construction
 d'équipe sans prix de transfert avec des joueurs de 2nd classe de la
