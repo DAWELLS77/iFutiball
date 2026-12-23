@@ -192,3 +192,11 @@ export function searchPlayers({ query = "", position = null, leagueId = null,
   }
   return { total, entries };
 }
+
+// Retrouve un joueur de la base par sa clé stable (rafraîchir les
+// snapshots de cibles anciens : âge/valeur alignés sur le marché).
+export function playerByKey(key) {
+  const index = flatIndex || buildFlatIndex();
+  const found = index.find((e) => e.player.key === key);
+  return found ? { player: found.player, club: found.club, league: found.league } : null;
+}

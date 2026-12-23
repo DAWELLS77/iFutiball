@@ -1789,7 +1789,7 @@ export function dashAlertsHtml() {
   }
   if (logicReady) {
     const win = currentWindow();
-    if (win.open) alerts.push({ icon: "🔁", text: `${win.label} ouverte · ${formatEUR(career.mercato.budgetEUR || 0)}`, href: "#/mercato" });
+    if (win.open) alerts.push({ icon: "🔁", text: `${win.label} · ${formatEUR(career.mercato.budgetEUR || 0)}`, href: "#/mercato" });
     const offers = (career.mercato.offers || []).filter((o) => o.status === "pending");
     if (offers.length) alerts.push({ icon: "📨", text: `${offers.length} offre${offers.length > 1 ? "s" : ""} reçue${offers.length > 1 ? "s" : ""}`, href: "#/mercato" });
   }
@@ -2556,7 +2556,10 @@ export function render() {
     // Ancre de sous-catégorie (sélections, capitaine, dossards…) :
     // après le rendu, pas avant (étape 9). scroll-margin-top en CSS
     // compense les barres collantes.
-    const anchor = param ? document.getElementById(param) : null;
+    // v42 : monde/presse, le paramètre est un onglet, pas une ancre ;
+    // défiler vers id="selections" laissait un premier écran quasi noir.
+    const anchor = param && name !== "monde" && name !== "presse"
+      ? document.getElementById(param) : null;
     if (anchor && app.contains(anchor)) anchor.scrollIntoView();
     else window.scrollTo(0, 0);
   } else if (scrollY > 0) {

@@ -64,6 +64,25 @@ export async function viewMercato() {
     return;
   }
   const mod = playersModule;
+  // v42 : cibles anciennes rafraîchies depuis la base (un snapshot
+  // pris avant une correction d'âge affichait Mbappé 28 ans dans
+  // Mes cibles contre 27 sur le marché, valeur incohérente).
+  if (mod.playerByKey) {
+    let refreshed = false;
+    for (const t of career.mercato.targets) {
+      if (t.source !== "base") continue;
+      const fresh = mod.playerByKey(t.key);
+      if (!fresh) continue;
+      for (const field of ["name", "pos", "alt", "age", "shirt", "nat", "portrait"]) {
+        if (JSON.stringify(t[field]) !== JSON.stringify(fresh.player[field])) {
+          t[field] = Array.isArray(fresh.player[field])
+            ? [...fresh.player[field]] : fresh.player[field];
+          refreshed = true;
+        }
+      }
+    }
+    if (refreshed) await persist();
+  }
   await ensureSquad();
   await expirePromises();
   await ensureWindowContent();
@@ -885,6 +904,25 @@ export async function viewMySquad() {
     return;
   }
   const mod = playersModule;
+  // v42 : cibles anciennes rafraîchies depuis la base (un snapshot
+  // pris avant une correction d'âge affichait Mbappé 28 ans dans
+  // Mes cibles contre 27 sur le marché, valeur incohérente).
+  if (mod.playerByKey) {
+    let refreshed = false;
+    for (const t of career.mercato.targets) {
+      if (t.source !== "base") continue;
+      const fresh = mod.playerByKey(t.key);
+      if (!fresh) continue;
+      for (const field of ["name", "pos", "alt", "age", "shirt", "nat", "portrait"]) {
+        if (JSON.stringify(t[field]) !== JSON.stringify(fresh.player[field])) {
+          t[field] = Array.isArray(fresh.player[field])
+            ? [...fresh.player[field]] : fresh.player[field];
+          refreshed = true;
+        }
+      }
+    }
+    if (refreshed) await persist();
+  }
   await ensureSquad();
   if (location.hash && !location.hash.startsWith("#/mon-effectif")) return;
   const { club: myClub, league: myLeague } = myClubInfo();
