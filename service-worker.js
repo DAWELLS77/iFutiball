@@ -40,8 +40,11 @@
 // (jamais simulée), autres ligues/coupes simulées, classement de sa
 // ligue modifiable seulement mi/fin de saison, top 20 buteurs et
 // passeurs réel modifiable, anciens simulés marqués/remplaçables.
+// v39 : mise à jour mercato réel téléchargeable, aperçu et
+// application protégée à une carrière en cours, vérification
+// automatique seulement pendant les fenêtres de mercato réel.
 // Garder CACHE_VERSION en accord avec js/version.js.
-const CACHE_VERSION = "ifutiball-v38";
+const CACHE_VERSION = "ifutiball-v39";
 // Cache données PERSISTANT (étape 7, lenteur A15) : les gros fichiers
 // de données (atlas logos/portraits, base joueurs) vivent ici et ne
 // sont PAS purgés à chaque nouvelle version. Servis en
@@ -95,6 +98,11 @@ const OPTIONAL = [
   // v34 : joueurs volontaires, logique + écran à la demande.
   "js/volontaires.js",
   "js/screen-volontaires.js",
+  // Mercato réel : logique + écran à la demande, fichier de
+  // transferts confirmés précaché pour le hors-ligne.
+  "js/mercato-reel.js",
+  "js/screen-mercato-reel.js",
+  "data/mercato-reel.json",
   // v30 : palmarès personnel, chargé à la demande.
   "js/palmares.js",
   "js/screen-palmares.js",
@@ -177,6 +185,23 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return; // aucun appel externe à cacher
+
+  // Mercato réel : réseau d'abord pour voir les nouvelles versions
+  // dès leur publication, copie en cache en repli hors ligne.
+  if (url.pathname.endsWith("/data/mercato-reel.json")) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_VERSION);
+      try {
+        const res = await fetch(request, { cache: "no-cache" });
+        if (res.ok) cache.put("data/mercato-reel.json", res.clone());
+        return res;
+      } catch (_) {
+        return (await cache.match("data/mercato-reel.json")) ||
+          new Response("", { status: 504 });
+      }
+    })());
+    return;
+  }
 
   // v17 : page et code cache-first (lancement immédiat sur A15 même
   // réseau lent ou coupé). La fraîcheur vient du nouveau service
