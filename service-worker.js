@@ -47,8 +47,11 @@
 // automatiques rotatives, validation de carrière, budget
 // performance et vérificateur de publication, fuzz/invariants,
 // conférences de presse question par question).
+// v41 : guide intégré nouveaux joueurs (surlignage du vrai menu,
+// activable/désactivable, chargé à la demande) + correctif menu
+// Plus (entrée de rubrique appartenant à la rubrique).
 // Garder CACHE_VERSION en accord avec js/version.js.
-const CACHE_VERSION = "ifutiball-v40";
+const CACHE_VERSION = "ifutiball-v41";
 // Cache données PERSISTANT (étape 7, lenteur A15) : les gros fichiers
 // de données (atlas logos/portraits, base joueurs) vivent ici et ne
 // sont PAS purgés à chaque nouvelle version. Servis en
@@ -102,6 +105,8 @@ const OPTIONAL = [
   "js/screen-players.js",
   "js/screen-mercato.js",
   "js/screen-divers.js",
+  // v41 : guide nouveaux joueurs, chargé à la demande.
+  "js/guide.js",
   "js/screen-monde.js",
   "js/screen-vestiaire.js",
   // v34 : joueurs volontaires, logique + écran à la demande.
