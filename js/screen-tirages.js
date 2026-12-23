@@ -223,7 +223,6 @@ function nomineeHtml(entry, isWinner, revealed) {
   const club = found ? found.club : { nom: "", couleur: "#0066ff" };
   const leagueId = entry.leagueId || found?.league.id;
   if (entry.portrait !== null && entry.portrait !== undefined && leagueId) {
-    ensurePortraitAtlas(leagueId); // portrait patché en place, pas de re-rendu
   }
   const coach = entry.coachId ? findCoach(entry.coachId) : null;
   return `<div class="nominee${revealed && isWinner ? " nominee-winner" : ""}${revealed && !isWinner ? " nominee-loser" : ""}">

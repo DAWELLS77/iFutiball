@@ -225,9 +225,7 @@ export async function mountVolunteerPicker(container, options) {
         refreshAll();
         if (options.onChange) options.onChange(state);
       }));
-    for (const leagueId of new Set(state.accepted.map((r) => r.leagueId).filter(Boolean))) {
-      ensurePortraitAtlas(leagueId);
-    }
+  // v37 : portraits chargés quand ils approchent de l'écran (observateur app.js).
   };
 
   const statusOf = (key) => {
@@ -325,9 +323,7 @@ export async function mountVolunteerPicker(container, options) {
     resultsEl.innerHTML = visible.length
       ? `<section class="card club-list vol-results">${visible.map((row) => cardHtml(row, validation)).join("")}</section>`
       : `<section class="card empty">Aucun volontaire éligible avec ces filtres. Élargis la recherche.</section>`;
-    for (const leagueId of new Set(visible.map((r) => r.entry.league.id))) {
-      ensurePortraitAtlas(leagueId);
-    }
+  // v37 : portraits chargés quand ils approchent de l'écran (observateur app.js).
     resultsEl.querySelectorAll("[data-vol-ask]").forEach((b) =>
       b.addEventListener("click", () => {
         const row = index.find((r) => r.entry.player.key === b.dataset.volAsk);
@@ -392,7 +388,6 @@ export async function mountVolunteerPicker(container, options) {
         <button class="btn btn-primary" type="submit">📨 Lui proposer ce contrat de volontaire</button>
         <button class="btn btn-ghost" id="vol-ask-cancel" type="button">Pas encore, réfléchir</button>
       </form>`);
-    ensurePortraitAtlas(entry.league.id);
     const salaryEl = document.getElementById("vol-salary");
     const yearsEl = document.getElementById("vol-years");
     const roleEl = document.getElementById("vol-role");

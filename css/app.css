@@ -1112,3 +1112,119 @@ button.list-row { width: 100%; background: transparent; border-top: 0; border-le
   border-radius: 2px; background: var(--jaune);
 }
 .section-title .muted { margin-left: auto; font-weight: 600; text-align: right; }
+
+/* ============================================================
+   v37 (Dawells 2026-12-23) : menus vraiment séparés, boutons
+   lisibles, listes courtes. Menu principal / sous-menu / contenu
+   = trois couches distinctes. La topbar défile avec la page,
+   seul le bloc menu reste collant, avec ombre de séparation.
+   ============================================================ */
+.topbar { position: static; }
+.fm-nav {
+  top: 0;
+  box-shadow: 0 10px 24px rgba(0,0,0,.45);
+  border-bottom: 2px solid rgba(255,214,0,.35);
+}
+.fm-nav-bar { padding: 6px 8px 2px; }
+.fm-subnav {
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 10px 10px; overflow-x: auto; scrollbar-width: none;
+  overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch;
+  background: linear-gradient(180deg, rgba(8,123,255,.14), rgba(8,123,255,.05));
+  border-top: 1px solid var(--line);
+}
+.fm-subnav::-webkit-scrollbar { display: none; }
+.fm-subnav-label {
+  flex: none; font-weight: 800; color: var(--jaune);
+  font-size: .85rem; white-space: nowrap; padding-right: 2px;
+}
+.fm-subnav-chip {
+  flex: none; display: inline-flex; align-items: center; gap: 5px;
+  min-height: 40px; padding: 8px 13px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--profond);
+  color: var(--gris); font-weight: 700; font-size: .88rem;
+  text-decoration: none; white-space: nowrap;
+}
+.fm-subnav-chip.active {
+  background: var(--jaune); color: var(--nuit); border-color: var(--jaune);
+}
+.fm-subnav-chip.is-soon { opacity: .7; }
+.soon-dot { font-size: .68rem; font-weight: 800; text-transform: uppercase; color: var(--jaune); }
+.fm-subnav-chip.active .soon-dot { color: var(--nuit); }
+/* Panneau rubrique : overlay séparé du contenu, fond assombri. */
+.fm-nav-backdrop {
+  position: fixed; inset: 0; z-index: 28;
+  background: rgba(2,6,14,.66);
+}
+.fm-nav-backdrop[hidden] { display: none; }
+.fm-nav-panel {
+  position: fixed; left: 0; right: 0; z-index: 29;
+  max-width: 640px; margin: 0 auto;
+  border: 1px solid var(--line); border-top: 0;
+  border-radius: 0 0 20px 20px;
+  box-shadow: 0 24px 48px rgba(0,0,0,.55);
+  background: var(--profond);
+}
+.fm-nav-panel-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 16px 4px;
+}
+.fm-nav-close {
+  width: 44px; height: 44px; border-radius: 12px; flex: none;
+  border: 1px solid var(--line); background: var(--fond-2);
+  color: var(--blanc); font-size: 1.05rem; font-weight: 800;
+}
+.fm-nav-items { grid-template-columns: 1fr; gap: 6px; padding: 8px 12px 14px; }
+.fm-nav-item {
+  flex-direction: row; align-items: center; min-height: 60px;
+  padding: 10px 14px;
+}
+.fm-nav-item-text { flex: 1; }
+.fm-nav-item-text strong { overflow-wrap: normal; }
+.fm-nav-item-text small {
+  display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.fm-nav-chevron { flex: none; color: var(--jaune); font-size: 1.4rem; font-weight: 800; }
+@media (min-width: 760px) {
+  .fm-nav-items { grid-template-columns: repeat(2, 1fr); }
+}
+/* Boutons : jamais cassés mot à mot (cause exacte capture Monde :
+   flex:1 base 0% + overflow-wrap:anywhere écrasaient les libellés). */
+.btn { overflow-wrap: normal; word-break: normal; hyphens: none; }
+.match-actions .btn { flex: 1 1 150px; }
+.match-actions .btn-small { white-space: normal; text-align: center; }
+.link-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px;
+}
+.link-grid .btn { width: 100%; margin-top: 0; }
+@media (max-width: 380px) { .link-grid { grid-template-columns: 1fr; } }
+/* Onglets locaux d'écran (Monde, Presse) : chips défilantes. */
+.screen-tabs {
+  display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+  padding: 2px 0 10px; margin-bottom: 6px;
+  overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch;
+}
+.screen-tabs::-webkit-scrollbar { display: none; }
+.screen-tab {
+  flex: none; display: inline-flex; align-items: center; gap: 5px;
+  min-height: 44px; padding: 9px 15px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--profond);
+  color: var(--gris); font-weight: 800; font-size: .92rem;
+  text-decoration: none; white-space: nowrap;
+}
+.screen-tab.active { background: var(--jaune); color: var(--nuit); border-color: var(--jaune); }
+/* Sélectionnés : rangées courtes, humeur en badge. */
+.selection-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 2px; border-bottom: 1px solid var(--line);
+}
+.selection-row:last-child { border-bottom: 0; }
+.selection-main { flex: 1; min-width: 0; }
+.selection-main strong { display: block; overflow-wrap: anywhere; }
+.selection-main small { color: var(--muted); }
+.mood-badge {
+  flex: none; font-size: .8rem; font-weight: 800; white-space: nowrap;
+  border-radius: 999px; padding: 5px 10px;
+  border: 1px solid var(--line); background: var(--fond-2);
+}
+.app [id] { scroll-margin-top: 150px; }

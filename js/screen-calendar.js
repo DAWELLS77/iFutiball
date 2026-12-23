@@ -137,11 +137,12 @@ export function viewCalendar() {
   const next = chrono.find((m) => !m.played) || null;
   const playedCount = chrono.filter((m) => m.played).length;
   app.innerHTML = `
+    <header class="screen-head"><p class="eyebrow">Compétitions</p>
     <h1>📅 Mon calendrier</h1>
-    <p class="lead">Uniquement ton équipe, journée par journée. Joue ton match dans eFootball,
-    puis saisis le score final ici : c'est seulement à ce moment-là que les scores finaux
-    des autres équipes de ton championnat se dévoilent.
-    Tous les ${ROUNDS_PER_MONTH} matchs, un mois passe : top 20 buteurs et passeurs actualisés, cérémonie du mois.</p>
+    <p class="muted">Ton équipe, journée par journée.</p></header>
+    <details class="fold"><summary>Comment ça marche — Voir plus</summary><div class="fold-body">
+    <p class="club-meta">Joue ton match dans eFootball, puis saisis le score final ici : c'est seulement à ce moment-là que les scores finaux des autres équipes de ton championnat se dévoilent. Tous les ${ROUNDS_PER_MONTH} matchs, un mois passe : top 20 buteurs et passeurs actualisés, cérémonie du mois.</p>
+    </div></details>
     <p class="club-meta">${monthProgressHtml()} · ${playedCount} match${playedCount > 1 ? "s" : ""} joué${playedCount > 1 ? "s" : ""}</p>
     ${career.fired ? `<section class="card"><strong>🚪 Tu as été licencié par les propriétaires.</strong>
       <p class="club-meta" style="margin:6px 0">Tu ne peux plus jouer de matchs avec ce club. Cherche un nouveau club et négocie ton contrat dans le Vestiaire.</p>
@@ -569,11 +570,13 @@ export function viewLeagues() {
     return;
   }
   app.innerHTML = `
+    <header class="screen-head"><p class="eyebrow">Compétitions</p>
     <h1>Ligues eFootball</h1>
-    <p class="lead">${LEAGUES.length} ligues · ${totalClubs()} clubs, avec les noms du jeu${career ? " et les compositions actuelles de ta carrière (montées/descentes comprises)" : ""} :
-    Manchester City devient « Manchester B », le Real Madrid « Madrid Chamartin B »…
-    ${career ? "Appuie sur ➕ Match pour ajouter un club à ton calendrier." : "Appuie sur « Choisir » pour commencer ta carrière avec un club."}
-    <br><small>Logos des clubs et des compétitions : football-logos.cc / TheSportsDB · jeu fan gratuit et non commercial, non affilié à Konami, aux clubs ni aux fédérations.</small></p>
+    <p class="muted">${LEAGUES.length} ligues · ${totalClubs()} clubs, noms du jeu.</p></header>
+    <details class="fold"><summary>Comment ça marche — Voir plus</summary><div class="fold-body">
+    <p class="club-meta">${career ? "Compositions actuelles de ta carrière (montées/descentes comprises). " : ""}Manchester City devient « Manchester B », le Real Madrid « Madrid Chamartin B »… ${career ? "Appuie sur ➕ Match pour ajouter un club à ton calendrier." : "Appuie sur « Choisir » pour commencer ta carrière avec un club."}</p>
+    <p class="club-meta">Logos des clubs et des compétitions : football-logos.cc / TheSportsDB · jeu fan gratuit et non commercial, non affilié à Konami, aux clubs ni aux fédérations.</p>
+    </div></details>
     <div class="field">
       <label for="leagues-search">Rechercher un club</label>
       <input id="leagues-search" type="search" value="${esc(leaguesQuery)}" placeholder="Ex. Man Blue, Real Madrid, Miami, Flamengo…" autocomplete="off">

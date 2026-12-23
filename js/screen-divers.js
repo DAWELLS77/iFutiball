@@ -28,13 +28,13 @@ export function viewStats() {
 
 export function viewCoaches() {
   app.innerHTML = `
+    <header class="screen-head"><p class="eyebrow">Équipe</p>
     <h1>Entraîneurs</h1>
-    <p class="lead">${COACHES.length} managers réellement présents dans eFootball, classés selon leur vrai parcours,
-    plus tes managers personnalisés créés et verrouillés. À la création, tu incarnes celui que tu choisis :
-    la carrière porte son nom, sa formation, ses styles et sa philosophie sont automatiques,
-    et tu ajoutes ta sous-tactique / sous-philosophie personnelle.
-    Les légendes sans carte entraîneur dans le jeu (Ancelotti, Simeone, Zidane…) ne sont pas là : pas de faux noms.
-    <br><small>Portraits base : cartes manager eFootball via PesLig, photos TheSportsDB · jeu fan gratuit, non affilié à Konami.</small></p>
+    <p class="muted">${COACHES.length} managers du jeu, classés par vrai parcours.</p></header>
+    <details class="fold"><summary>Comment ça marche — Voir plus</summary><div class="fold-body">
+    <p class="club-meta">Plus tes managers personnalisés créés et verrouillés. À la création, tu incarnes celui que tu choisis : la carrière porte son nom, sa formation, ses styles et sa philosophie sont automatiques, et tu ajoutes ta sous-tactique / sous-philosophie personnelle. Les légendes sans carte entraîneur dans le jeu (Ancelotti, Simeone, Zidane…) ne sont pas là : pas de faux noms.</p>
+    <p class="club-meta">Portraits base : cartes manager eFootball via PesLig, photos TheSportsDB · jeu fan gratuit, non affilié à Konami.</p>
+    </div></details>
     <div class="match-actions"><a class="btn btn-primary btn-small" href="#/manager-personnalise">⭐ Créer mon manager personnalisé</a></div>
     <div class="field"><input id="coach-q" type="search" placeholder="🔎 Chercher un entraîneur…" aria-label="Chercher un entraîneur"></div>
     <div id="coach-list"></div>`;
@@ -47,7 +47,7 @@ export function viewCoaches() {
       return `<section class="card">
         <h2 style="margin-top:0">${path.icon} ${esc(path.nom)} <small>(${coaches.length})</small></h2>
         <p class="club-meta">${esc(path.desc)}</p>
-        ${coaches.map((c) => {
+        ${(q ? coaches : coaches.slice(0, 8)).map((c) => {
           const profile = coachProfile(c, LEAGUES);
           const current = coachCurrentClub(c, LEAGUES);
           return `<article class="coach-row">
@@ -64,6 +64,7 @@ export function viewCoaches() {
           </div>
         </article>`;
         }).join("")}
+        ${!q && coaches.length > 8 ? `<p class="club-meta">… et ${coaches.length - 8} autres dans ce parcours : cherche un nom pour les voir.</p>` : ""}
       </section>`;
     }).join("") || `<section class="card"><p class="lead" style="margin:0">Aucun entraîneur trouvé.</p></section>`;
     listEl.querySelectorAll("[data-delete-custom-manager]").forEach((b) =>

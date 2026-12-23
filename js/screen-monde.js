@@ -63,13 +63,18 @@ export function internationalCompetitionHtml(comp) {
 }
 
 export function selectionRecordHtml(sel) {
+  const mood = sel.status === "en sélection" ? "⏳ En sélection"
+    : sel.injured ? "🚑 Blessé" : (sel.moodLabel || "");
+  const detail = [
+    sel.eventName || "Sélection",
+    sel.unavailableFrom || sel.start ? `indisponible ${esc(sel.unavailableFrom || sel.start)} → ${esc(sel.unavailableUntil || sel.end || "")}` : "",
+    sel.stage ? `parcours : ${esc(sel.stage)}` : "",
+    sel.nationResults && sel.nationResults.length ? sel.nationResults.map(esc).join(" · ") : "",
+  ].filter(Boolean).join(" · ");
   return `<div class="selection-row">
-    <strong>🌍 ${esc(sel.playerName)}</strong> — ${esc(sel.nation)}
-    <br><small class="club-meta">${esc(sel.eventName || "Sélection")} · indisponible du ${esc(sel.unavailableFrom || sel.start || "")} au ${esc(sel.unavailableUntil || sel.end || "")}
-    ${sel.stage ? ` · parcours : ${esc(sel.stage)}` : ""}
-    ${sel.status === "en sélection" ? " · ⏳ en sélection" : sel.moodLabel ? ` · humeur au retour : ${esc(sel.moodLabel)}` : ""}
-    ${sel.injured ? " · 🚑 revenu blessé" : ""}
-    ${sel.nationResults && sel.nationResults.length ? `<br>${sel.nationResults.map(esc).join(" · ")}` : ""}</small>
+    <span class="selection-main"><strong>🌍 ${esc(sel.playerName)}</strong>
+    <small>${esc(sel.nation)} · ${detail}</small></span>
+    ${mood ? `<span class="mood-badge">${esc(mood)}</span>` : ""}
   </div>`;
 }
 
@@ -90,7 +95,6 @@ export function awardPlayerHtml(mod, award, entry, title, icon) {
   const found = clubAnywhere(entry.clubId);
   const club = found ? found.club : { nom: "", couleur: "#0066ff" };
   const leagueId = currentLeagueOfClub(entry.clubId)?.id || award.leagueId;
-  ensurePortraitAtlas(leagueId); // portrait patché en place, pas de re-rendu
   return `<section class="card award-card">
     <p class="award-title">${icon} ${esc(title)}</p>
     <div class="club-head">
@@ -166,7 +170,6 @@ export function liveTopHtml(mod) {
     ${topScorersHtml(fake, "assists")}`;
 }
 export async function viewCeremony() {
-  initPresseLogos();
   if (!career) { viewNeedCareer("🎉 Cérémonie du mois", "Tous les 5 matchs, un mois passe dans ta carrière : meilleurs buteurs actualisés et récompenses du mois."); return; }
   ensureWorld();
   app.innerHTML = `<h1>🎉 Cérémonie du mois</h1>
@@ -246,7 +249,6 @@ export async function viewCeremony() {
 // (Dawells), rapide, skippable sans punition. Questions des
 // journalistes récurrents, réponses du coach en 3 choix + libre.
 export function conferenceSheet(kind, match, options = {}) {
-  initPresseLogos();
   const camps = ensureCamps(career);
   const round = career.world ? career.world.round : playedThisSeason();
   const dir = camps.direction;
@@ -397,15 +399,23 @@ export function viewWorld(param) {
   const intlComp = intlComps.find((c) => c.id === worldFilter.intlId) ||
     intlComps.find((c) => c.status === "convocations") || intlComps[0] || null;
   const morale = teamMorale(career);
-  const showSelections = param === "selections";
-  app.innerHTML = `
-    <h1>🌍 Monde vivant</h1>
-    <p class="lead">Saison ${esc(seasonLabel(career))} · journée du monde <strong>${world.round}</strong> · ${monthProgressHtml()}.
-    Chaque résultat que tu saisis à la fin de ton match fait jouer tous les championnats en même temps,
-    et c'est seulement là que leurs scores finaux se dévoilent.
-    Les coupes et l'Europe sont simulées selon la force et la forme : tu n'as aucun pouvoir dessus.</p>
-    ${worldSummaryHtml()}
-    <h2>📊 Classements</h2>
+  const pos = userLeaguePosition(career, LEAGUES);
+  const month = monthOfRound(Math.max(1, world.round));
+  const inCeremony = nextCeremonyRound(world.round) - world.round;
+  // v37 : un onglet à la fois, fini l'empilement. Le paramètre de
+  // route est l'onglet (#/monde?selections existait déjà).
+  const tabs = [
+    ["classement", "📊 Classement"], ["buteurs", "⚽ Buteurs"],
+    ["coupes", "🏆 Coupes & Europe"], ["selections", "🌍 Sélections"],
+    ["nouvelles", "📰 Nouvelles"],
+  ];
+  const tab = tabs.some(([id]) => id === param) ? param : "classement";
+  const fold = (label, inner, open) =>
+    `<details class="fold"${open ? " open" : ""}><summary>${label} — Voir plus</summary><div class="fold-body">${inner}</div></details>`;
+
+  let body = "";
+  if (tab === "classement") {
+    body = `
     <div class="field"><label for="world-league">Championnat</label>
       <select id="world-league">
         ${[1, 2].map((div) => `<optgroup label="${div === 1 ? "Premières divisions" : "Deuxièmes divisions"}">
@@ -414,8 +424,7 @@ export function viewWorld(param) {
       </select></div>
     <section class="card table-card">
       <h2 style="margin-top:0">${compTitleHtml(league.id, league.nom + (league.division === 2 ? " · D2" : ""), 52)}</h2>
-      ${pair ? `<p class="club-meta">🔗 Liée à ${esc(findLeague(pair.d1 === league.id ? pair.d2 : pair.d1).nom)} :
-        ${pair.count} montées/descentes en fin de saison${league.id === (career.club.clubId && clubLeagueId(world, career.club.clubId)) || pair.d1 === (career.club.clubId && clubLeagueId(world, career.club.clubId)) || pair.d2 === (career.club.clubId && clubLeagueId(world, career.club.clubId)) ? " — tu pourras modifier les promus de ton championnat au bilan" : ""}.</p>` : ""}
+      ${pair ? `<p class="club-meta">🔗 Liée à ${esc(findLeague(pair.d1 === league.id ? pair.d2 : pair.d1).nom)} : ${pair.count} montées/descentes en fin de saison.</p>` : ""}
       <div class="standings">
         <div class="standing-row standing-head"><span>#</span><span>Club</span><span>J</span><span>Pts</span><span>Diff</span><span>Forme</span></div>
         ${rows.map((r) => `<div class="standing-row${r.clubId === career.club.clubId ? " mine" : ""}">
@@ -426,47 +435,24 @@ export function viewWorld(param) {
           <span class="form-mini">${[...r.form].map((o) => `<i class="badge badge-${o}">${o}</i>`).join("")}</span>
         </div>`).join("")}
       </div>
-      ${last.length ? `<h3>Scores finaux de la journée ${world.round} (dévoilés à la fin de ton match)</h3>
-        ${last.map((m) => `<p class="club-meta" style="margin:4px 0">${esc(clubNameById(m.h))} <strong>${m.hg}–${m.ag}</strong> ${esc(clubNameById(m.a))}${m.mine ? " · ton résultat saisi" : ""}</p>`).join("")}` : `<p class="club-meta">Aucune journée jouée : saisis ton premier résultat pour lancer le monde.</p>`}
     </section>
-    ${(() => {
-      const awards = [...(world.monthlyAwards || [])]
-        .filter((a) => a.season === career.season)
-        .sort((a, b) => a.round - b.round);
-      const latest = awards[awards.length - 1];
-      return `<h2>⚽ Top 20 des buteurs de ton championnat</h2>
-      ${latest ? `<p class="club-meta">Actualisé à la journée ${latest.round} (${esc(latest.monthNom)}) ·
-        prochaine actualisation à la journée ${nextCeremonyRound(world.round)}.</p>
-        ${topScorersHtml(latest)}
-        <h2>🎯 Top 20 des passeurs</h2>
-        ${topScorersHtml(latest, "assists")}`
-      : `<section class="card empty">Premier classement des buteurs à la journée ${ROUNDS_PER_MONTH},
-         à la cérémonie du premier mois. Encore ${Math.max(0, ROUNDS_PER_MONTH - world.round)} match(s) à jouer.</section>`}
-      <div class="match-actions"><a class="btn btn-ghost btn-small" href="#/ceremonie">🎉 Cérémonie du mois et lauréats</a></div>`;
-    })()}
-    <h2>🏆 Ballon d'Or & récompenses de l'année</h2>
-    <section class="card">
-      <p class="lead" style="margin-top:0">La grande soirée de fin de saison : Ballon d'Or,
-      joueur, défenseur, milieu, attaquant et entraîneur de l'année, équipe de l'année.
-      Révélations une à une, en direct. Jeu neutre : personne n'est favorisé ni garanti
-      dans les listes, tout dépend des résultats.</p>
-      <div class="match-actions">
-        <a class="btn btn-primary btn-small" href="#/ballon-or">🏆 Assister à la cérémonie</a>
-      </div>
-    </section>
-    <h2>🎲 Cérémonies tirages & trophées</h2>
-    <section class="card">
-      <p class="lead" style="margin-top:0">Va regarder le tirage en direct, affiche par affiche,
-      ou les résultats et le vainqueur, quand tu veux. Simulation selon force et forme :
-      ton club n'a aucun pouvoir sur ces résultats.</p>
-      <div class="match-actions">
-        ${world.competitions.filter((c) => c.type === "europe").map((c) =>
-          `<a class="btn btn-ghost btn-small" href="#/tirage?${esc(c.id)}">${compLogoHtml(c.id, c.nom, 28)} ${esc(c.nom)}${c.winner ? ` · 🏆 ${esc(clubNameById(c.winner))}` : ""}</a>`).join("")}
-        ${intlComps.map((c) =>
-          `<a class="btn btn-ghost btn-small" href="#/tirage?intl:${esc(c.id)}">${compLogoHtml(c.slug, c.nom, 28)} ${esc(c.nom)}${c.winner ? ` · 🏆 ${esc(c.winner)}` : ""}</a>`).join("")}
-      </div>
-    </section>
-    <h2>🏆 Coupes & Europe simulées</h2>
+    ${last.length ? fold(`Scores finaux de la journée ${world.round}`,
+      last.map((m) => `<p class="club-meta" style="margin:4px 0">${esc(clubNameById(m.h))} <strong>${m.hg}–${m.ag}</strong> ${esc(clubNameById(m.a))}${m.mine ? " · ton résultat saisi" : ""}</p>`).join(""))
+      : `<section class="card empty">Aucune journée jouée : saisis ton premier résultat pour lancer le monde.</section>`}`;
+  } else if (tab === "buteurs") {
+    const awards = [...(world.monthlyAwards || [])]
+      .filter((a) => a.season === career.season)
+      .sort((a, b) => a.round - b.round);
+    const latest = awards[awards.length - 1];
+    body = latest ? `
+      <p class="club-meta">Actualisé à la journée ${latest.round} (${esc(latest.monthNom)}) · prochaine actualisation à la journée ${nextCeremonyRound(world.round)}.</p>
+      <h2>⚽ Top 20 des buteurs</h2>
+      ${topScorersHtml(latest)}
+      ${fold("🎯 Top 20 des passeurs", topScorersHtml(latest, "assists"))}
+      <div class="match-actions"><a class="btn btn-ghost btn-small" href="#/ceremonie">🎉 Cérémonie du mois</a></div>`
+      : `<section class="card empty">Premier classement des buteurs à la journée ${ROUNDS_PER_MONTH}, à la cérémonie du premier mois. Encore ${Math.max(0, ROUNDS_PER_MONTH - world.round)} match(s) à jouer.</section>`;
+  } else if (tab === "coupes") {
+    body = `
     <div class="field"><label for="world-comp">Compétition</label>
       <select id="world-comp">
         <optgroup label="Europe">
@@ -479,24 +465,51 @@ export function viewWorld(param) {
         </optgroup>
       </select></div>
     ${competitionHtml(comp)}
-    <h2 id="selections">🌍 Compétitions internationales & sélections</h2>
-    <section class="card">
-      <p class="lead" style="margin-top:0">Les équipes nationales sont là, mais inutilisables :
-      Coupe du Monde, Euro, Copa América, CAN, Coupe d'Asie, Gold Cup et Ligue des Nations se jouent
-      en simulé, aux dates de leur calendrier, comme les trêves FIFA de septembre, octobre, novembre, mars et juin.
-      Pendant une trêve ou un tournoi, tes sélectionnés sont <strong>indisponibles</strong> pour tes amicaux
-      ou autres matchs de club — surtout si ton petit club joue pendant que les sélections sont parties.
-      Au retour, ils reviennent <strong>contents ou fâchés</strong> selon les résultats de leur équipe nationale :
-      l'humeur pèse quelques journées sur le moral du vestiaire, les fans et la confiance.</p>
-      <p class="club-meta">💭 Moral du vestiaire : <strong>${esc(morale.label)}</strong>${morale.players.length ? ` (${morale.value > 0 ? "+" : ""}${morale.value}) — ${morale.players.map((pl) => `${esc(pl.name)} ${esc(pl.moodLabel || "")}`).join(", ")}` : " — aucun sélectionné rentré avec une humeur marquée pour l'instant."}</p>
-      <h3>📅 Calendrier international de la saison</h3>
+    <h2>🎲 Tirages en direct</h2>
+    <div class="link-grid">
+      ${world.competitions.filter((c) => c.type === "europe").map((c) =>
+        `<a class="btn btn-ghost btn-small" href="#/tirage?${esc(c.id)}">${esc(c.nom)}${c.winner ? ` · 🏆 ${esc(clubNameById(c.winner))}` : ""}</a>`).join("")}
+      ${intlComps.map((c) =>
+        `<a class="btn btn-ghost btn-small" href="#/tirage?intl:${esc(c.id)}">${esc(c.nom)}${c.winner ? ` · 🏆 ${esc(c.winner)}` : ""}</a>`).join("")}
+    </div>
+    <section class="card card--compact" style="margin-top:14px">
+      <div class="list-row"><span class="selection-main"><strong>🏆 Ballon d'Or & récompenses de l'année</strong>
+      <small>La grande soirée de fin de saison, révélations une à une. Jeu neutre.</small></span>
+      <a class="btn btn-primary btn-small" href="#/ballon-or">Assister</a></div>
+    </section>`;
+  } else if (tab === "selections") {
+    const nextIntl = intlComps.find((c) => c.status === "convocations") || intlComps[0] || null;
+    const byEvent = new Map();
+    for (const sel of world.selections) {
+      const key = sel.eventName || "Sélection";
+      if (!byEvent.has(key)) byEvent.set(key, []);
+      byEvent.get(key).push(sel);
+    }
+    const groups = [...byEvent.entries()];
+    body = `
+    <div class="badge-row" style="margin-bottom:12px">
+      <span class="chip chip--blue">💭 Moral : ${esc(morale.label)}${morale.players.length ? ` (${morale.value > 0 ? "+" : ""}${morale.value})` : ""}</span>
+      <span class="chip">${world.selections.length} sélectionné${world.selections.length > 1 ? "s" : ""}</span>
+      ${nextIntl ? `<span class="chip chip--gold">🌍 ${esc(nextIntl.nom)}</span>` : ""}
+    </div>
+    ${morale.players.length ? `<div class="badge-row" style="margin-bottom:12px">${morale.players.slice(0, 8).map((pl) =>
+      `<span class="mood-badge">${esc(pl.name)} ${esc(pl.moodLabel || "")}</span>`).join("")}${morale.players.length > 8 ? `<span class="mood-badge">+${morale.players.length - 8}</span>` : ""}</div>` : ""}
+    <section class="card" id="selections">
+      <h2 style="margin-top:0">📋 Tes sélectionnés</h2>
+      ${groups.length ? groups.map(([event, list]) => `
+        <h3>${esc(event)} <small class="club-meta">(${list.length})</small></h3>
+        ${list.slice(0, 5).map(selectionRecordHtml).join("")}
+        ${list.length > 5 ? fold(`Les ${list.length - 5} autres sélectionnés`, list.slice(5).map(selectionRecordHtml).join("")) : ""}`).join("")
+        : `<p class="club-meta">Aucun joueur de ton effectif sélectionné pour l'instant. Les premières convocations tombent à la trêve de septembre.</p>`}
+    </section>
+    ${fold("📅 Calendrier international de la saison", `
       ${[...(world.internationalWindows || []), ...intlComps]
         .sort((a, b) => a.start.localeCompare(b.start))
         .map((e) => `<p style="margin:6px 0">${e.slug ? compLogoHtml(e.slug, e.nom, 30) : "🌍"}
           <strong>${esc(e.nom)}</strong> <small class="club-meta">${esc(e.start)} → ${esc(e.end)} ·
           ${e.winner ? `🏆 ${esc(e.winner)}` : e.status === "terminee" ? "terminé" : e.status === "convocations" ? "convocations envoyées" : "à venir"}</small></p>`).join("")}
-      <p class="club-meta">${NATIONAL_TEAMS.length} équipes nationales créées, inutilisables en jeu.</p>
-    </section>
+      <p class="club-meta">${NATIONAL_TEAMS.length} équipes nationales créées, inutilisables en jeu.</p>`)}
+    ${fold("Comment marchent les sélections", `<p class="club-meta">Coupe du Monde, Euro, Copa América, CAN, Coupe d'Asie, Gold Cup et Ligue des Nations se jouent en simulé, aux dates de leur calendrier, comme les trêves FIFA. Pendant une trêve ou un tournoi, tes sélectionnés sont indisponibles pour tes matchs de club. Au retour, ils reviennent contents ou fâchés selon les résultats de leur sélection : l'humeur pèse quelques journées sur le moral du vestiaire, les fans et la confiance.</p>`)}
     ${intlComps.length ? `<div class="field"><label for="world-intl">Compétition internationale</label>
       <select id="world-intl">
         ${intlComps.map((c) => `<option value="${c.id}"${intlComp && c.id === intlComp.id ? " selected" : ""}>${esc(c.nom)}${c.winner ? ` — 🏆 ${esc(c.winner)}` : ""}</option>`).join("")}
@@ -505,39 +518,57 @@ export function viewWorld(param) {
     ${worldFilter.intlId.startsWith("hist:")
       ? internationalCompetitionHtml((world.internationalHistory || [])
           .find((c) => `hist:${c.id}` === worldFilter.intlId))
-      : internationalCompetitionHtml(intlComp)}` : ""}
+      : internationalCompetitionHtml(intlComp)}` : ""}`;
+  } else {
+    body = `
     <section class="card">
-      <h2 style="margin-top:0">📋 Tes sélectionnés</h2>
-      ${world.selections.length ? world.selections.slice(0, 40).map(selectionRecordHtml).join("")
-        : `<p class="club-meta">Aucun joueur de ton effectif sélectionné pour l'instant. Les premières convocations tombent à la trêve de septembre.</p>`}
-    </section>
-    <h2>📰 Nouvelles du monde</h2>
-    <section class="card">
-      ${world.news.length ? world.news.slice(0, 25).map((n) =>
+      ${world.news.length ? world.news.slice(0, 10).map((n) =>
         `<p style="margin:6px 0">${esc(n.icon)} ${esc(n.text)} <small class="club-meta">journée ${n.round}</small></p>`).join("")
         : `<p class="club-meta">Le monde attend ton premier résultat.</p>`}
+      ${world.news.length > 10 ? fold(`Les ${world.news.length - 10} nouvelles précédentes`,
+        world.news.slice(10, 25).map((n) =>
+          `<p style="margin:6px 0">${esc(n.icon)} ${esc(n.text)} <small class="club-meta">journée ${n.round}</small></p>`).join("")) : ""}
     </section>
-    ${world.history && world.history.length ? `<h2>🏛️ Palmarès des saisons passées</h2>
-    <section class="card">${[...world.history].reverse().map((h) => `
+    ${world.history && world.history.length ? fold("🏛️ Palmarès des saisons passées",
+      [...world.history].reverse().slice(0, 10).map((h) => `
       <p style="margin:6px 0"><strong>Saison ${esc(seasonLabel({ ...career, season: h.season }))}</strong>
       ${h.myRank ? ` · ton classement : ${h.myRank}e` : ""}${h.trophyAchieved ? " · 🏆 défi réussi" : ""}<br>
       <small class="club-meta">${h.europeWinners.map((w) => `${esc(w.nom)} : ${esc(clubNameById(w.winner))}`).join(" · ")}</small>
-      ${(h.internationalWinners || []).length ? `<br><small class="club-meta">🌍 ${(h.internationalWinners || []).map((w) => `${esc(w.nom)} : ${esc(w.winner)}`).join(" · ")}</small>` : ""}</p>`).join("")}
-    </section>` : ""}
-    <p class="club-meta">Logos des compétitions${COMP_LOGO_COVERAGE ? ` (${COMP_LOGO_COVERAGE.found}/${COMP_LOGO_COVERAGE.total})` : ""} et des clubs : football-logos.cc / TheSportsDB · jeu fan gratuit et non commercial, non affilié à Konami, aux clubs ni aux fédérations. Les logos restent la propriété de leurs détenteurs.</p>`;
-  document.getElementById("world-league").addEventListener("change", (e) => {
+      ${(h.internationalWinners || []).length ? `<br><small class="club-meta">🌍 ${(h.internationalWinners || []).map((w) => `${esc(w.nom)} : ${esc(w.winner)}`).join(" · ")}</small>` : ""}</p>`).join("")) : ""}
+    ${fold("Sources & logos", `<p class="club-meta">Logos des compétitions${COMP_LOGO_COVERAGE ? ` (${COMP_LOGO_COVERAGE.found}/${COMP_LOGO_COVERAGE.total})` : ""} et des clubs : football-logos.cc / TheSportsDB · jeu fan gratuit et non commercial, non affilié à Konami, aux clubs ni aux fédérations. Les logos restent la propriété de leurs détenteurs.</p>`)}`;
+  }
+
+  app.innerHTML = `
+    <header class="screen-head">
+      <p class="eyebrow">Monde</p>
+      <h1>🌍 Monde vivant</h1>
+      <p class="muted">Saison ${esc(seasonLabel(career))} · tous les championnats avancent avec tes résultats.</p>
+    </header>
+    <div class="stat-grid stat-grid--3">
+      <div class="stat-tile"><b>${world.round}</b><span>Journée</span></div>
+      <div class="stat-tile"><b>${esc(month.nom)}</b><span>Mois ${month.numero}</span></div>
+      <div class="stat-tile"><b>${pos ? `${pos.rank}e` : "—"}</b><span>${pos ? `${pos.points} pts` : "Classement"}</span></div>
+    </div>
+    <div class="badge-row" style="margin-bottom:12px">
+      <span class="chip chip--gold">🎉 Cérémonie dans ${inCeremony} match${inCeremony > 1 ? "s" : ""}</span>
+      ${fold("Comment ça marche", `<p class="club-meta">Chaque résultat que tu saisis à la fin de ton match fait jouer tous les championnats en même temps, et c'est seulement là que leurs scores finaux se dévoilent. Les coupes et l'Europe sont simulées selon la force et la forme : tu n'as aucun pouvoir dessus.</p>`)}
+    </div>
+    <nav class="screen-tabs" aria-label="Sections du monde vivant">
+      ${tabs.map(([id, label]) => `<a class="screen-tab${id === tab ? " active" : ""}" href="#/monde?${id}"${id === tab ? ` aria-current="page"` : ""}>${label}</a>`).join("")}
+    </nav>
+    ${body}`;
+  const leagueSelect = document.getElementById("world-league");
+  if (leagueSelect) leagueSelect.addEventListener("change", (e) => {
     worldFilter.leagueId = e.target.value; render();
   });
-  document.getElementById("world-comp").addEventListener("change", (e) => {
+  const compSelect = document.getElementById("world-comp");
+  if (compSelect) compSelect.addEventListener("change", (e) => {
     worldFilter.competitionId = e.target.value; render();
   });
   const intlSelect = document.getElementById("world-intl");
   if (intlSelect) intlSelect.addEventListener("change", (e) => {
     worldFilter.intlId = e.target.value; render();
   });
-  if (showSelections) {
-    document.getElementById("selections")?.scrollIntoView();
-  }
 }
 
 export let seasonReviewConfirmed = false;

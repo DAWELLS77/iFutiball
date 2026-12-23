@@ -211,12 +211,13 @@ export function viewPlayers() {
   const europeLeagues = LEAGUES.filter((l) => PLAYER_LEAGUE_IDS.includes(l.id));
   const f = playersFilter;
   app.innerHTML = `
+    <header class="screen-head"><p class="eyebrow">Équipe</p>
     <h1>👟 Joueurs</h1>
-    <p class="lead">${mod.PLAYERS_TOTAL.toLocaleString("fr-FR")} joueurs des clubs européens du jeu,
-    saison 2026/27 : poste principal, sous-postes possibles, âge et dossard.
-    Appuie sur un joueur pour sa fiche et pour lui mettre ton propre portrait.
-    <br><small>Effectifs : dataset EA FC 27 (snapshot sept. 2026) · dossards : PesLig (clubs allemands : Wikipédia) ·
-    portraits : FUTBIN · jeu fan gratuit, non affilié à Konami ni à EA.</small></p>
+    <p class="muted">${mod.PLAYERS_TOTAL.toLocaleString("fr-FR")} joueurs, saison 2026/27.</p></header>
+    <details class="fold"><summary>Sources — Voir plus</summary><div class="fold-body">
+    <p class="club-meta">Poste principal, sous-postes possibles, âge et dossard. Appuie sur un joueur pour sa fiche et pour lui mettre ton propre portrait.</p>
+    <p class="club-meta">Effectifs : dataset EA FC 27 (snapshot sept. 2026) · dossards : PesLig (clubs allemands : Wikipédia) · portraits : FUTBIN · jeu fan gratuit, non affilié à Konami ni à EA.</p>
+    </div></details>
     <div class="field">
       <label for="players-q">Rechercher un joueur</label>
       <input id="players-q" type="search" value="${esc(f.q)}" placeholder="Ex. Mbappé, Haaland, Bellingham…" autocomplete="off">
@@ -259,9 +260,7 @@ export function viewPlayers() {
     // Portraits : charge les atlas des ligues présentes dans les
     // résultats. À l'arrivée, les avatars sont patchés en place,
     // sans reconstruire la liste (correctif clignotement).
-    for (const leagueId of new Set(entries.map((e) => e.league.id))) {
-      ensurePortraitAtlas(leagueId);
-    }
+  // v37 : portraits chargés quand ils approchent de l'écran (observateur app.js).
   };
   fillClubs();
   renderList();
@@ -300,7 +299,6 @@ export function viewSquad(param) {
   }
   const mod = playersModule;
   const squad = mod.squadOf(club.id);
-  ensurePortraitAtlas(league.id); // portraits patchés en place, pas de re-rendu
   const lines = ["Gardiens", "Défense", "Milieu", "Attaque"];
   app.innerHTML = `
     <button class="btn btn-ghost btn-small" id="squad-back" type="button">← ${esc(league.nom)}</button>

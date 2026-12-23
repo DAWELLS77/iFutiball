@@ -140,8 +140,7 @@ function decisionHtml(camps) {
   </section>`;
 }
 
-export function viewPresse() {
-  initPresseLogos();
+export function viewPresse(param) {
   if (!career) {
     viewNeedCareer("📰 Presse, direction & fans",
       "Les camps vivants de ta carrière : rumeurs à vérité secrète, conférences avant et après chaque match, objectifs de la direction par bloc de 5 matchs, fans sur les réseaux.");
@@ -157,24 +156,20 @@ export function viewPresse() {
     : `${PRESSE.length} médias`;
   const activeRumors = camps.rumors.filter((r) => !r.revealed);
 
-  app.innerHTML = `
-    <h1>📰 Presse, direction & fans</h1>
-    <p class="lead">Trois camps, chacun ses intérêts, sa mémoire et sa logique.
-    La presse publie ragots, rumeurs et pronos — parfois elle ment, et sa crédibilité
-    évolue quand la vérité sort. La direction juge par bloc de 5 matchs.
-    Les fans parlent sur les réseaux. Et toi, tu tranches.</p>
-    <p class="club-meta">${coverage} · conférences avant et après chaque match, skippables sans punition.</p>
-    ${managerIdentityHtml() ? `<section class="card">${managerIdentityHtml()}</section>` : ""}
-    ${decisionHtml(camps)}
-    <h2>🏛️ La direction</h2>
-    ${directionHtml(camps)}
-    <h2>🗞️ Le fil presse</h2>
-    ${activeRumors.length ? `<p class="club-meta">Rumeur${activeRumors.length > 1 ? "s" : ""} en cours :
-      ${activeRumors.slice(0, 3).map((r) => `« ${esc(r.titre)} » (${esc(r.mediaNom)}, crédibilité ${mediaCredibility(camps, r.mediaId)}/100)`).join(" · ")}${activeRumors.length > 3 ? ` · +${activeRumors.length - 3} autre${activeRumors.length > 4 ? "s" : ""}` : ""}
-      — la vérité sortira dans quelques matchs.</p>` : ""}
-    ${feedHtml(camps)}
-    <h2>📣 Les fans sur les réseaux</h2>
-    ${fansHtml(camps)}
+  // v37 : onglets, un camp à la fois. Décision toujours visible.
+  const tabs = [["fil", "🗞️ Fil presse"], ["direction", "🏛️ Direction"],
+    ["fans", "📣 Fans"], ["medias", "🎙️ Médias"]];
+  const tab = param === "conferences" || param === "decisions" ? "fil"
+    : tabs.some(([id]) => id === param) ? param : "fil";
+  const fold = (label, inner, open) =>
+    `<details class="fold"${open ? " open" : ""}><summary>${label} — Voir plus</summary><div class="fold-body">${inner}</div></details>`;
+  let body = "";
+  if (tab === "direction") {
+    body = `<h2 id="direction">🏛️ La direction</h2>${directionHtml(camps)}`;
+  } else if (tab === "fans") {
+    body = `<h2 id="fans">📣 Les fans sur les réseaux</h2>${fansHtml(camps)}`;
+  } else if (tab === "medias") {
+    body = `
     ${myMedia ? `<section class="card">
       <h2 style="margin-top:0">🎙️ La voix presse de ta carrière ce mois-ci</h2>
       <div class="presse-row">
@@ -185,9 +180,9 @@ export function viewPresse() {
       </div>
       <p class="club-meta">Elle portera la voix presse à la prochaine cérémonie du mois, puis une autre rédaction prendra le relais.</p>
     </section>` : `<section class="card"><p class="club-meta">Ton championnat n'est pas dans les 6 suivis par la presse du jeu : pas de rédaction dédiée, mais la direction et les fans vivent quand même.</p></section>`}
-    ${PRESSE_CHAMPIONNATS.map((champ) => `
-      <h2>${esc(champ.pays)} — ${esc(champ.championnat)}${champ.leagueId === myLeague ? " ⭐ ton championnat" : ""}</h2>
-      <section class="card club-list">
+    ${PRESSE_CHAMPIONNATS.map((champ) => fold(
+      `${esc(champ.pays)} — ${esc(champ.championnat)}${champ.leagueId === myLeague ? " ⭐ ton championnat" : ""}`,
+      `<section class="card club-list">
         ${presseForLeague(champ.leagueId).map((media) => {
           const journalist = journalistForMedia(media.id);
           const memory = camps.journalistMemory[media.id] || {};
@@ -205,12 +200,29 @@ export function viewPresse() {
             </div>
           </div>`;
         }).join("")}
-      </section>`).join("")}
-    <section class="card">
-      <p class="club-meta">Logos et noms des médias : marques de leurs propriétaires respectifs, affichés dans un jeu de fan non commercial.
-      Sources : sites officiels des médias et Wikimedia. Aucun asset extrait d'eFootball/Konami. Retrait sur demande des ayants droit.
-      Les journalistes sont des personnages inventés du jeu.</p>
-    </section>`;
+      </section>`, champ.leagueId === myLeague)).join("")}
+    ${fold("Sources & marques", `<p class="club-meta">Logos et noms des médias : marques de leurs propriétaires respectifs, affichés dans un jeu de fan non commercial. Sources : sites officiels des médias et Wikimedia. Aucun asset extrait d'eFootball/Konami. Retrait sur demande des ayants droit. Les journalistes sont des personnages inventés du jeu.</p>`)}`;
+  } else {
+    body = `
+    <h2 id="fil">🗞️ Le fil presse</h2>
+    ${activeRumors.length ? `<div class="badge-row" style="margin-bottom:12px">${activeRumors.slice(0, 3).map((r) =>
+      `<span class="chip">🗞️ « ${esc(r.titre)} » · ${esc(r.mediaNom)} · crédibilité ${mediaCredibility(camps, r.mediaId)}/100</span>`).join("")}${activeRumors.length > 3 ? `<span class="chip chip--muted">+${activeRumors.length - 3} rumeurs</span>` : ""}</div>
+    <p class="club-meta">La vérité sortira dans quelques matchs.</p>` : ""}
+    ${feedHtml(camps)}`;
+  }
+  app.innerHTML = `
+    <header class="screen-head">
+      <p class="eyebrow">Actualités</p>
+      <h1>📰 Presse, direction & fans</h1>
+      <p class="muted">${coverage} · conférences avant et après chaque match.</p>
+    </header>
+    ${fold("Comment ça marche", `<p class="club-meta">Trois camps, chacun ses intérêts, sa mémoire et sa logique. La presse publie ragots, rumeurs et pronos — parfois elle ment, et sa crédibilité évolue quand la vérité sort. La direction juge par bloc de 5 matchs. Les fans parlent sur les réseaux. Et toi, tu tranches. Les conférences sont skippables sans punition.</p>
+    ${managerIdentityHtml() ? `<section class="card">${managerIdentityHtml()}</section>` : ""}`)}
+    <div id="decisions">${decisionHtml(camps)}</div>
+    <nav class="screen-tabs" aria-label="Sections presse">
+      ${tabs.map(([id, label]) => `<a class="screen-tab${id === tab ? " active" : ""}" href="#/presse?${id}"${id === tab ? ` aria-current="page"` : ""}>${label}</a>`).join("")}
+    </nav>
+    ${body}`;
 
   const round = career.world ? career.world.round : 0;
   // Anti-double-clic : dès qu'une action part, tous les boutons de

@@ -17,9 +17,9 @@ export const NAV_SECTIONS = [
     items: [
       { label: "Tableau de bord", icon: "📋", route: "accueil", desc: "Ta carrière en un coup d'œil" },
       { label: "Statistiques", icon: "📊", route: "stats", desc: "Victoires, buts, série" },
-      { label: "Classement", icon: "🏆", route: "monde", desc: "Ta position, les championnats" },
-      { label: "Actualités", icon: "📰", route: "presse", desc: "Presse, direction, supporters" },
-      { label: "Décisions", icon: "🔔", route: "presse", desc: "Ce qui attend ta décision" },
+      { label: "Classement", icon: "🏆", route: "monde", param: "classement", desc: "Ta position, les championnats" },
+      { label: "Actualités", icon: "📰", route: "presse", param: "fil", desc: "Presse, direction, supporters" },
+      { label: "Décisions", icon: "🔔", route: "presse", param: "decisions", desc: "Ce qui attend ta décision" },
     ],
   },
   {
@@ -41,7 +41,7 @@ export const NAV_SECTIONS = [
     items: [
       { label: "Mon calendrier", icon: "📅", route: "calendrier", desc: "Tes matchs, tes résultats" },
       { label: "Ligues eFootball", icon: "🏆", route: "ligues", desc: "Les clubs du jeu" },
-      { label: "Classements & coupes", icon: "📊", route: "monde", desc: "Championnats, coupes simulés" },
+      { label: "Classements & coupes", icon: "📊", route: "monde", param: "coupes", desc: "Championnats, coupes simulés" },
       { label: "Tirages & Europe", icon: "🎲", route: "tirage", desc: "Tirages et résultats" },
       { label: "Résultats", icon: "⚽", route: "calendrier", desc: "Scores saisis et révélés" },
       { label: "Bilan de saison", icon: "🏁", route: "bilan-saison", desc: "Champions, montées, descentes" },
@@ -51,8 +51,8 @@ export const NAV_SECTIONS = [
     id: "mercato", label: "Mercato", icon: "🔁",
     items: [
       { label: "Transferts", icon: "🔁", route: "mercato", desc: "Marché, cibles, négociations" },
-      { label: "Offres & départs", icon: "📨", route: "mercato", desc: "Offres pour tes joueurs" },
-      { label: "Fenêtres & historique", icon: "🧾", route: "mercato", desc: "Fenêtres et transactions" },
+      { label: "Offres & départs", icon: "📨", route: "mercato", param: "offres", desc: "Offres pour tes joueurs" },
+      { label: "Fenêtres & historique", icon: "🧾", route: "mercato", param: "historique", desc: "Fenêtres et transactions" },
       { label: "Mon effectif", icon: "👥", route: "mon-effectif", desc: "L'effectif que tu construis" },
       { label: "Contrats entraîneurs", icon: "📝", route: "vestiaire", desc: "Ton contrat, tes prétendants" },
       { label: "Finances détaillées du club", icon: "💶", soon: true, desc: "Budget du club en détail" },
@@ -61,7 +61,7 @@ export const NAV_SECTIONS = [
   {
     id: "monde", label: "Monde", icon: "🌍",
     items: [
-      { label: "Monde vivant", icon: "🌍", route: "monde", desc: "Classements, coupes, Europe" },
+      { label: "Monde vivant", icon: "🌍", route: "monde", param: "classement", desc: "Classements, coupes, Europe" },
       { label: "Sélections", icon: "🏳️", route: "monde", param: "selections", desc: "Tes sélectionnés, les tournois" },
       { label: "Coupes internationales", icon: "🎲", route: "tirage", desc: "Tirages internationaux" },
       { label: "Europe", icon: "⭐", route: "tirage", desc: "Champions, Europa, Conférence" },
@@ -72,7 +72,7 @@ export const NAV_SECTIONS = [
     id: "recompenses", label: "Récompenses", icon: "🎖️",
     items: [
       { label: "Cérémonie du mois", icon: "🎉", route: "ceremonie", desc: "Lauréats du mois" },
-      { label: "Joueur du mois", icon: "🏅", route: "ceremonie", desc: "Tops buteurs et passeurs" },
+      { label: "Joueur du mois", icon: "🏅", route: "monde", param: "buteurs", desc: "Tops buteurs et passeurs" },
       { label: "Ballon d'Or", icon: "🏆", route: "ballon-or", desc: "La grande cérémonie" },
       { label: "Fin de saison", icon: "🎖️", route: "ballon-or", desc: "Équipe et joueurs de l'année" },
       { label: "Palmarès", icon: "🏛️", route: "palmares", desc: "Tes titres, saison après saison" },
@@ -82,10 +82,10 @@ export const NAV_SECTIONS = [
   {
     id: "actualites", label: "Actualités", icon: "📰",
     items: [
-      { label: "Presse & rumeurs", icon: "📰", route: "presse", desc: "21 médias, ragots, crédibilité" },
-      { label: "Conférences", icon: "🎙️", route: "presse", desc: "Avant et après les matchs" },
-      { label: "Direction & objectifs", icon: "🏛️", route: "presse", desc: "Objectifs par bloc de 5" },
-      { label: "Supporters", icon: "📣", route: "presse", desc: "Les fans en direct" },
+      { label: "Presse & rumeurs", icon: "📰", route: "presse", param: "fil", desc: "21 médias, ragots, crédibilité" },
+      { label: "Conférences", icon: "🎙️", route: "presse", param: "conferences", desc: "Avant et après les matchs" },
+      { label: "Direction & objectifs", icon: "🏛️", route: "presse", param: "direction", desc: "Objectifs par bloc de 5" },
+      { label: "Supporters", icon: "📣", route: "presse", param: "fans", desc: "Les fans en direct" },
       { label: "Missions", icon: "🎯", route: "missions", desc: "Confiance, objectifs" },
     ],
   },

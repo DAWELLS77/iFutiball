@@ -92,9 +92,23 @@ export function ensureLogic() {
 // générés en repli), puis les atlas arrivent en arrière-plan et
 // l'écran se re-rend. Décodage base64 natif via fetch(data:) au lieu
 // d'une boucle JS octet par octet sur le fil principal.
+// v37 (Dawells, 2026-12-23 : « les données existent, type logo et
+// visage, ça prend du temps ») : diagnostic — l'atlas logos unique
+// faisait 2,67 Mo et arrivait EN DERNIER d'une file au repos
+// (palmarès, compétitions, coachs, puis logos, chacun derrière un
+// requestIdleCallback) ; chaque atlas prêt déclenchait en plus un
+// re-rendu différé, annulé sur les écrans lourds. Résultat : écussons
+// générés longtemps, puis apparition d'un coup.
+// Correctif : atlas logos découpé par championnat
+// (js/data-logos-<ligue>.js, ~90-215 Ko), chargement uniquement de
+// ce qui approche de l'écran (IntersectionObserver), patch EN PLACE
+// du placeholder aux mêmes dimensions (zéro saut, zéro re-rendu).
+// Même traitement pour logos compétitions, portraits coachs, logos
+// presse et portraits joueurs : rien ne charge hors écran.
 export let LOGO_INDEX = {}, LOGO_COLS = 0, LOGO_ROWS = 0;
 export let logoAtlasUrl = null;
 export let logosReady = false;
+export const logoAtlases = new Map(); // leagueId -> {url,cols,rows,index,ready}
 export let COMP_LOGO_INDEX = {}, COMP_LOGO_COLS = 0, COMP_LOGO_ROWS = 0;
 export let compLogoAtlasUrl = null;
 export let compLogosReady = false;
@@ -104,6 +118,8 @@ export let presseLogoAtlasUrl = null;
 export let presseLogosReady = false;
 export let PRESSE_LOGO_COVERAGE = null;
 let presseLogosPromise = null;
+let compLogosPromise = null;
+let coachPortraitsPromise = null;
 export let CLUB_HONOURS = {};
 export let PORTRAIT_INDEX = {}, PORTRAIT_COLS = 0, PORTRAIT_ROWS = 0;
 export let portraitAtlasUrl = null;
@@ -123,57 +139,160 @@ export async function base64BlobUrl(base64) {
 export function loadAtlasImage(url, onReady) {
   const img = new Image();
   img.onload = onReady;
+  img.onerror = () => {};
   img.src = url;
 }
-// v17 (lenteur A15) : avant, chaque atlas prêt (logos, portraits coachs,
-// logos compétitions, palmarès) déclenchait un render() complet, y compris
-// sur le Mercato (recherche 7 385 joueurs + 60 lignes reconstruites,
-// 4 fois de suite = écran figé). Maintenant : un seul re-rendu fusionné,
-// différé, annulé si une feuille est ouverte, si Dawells tape dans un
-// champ, ou si l'écran est lourd (les logos apparaîtront à la prochaine
-// navigation, les écussons générés font le relais en attendant).
+// Conservé pour compatibilité (palmarès) : un re-rendu fusionné.
 export let atlasRenderTimer = null;
 export function scheduleAtlasRender(fn) {
   clearTimeout(atlasRenderTimer);
   atlasRenderTimer = setTimeout(() => {
     atlasRenderTimer = null;
-    if (!sheet.hidden) return;
+    if (typeof document === "undefined") return;
+    if (sheet && !sheet.hidden) return;
     const active = document.activeElement;
     if (active && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName)) return;
-    if (!fn && /^#\/(mercato|joueurs|mon-effectif|vestiaire)/.test(location.hash)) return;
     try { (fn || render)(); } catch { /* boot pas fini */ }
   }, 500);
 }
-export async function initLogos() {
-  try {
-    const mod = await import("./data-logos.js");
-    LOGO_INDEX = mod.LOGO_INDEX; LOGO_COLS = mod.LOGO_COLS; LOGO_ROWS = mod.LOGO_ROWS;
-    logoAtlasUrl = await base64BlobUrl(mod.LOGO_ATLAS);
-    loadAtlasImage(logoAtlasUrl, () => { logosReady = true; scheduleAtlasRender(); });
-  } catch { logosReady = false; }
+// Pose un atlas sur un placeholder, mêmes dimensions : aucun saut.
+function paintAtlas(el, url, cols, rows, index, px, py) {
+  const col = index % cols;
+  const row = Math.floor(index / cols);
+  el.textContent = "";
+  el.style.background = "";
+  el.style.backgroundImage = `url(${url})`;
+  el.style.backgroundSize = `${cols * px}px ${rows * (py || px)}px`;
+  el.style.backgroundPosition = `${-col * px}px ${-row * (py || px)}px`;
+  el.style.backgroundRepeat = "no-repeat";
 }
-export async function initCoachPortraits() {
-  try {
-    const mod = await import("./data-coach-portraits.js");
-    PORTRAIT_INDEX = mod.PORTRAIT_INDEX; PORTRAIT_COLS = mod.PORTRAIT_COLS; PORTRAIT_ROWS = mod.PORTRAIT_ROWS;
-    portraitAtlasUrl = await base64BlobUrl(mod.PORTRAIT_ATLAS);
-    loadAtlasImage(portraitAtlasUrl, () => { portraitsReady = true; scheduleAtlasRender(); });
-  } catch { portraitsReady = false; }
+export function patchCrestsInPlace(leagueId) {
+  const atlas = logoAtlases.get(leagueId);
+  if (!atlas || !atlas.ready || typeof document === "undefined") return 0;
+  let patched = 0;
+  document.querySelectorAll(`[data-crest-league="${leagueId}"]`).forEach((el) => {
+    const index = atlas.index[el.dataset.crestId];
+    const px = Number(el.dataset.crestSize) || 64;
+    if (index === undefined) return;
+    el.className = "crest crest-logo";
+    paintAtlas(el, atlas.url, atlas.cols, atlas.rows, index, px);
+    delete el.dataset.crestLeague; delete el.dataset.crestId; delete el.dataset.crestSize;
+    patched++;
+  });
+  return patched;
 }
-export async function initCompetitionLogos() {
-  try {
-    const mod = await import("./data-competition-logos-v2.js");
-    COMP_LOGO_INDEX = mod.COMP_LOGO_INDEX || {};
-    COMP_LOGO_COLS = mod.COMP_LOGO_COLS || 0;
-    COMP_LOGO_ROWS = mod.COMP_LOGO_ROWS || 0;
-    COMP_LOGO_COVERAGE = mod.COMP_LOGO_COVERAGE || null;
-    compLogoAtlasUrl = await base64BlobUrl(mod.COMP_LOGO_ATLAS);
-    loadAtlasImage(compLogoAtlasUrl, () => { compLogosReady = true; scheduleAtlasRender(); });
-  } catch { compLogosReady = false; }
+export function ensureLogoAtlas(leagueId) {
+  if (!leagueId || !/^[a-z0-9]+$/.test(leagueId)) return Promise.resolve(null);
+  const existing = logoAtlases.get(leagueId);
+  if (existing) {
+    if (existing.ready) patchCrestsInPlace(leagueId);
+    return existing.promise;
+  }
+  const entry = { url: null, cols: 0, rows: 0, index: {}, ready: false, promise: null };
+  logoAtlases.set(leagueId, entry);
+  entry.promise = (async () => {
+    try {
+      const mod = await import(`./data-logos-${leagueId}.js`);
+      entry.index = mod.LOGO_INDEX || {}; entry.cols = mod.LOGO_COLS; entry.rows = mod.LOGO_ROWS;
+      entry.url = await base64BlobUrl(mod.LOGO_ATLAS);
+      await new Promise((resolve) => loadAtlasImage(entry.url, resolve));
+      entry.ready = true; logosReady = true;
+      patchCrestsInPlace(leagueId);
+    } catch { logoAtlases.delete(leagueId); }
+    return entry;
+  })();
+  return entry.promise;
 }
-// Presse (2026-12-22) : atlas chargé UNIQUEMENT à l'ouverture de
-// l'écran Presse ou de la cérémonie, jamais au démarrage ni au
-// repos — fluidité A15 d'abord, comme Dawells l'a exigé.
+export async function initLogos(leagueId) {
+  // Ancien point d'entrée : ne charge plus l'atlas géant, seulement
+  // le championnat demandé (ou celui de la carrière).
+  const target = leagueId || (career && career.club && career.club.leagueId);
+  if (target) return ensureLogoAtlas(target);
+  return null;
+}
+export function patchCoachPortraitsInPlace() {
+  if (!portraitsReady || !portraitAtlasUrl || typeof document === "undefined") return 0;
+  let patched = 0;
+  document.querySelectorAll("[data-coach-portrait]").forEach((el) => {
+    const index = PORTRAIT_INDEX[el.dataset.coachPortrait];
+    const px = Number(el.dataset.coachSize) || 64;
+    if (index === undefined) return;
+    el.className = "crest coach-avatar coach-portrait";
+    paintAtlas(el, portraitAtlasUrl, PORTRAIT_COLS, PORTRAIT_ROWS, index, px);
+    el.removeAttribute("aria-hidden"); el.setAttribute("role", "img");
+    if (el.dataset.coachName) el.setAttribute("aria-label", `Portrait de ${el.dataset.coachName}`);
+    delete el.dataset.coachPortrait; delete el.dataset.coachSize; delete el.dataset.coachName;
+    patched++;
+  });
+  return patched;
+}
+export function initCoachPortraits() {
+  if (!coachPortraitsPromise) {
+    coachPortraitsPromise = (async () => {
+      try {
+        const mod = await import("./data-coach-portraits.js");
+        PORTRAIT_INDEX = mod.PORTRAIT_INDEX; PORTRAIT_COLS = mod.PORTRAIT_COLS; PORTRAIT_ROWS = mod.PORTRAIT_ROWS;
+        portraitAtlasUrl = await base64BlobUrl(mod.PORTRAIT_ATLAS);
+        await new Promise((resolve) => loadAtlasImage(portraitAtlasUrl, resolve));
+        portraitsReady = true;
+        patchCoachPortraitsInPlace();
+      } catch { portraitsReady = false; coachPortraitsPromise = null; }
+    })();
+  }
+  return coachPortraitsPromise;
+}
+export function patchCompLogosInPlace() {
+  if (!compLogosReady || !compLogoAtlasUrl || typeof document === "undefined") return 0;
+  let patched = 0;
+  document.querySelectorAll("[data-comp-logo]").forEach((el) => {
+    const index = COMP_LOGO_INDEX[el.dataset.compLogo];
+    const px = Number(el.dataset.compSize) || 48;
+    if (index === undefined) return;
+    el.className = "crest crest-logo comp-logo";
+    paintAtlas(el, compLogoAtlasUrl, COMP_LOGO_COLS, COMP_LOGO_ROWS, index, px);
+    el.removeAttribute("aria-hidden"); el.setAttribute("role", "img");
+    if (el.dataset.compName) el.setAttribute("aria-label", `Logo ${el.dataset.compName}`);
+    delete el.dataset.compLogo; delete el.dataset.compSize; delete el.dataset.compName;
+    patched++;
+  });
+  return patched;
+}
+export function initCompetitionLogos() {
+  if (!compLogosPromise) {
+    compLogosPromise = (async () => {
+      try {
+        const mod = await import("./data-competition-logos-v2.js");
+        COMP_LOGO_INDEX = mod.COMP_LOGO_INDEX || {};
+        COMP_LOGO_COLS = mod.COMP_LOGO_COLS || 0;
+        COMP_LOGO_ROWS = mod.COMP_LOGO_ROWS || 0;
+        COMP_LOGO_COVERAGE = mod.COMP_LOGO_COVERAGE || null;
+        compLogoAtlasUrl = await base64BlobUrl(mod.COMP_LOGO_ATLAS);
+        await new Promise((resolve) => loadAtlasImage(compLogoAtlasUrl, resolve));
+        compLogosReady = true;
+        patchCompLogosInPlace();
+      } catch { compLogosReady = false; compLogosPromise = null; }
+    })();
+  }
+  return compLogosPromise;
+}
+export function patchPresseLogosInPlace() {
+  if (!presseLogosReady || !presseLogoAtlasUrl || typeof document === "undefined") return 0;
+  let patched = 0;
+  document.querySelectorAll("[data-presse-logo]").forEach((el) => {
+    const index = PRESSE_LOGO_INDEX[el.dataset.presseLogo];
+    const w = Number(el.dataset.presseSize) || 112;
+    if (index === undefined) return;
+    el.className = "presse-logo";
+    paintAtlas(el, presseLogoAtlasUrl, PRESSE_LOGO_COLS, PRESSE_LOGO_ROWS, index, w, Math.round(w / 2));
+    el.removeAttribute("aria-hidden"); el.setAttribute("role", "img");
+    if (el.dataset.presseName) el.setAttribute("aria-label", `Logo ${el.dataset.presseName}`);
+    delete el.dataset.presseLogo; delete el.dataset.presseSize; delete el.dataset.presseName;
+    patched++;
+  });
+  return patched;
+}
+// Presse : atlas chargé uniquement quand un logo presse approche de
+// l'écran, jamais au démarrage.
 export function initPresseLogos() {
   if (!presseLogosPromise) {
     presseLogosPromise = (async () => {
@@ -184,7 +303,9 @@ export function initPresseLogos() {
         PRESSE_LOGO_ROWS = mod.PRESSE_LOGO_ROWS || 0;
         PRESSE_LOGO_COVERAGE = mod.PRESSE_LOGO_COVERAGE || null;
         presseLogoAtlasUrl = await base64BlobUrl(mod.PRESSE_LOGO_ATLAS);
-        loadAtlasImage(presseLogoAtlasUrl, () => { presseLogosReady = true; scheduleAtlasRender(); });
+        await new Promise((resolve) => loadAtlasImage(presseLogoAtlasUrl, resolve));
+        presseLogosReady = true;
+        patchPresseLogosInPlace();
       } catch { presseLogosReady = false; presseLogosPromise = null; }
     })();
   }
@@ -198,27 +319,56 @@ export async function initHonours() {
   } catch { CLUB_HONOURS = {}; }
 }
 export function initAtlasesWhenIdle() {
-  // v17 : un atlas à la fois, au repos, avec une pause entre chaque.
-  // Avant, les 4 partaient en parallèle (2,67 Mo de logos + 312 Ko de
-  // portraits coachs + 250 Ko de logos compétitions à analyser/décoder
-  // en même temps sur le fil principal de l'A15).
-  const queue = [initHonours, initCompetitionLogos, initCoachPortraits, initLogos];
-  const step = () => {
-    const next = queue.shift();
-    if (!next) return;
-    Promise.resolve().then(next).catch(() => {}).finally(() => {
-      if ("requestIdleCallback" in window) requestIdleCallback(step, { timeout: 3000 });
-      else setTimeout(step, 350);
-    });
-  };
-  if ("requestIdleCallback" in window) requestIdleCallback(step, { timeout: 4000 });
-  else setTimeout(step, 1200);
+  // v37 : plus aucune file d'atlas au repos. Seul le palmarès
+  // (8 Ko, chiffres) charge au repos ; logos et visages arrivent
+  // quand ils approchent de l'écran (scanLazyAssets).
+  const step = () => { initHonours().catch(() => {}); };
+  if (typeof window !== "undefined" && "requestIdleCallback" in window) {
+    requestIdleCallback(step, { timeout: 3000 });
+  } else setTimeout(step, 600);
+}
+// Observateur d'atlas : un placeholder ne déclenche son atlas que
+// lorsqu'il approche du viewport (marge 400px). Le hors-écran ne
+// coûte ni réseau ni décodage. Sans IntersectionObserver, repli :
+// chargement immédiat (ancien comportement, jamais cassé).
+let lazyAssetObserver = null;
+export function triggerLazyAsset(el) {
+  if (!el || !el.dataset) return;
+  if (el.dataset.crestLeague) ensureLogoAtlas(el.dataset.crestLeague);
+  else if (el.dataset.compLogo) initCompetitionLogos();
+  else if (el.dataset.coachPortrait) initCoachPortraits();
+  else if (el.dataset.presseLogo) initPresseLogos();
+  else if (el.dataset.portraitLeague) ensurePortraitAtlas(el.dataset.portraitLeague);
+}
+export function scanLazyAssets(root) {
+  if (typeof document === "undefined") return 0;
+  const scope = root && root.querySelectorAll ? root : document;
+  const els = scope.querySelectorAll(
+    "[data-crest-league],[data-comp-logo],[data-coach-portrait],[data-presse-logo],[data-portrait-league]");
+  if (!("IntersectionObserver" in window)) {
+    els.forEach(triggerLazyAsset);
+    return els.length;
+  }
+  if (!lazyAssetObserver) {
+    lazyAssetObserver = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          lazyAssetObserver.unobserve(entry.target);
+          triggerLazyAsset(entry.target);
+        }
+      }
+    }, { rootMargin: "400px 0px" });
+  }
+  els.forEach((el) => lazyAssetObserver.observe(el));
+  return els.length;
 }
 
 export const app = document.getElementById("app");
 export const fmNav = document.getElementById("fm-nav");
 export const fmNavBar = document.getElementById("fm-nav-bar");
 export const fmNavPanel = document.getElementById("fm-nav-panel");
+export const fmSubnav = document.getElementById("fm-subnav");
+export const fmNavBackdrop = document.getElementById("fm-nav-backdrop");
 export const saveIndicator = document.getElementById("save-indicator");
 export const sheet = document.getElementById("sheet");
 export const sheetBackdrop = document.getElementById("sheet-backdrop");
@@ -438,17 +588,23 @@ export function crestBackground(color, shape) {
 }
 export function crestHtml(club, size) {
   const px = size || 64;
-  const logoIndex = club.logoId ? LOGO_INDEX[club.logoId] : undefined;
-  if (logoIndex !== undefined && logosReady && logoAtlasUrl) {
-    const col = logoIndex % LOGO_COLS;
-    const row = Math.floor(logoIndex / LOGO_COLS);
-    const style = `width:${px}px;height:${px}px;background-image:url(${logoAtlasUrl});background-size:${LOGO_COLS * px}px ${LOGO_ROWS * px}px;background-position:${-col * px}px ${-row * px}px`;
+  // v37 : atlas par championnat, chargé quand l'écusson approche de
+  // l'écran. Placeholder généré aux mêmes dimensions en attendant,
+  // patché en place à l'arrivée (patchCrestsInPlace).
+  const leagueId = club.logoId ? String(club.logoId).replace(/-\d+$/, "") : null;
+  const atlas = leagueId ? logoAtlases.get(leagueId) : null;
+  const logoIndex = atlas && atlas.ready ? atlas.index[club.logoId] : undefined;
+  if (logoIndex !== undefined && atlas.url) {
+    const col = logoIndex % atlas.cols;
+    const row = Math.floor(logoIndex / atlas.cols);
+    const style = `width:${px}px;height:${px}px;background-image:url(${atlas.url});background-size:${atlas.cols * px}px ${atlas.rows * px}px;background-position:${-col * px}px ${-row * px}px`;
     return `<div class="crest crest-logo" style="${style}" aria-hidden="true"></div>`;
   }
-  // Repli : écusson généré maison (club libre ou logo manquant).
   const shape = club.plain ? "plain" : CREST_SHAPES[crestSeed(club.seed || club.initials) % CREST_SHAPES.length];
-  const style = `background:${crestBackground(safeColor(club.color), shape)}${size ? `;width:${size}px;height:${size}px` : ""}`;
-  return `<div class="crest crest-${shape}" style="${style}" aria-hidden="true"><span>${esc(club.initials)}</span></div>`;
+  const style = `background:${crestBackground(safeColor(club.color), shape)};width:${px}px;height:${px}px`;
+  const waiting = leagueId && club.logoId
+    ? ` data-crest-league="${esc(leagueId)}" data-crest-id="${esc(club.logoId)}" data-crest-size="${px}"` : "";
+  return `<div class="crest crest-${shape}" style="${style}" aria-hidden="true"${waiting}><span>${esc(club.initials)}</span></div>`;
 }
 
 export function dataCrestHtml(club, size) {
@@ -470,7 +626,8 @@ export function compLogoHtml(logoId, name, size) {
   const initials = String(name || "?").split(/\s+/)
     .filter((w) => /^[A-Za-zÀ-ÿ]/.test(w)).slice(0, 2)
     .map((w) => w[0].toUpperCase()).join("") || "?";
-  return `<div class="crest comp-logo comp-logo-fallback" style="width:${px}px;height:${px}px" aria-hidden="true"><span>${esc(initials)}</span></div>`;
+  const waiting = logoId ? ` data-comp-logo="${esc(logoId)}" data-comp-size="${px}" data-comp-name="${esc(name || "")}"` : "";
+  return `<div class="crest comp-logo comp-logo-fallback" style="width:${px}px;height:${px}px" aria-hidden="true"${waiting}><span>${esc(initials)}</span></div>`;
 }
 export function compTitleHtml(logoId, name, size) {
   return `<span class="comp-title">${compLogoHtml(logoId, name, size || 44)}<strong>${esc(name)}</strong></span>`;
@@ -492,7 +649,8 @@ export function presseLogoHtml(mediaId, name, width) {
   const initials = String(name || "?").split(/\s+/)
     .filter((word) => /^[A-Za-zÀ-ÿ]/.test(word)).slice(0, 2)
     .map((word) => word[0].toUpperCase()).join("") || "?";
-  return `<div class="presse-logo presse-logo-fallback" style="width:${w}px;height:${h}px" aria-hidden="true"><span>${esc(initials)}</span></div>`;
+  const waiting = mediaId ? ` data-presse-logo="${esc(mediaId)}" data-presse-size="${w}" data-presse-name="${esc(name || "")}"` : "";
+  return `<div class="presse-logo presse-logo-fallback" style="width:${w}px;height:${h}px" aria-hidden="true"${waiting}><span>${esc(initials)}</span></div>`;
 }
 
 // Vrai palmarès des grands clubs européens (data-honours.js, chiffres
@@ -583,7 +741,8 @@ export function coachAvatarHtml(coach, size) {
   }
   // Repli : avatar généré initiales + couleur (atlas pas encore prêt).
   const style = `background:linear-gradient(150deg, ${safeColor(coach.couleur)}, #05070d 170%)${size ? `;width:${size}px;height:${size}px` : ""}`;
-  return `<div class="crest coach-avatar" style="${style}" aria-hidden="true">${esc(initialsFromName(coach.nom))}</div>`;
+  const waiting = coach.id ? ` data-coach-portrait="${esc(coach.id)}" data-coach-size="${px}" data-coach-name="${esc(coach.nom)}"` : "";
+  return `<div class="crest coach-avatar" style="${style}" aria-hidden="true"${waiting}>${esc(initialsFromName(coach.nom))}</div>`;
 }
 export function coachInfoHtml(coach, text) {
   if (!coach) return "";
@@ -985,21 +1144,32 @@ export function worldSummaryHtml() {
   const nextIntl = nextInternationalEvent(career);
   const morale = teamMorale(career);
   const unavailable = (career.squad || []).filter((pl) => pl.unavailableReason);
+  const round = career.world.round;
+  const month = monthOfRound(Math.max(1, round));
+  const inCeremony = nextCeremonyRound(round) - round;
+  const details = [
+    nextIntl ? `<p class="club-meta">🌍 Prochain rendez-vous : <strong>${esc(nextIntl.nom)}</strong> (${esc(nextIntl.start)} → ${esc(nextIntl.end)}) — sélectionnés indisponibles pendant la fenêtre.</p>` : "",
+    unavailable.length ? `<p class="club-meta">🚫 Indisponibles (sélection) : ${unavailable.slice(0, 6).map((pl) => `${esc(pl.name)} (${esc(pl.nat)})`).join(", ")}${unavailable.length > 6 ? ` · +${unavailable.length - 6}` : ""}.</p>` : "",
+    morale.players.length ? `<p class="club-meta">💭 Moral : <strong>${esc(morale.label)}</strong> — ${morale.players.slice(0, 6).map((pl) => `${esc(pl.name)} ${esc(pl.moodLabel || "")}`).join(", ")}${morale.players.length > 6 ? ` · +${morale.players.length - 6}` : ""}.</p>` : "",
+    latest ? `<p class="club-meta">${esc(latest.icon)} ${esc(latest.text)}</p>` : "",
+  ].filter(Boolean).join("");
   return `<section class="card">
     <h2 style="margin-top:0">🌍 Monde vivant</h2>
-    <p style="margin:0">${scenario.icon} <strong>${esc(scenario.nom)}</strong>${
-      career.scenarioId === "defi"
-        ? ` · rêve : ${esc((TROPHY_TARGETS.find((t) => t.id === career.trophyTarget) || {}).label || "un trophée")}${career.world.trophyAchieved ? " — RÉUSSI 🏆" : ""}` : ""}<br>
-    Journée du monde : <strong>${career.world.round}</strong> · 📅 ${esc(monthOfRound(Math.max(1, career.world.round)).nom)} (mois ${monthOfRound(Math.max(1, career.world.round)).numero}) · 🎉 cérémonie dans <strong>${nextCeremonyRound(career.world.round) - career.world.round} match${nextCeremonyRound(career.world.round) - career.world.round > 1 ? "s" : ""}</strong>${
-      pos ? ` · ${esc(league.nom)} : <strong>${pos.rank}e</strong> (${pos.points} pts, ${pos.wins}V ${pos.draws}N ${pos.losses}D)` : ""}</p>
-    ${nextIntl ? `<p class="club-meta" style="margin:8px 0 0">🌍 Prochain rendez-vous international : <strong>${esc(nextIntl.nom)}</strong> (${esc(nextIntl.start)} → ${esc(nextIntl.end)})${nextIntl.kind === "tournoi" ? " — tes sélectionnés seront indisponibles pour tes amicaux pendant le tournoi" : " — trêve FIFA, sélectionnés indisponibles pendant la fenêtre"}.</p>` : ""}
-    ${unavailable.length ? `<p class="club-meta" style="margin:8px 0 0">🚫 Indisponibles (sélection) : ${unavailable.map((pl) => `${esc(pl.name)} (${esc(pl.nat)}, jusqu'au ${esc(pl.unavailableUntilDate)})`).join(", ")}.</p>` : ""}
-    ${morale.players.length ? `<p class="club-meta" style="margin:8px 0 0">💭 Moral du vestiaire : <strong>${esc(morale.label)}</strong> (${morale.value > 0 ? "+" : ""}${morale.value}) — ${morale.players.map((pl) => `${esc(pl.name)} ${esc(pl.moodLabel || "")}`).join(", ")}.</p>` : ""}
-    ${latest ? `<p class="club-meta" style="margin:8px 0 0">${esc(latest.icon)} ${esc(latest.text)}</p>` : ""}
+    <div class="stat-grid stat-grid--3">
+      <div class="stat-tile"><b>${round}</b><span>Journée</span></div>
+      <div class="stat-tile"><b>${esc(month.nom)}</b><span>Mois ${month.numero}</span></div>
+      <div class="stat-tile"><b>${pos ? `${pos.rank}e` : "—"}</b><span>${league ? esc(league.nom) : "Classement"}</span></div>
+    </div>
+    <div class="badge-row">
+      <span class="chip">${scenario.icon} ${esc(scenario.nom)}</span>
+      <span class="chip chip--gold">🎉 Cérémonie dans ${inCeremony} match${inCeremony > 1 ? "s" : ""}</span>
+      ${pos ? `<span class="chip chip--blue">${pos.points} pts · ${pos.wins}V ${pos.draws}N ${pos.losses}D</span>` : ""}
+    </div>
+    ${details ? dashFoldHtml("Détails du monde", details) : ""}
     <div class="match-actions">
-      <a class="btn btn-ghost btn-small" href="#/monde">Classements, coupes & Europe</a>
+      <a class="btn btn-ghost btn-small" href="#/monde?classement">📊 Classements</a>
       <a class="btn btn-ghost btn-small" href="#/monde?selections">🌍 Sélections</a>
-      <a class="btn btn-ghost btn-small" href="#/ceremonie">🎉 Cérémonie du mois</a>
+      <a class="btn btn-ghost btn-small" href="#/ceremonie">🎉 Cérémonie</a>
     </div>
   </section>`;
 }
@@ -1997,6 +2167,7 @@ export function functionalRouteSet() { return new Set(Object.keys(routes)); }
 export function closeNavPanel() {
   openNavSectionId = null;
   if (fmNavPanel) { fmNavPanel.hidden = true; fmNavPanel.innerHTML = ""; }
+  if (fmNavBackdrop) fmNavBackdrop.hidden = true;
   if (fmNavBar) fmNavBar.querySelectorAll(".fm-nav-btn").forEach((b) =>
     b.setAttribute("aria-expanded", "false"));
 }
@@ -2012,6 +2183,9 @@ export function openComingSoon(section, item) {
     </div>`);
   document.getElementById("soon-ok").addEventListener("click", closeSheet);
 }
+function navItemActive(item, routeName, routeParam) {
+  return item.route === routeName && (item.param || "") === (routeParam || "");
+}
 function navPanelHtml(section) {
   const functional = functionalRouteSet();
   const [routeName, routeParam] = (location.hash.replace("#/", "") || "accueil").split("?");
@@ -2020,36 +2194,74 @@ function navPanelHtml(section) {
       return `<button class="fm-nav-item is-soon" type="button" data-soon="${i}" aria-label="${esc(item.label)}, bientôt disponible">
         <span class="fm-nav-item-icon" aria-hidden="true">${esc(item.icon || "•")}</span>
         <span class="fm-nav-item-text"><strong>${esc(item.label)}</strong><small>${esc(item.desc || "")}</small></span>
-        <span class="soon-badge">Bientôt disponible</span>
+        <span class="soon-badge">Bientôt</span>
       </button>`;
     }
-    // Paramètre exact : sur #/vestiaire?dossards-list, seul l'item
-    // « Numéros de maillot » est actif, pas aussi « Vestiaire ».
-    const active = item.route === routeName &&
-      (item.param || "") === (routeParam || "");
+    const active = navItemActive(item, routeName, routeParam);
     return `<a class="fm-nav-item${active ? " active" : ""}" href="${esc(navItemHref(item))}" data-route="${esc(item.route)}">
       <span class="fm-nav-item-icon" aria-hidden="true">${esc(item.icon || "•")}</span>
       <span class="fm-nav-item-text"><strong>${esc(item.label)}</strong><small>${esc(item.desc || "")}</small></span>
+      <span class="fm-nav-chevron" aria-hidden="true">›</span>
     </a>`;
   }).join("");
-  return `<div class="fm-nav-panel-head">${esc(section.icon)} ${esc(section.label)}</div>
+  return `<div class="fm-nav-panel-head"><span>${esc(section.icon)} ${esc(section.label)}</span>
+      <button class="fm-nav-close" type="button" id="fm-nav-close" aria-label="Fermer le menu">✕</button></div>
     <div class="fm-nav-items">${items}</div>`;
 }
+// v37 (Dawells : « les menus ne sont pas vraiment séparés ») :
+// 1) menu principal = 8 rubriques, toujours en haut ;
+// 2) sous-menu persistant juste dessous, fond distinct, items de la
+//    rubrique active en chips défilantes, item actif en or ;
+// 3) contenu séparé par une ombre sous le bloc menu.
+// Tap sur une autre rubrique = on y va directement (première
+// sous-vue) ; tap sur la rubrique active = panneau overlay avec
+// fond assombri et bouton ✕, jamais collé au contenu.
 export function toggleNavSection(sectionId) {
   const section = NAV_SECTIONS.find((x) => x.id === sectionId);
   if (!section || !fmNavPanel) return;
+  const [name, param] = (location.hash.replace("#/", "") || "accueil").split("?");
+  const activeSection = navSectionForRoute(name, param);
+  if (sectionId !== activeSection) {
+    closeNavPanel();
+    const first = section.items.find((it) => !navItemIsSoon(it, functionalRouteSet()));
+    if (first) { location.hash = navItemHref(first); return; }
+  }
   if (openNavSectionId === sectionId) { closeNavPanel(); return; }
   openNavSectionId = sectionId;
   fmNavPanel.innerHTML = navPanelHtml(section);
   fmNavPanel.hidden = false;
+  if (fmNavBackdrop) fmNavBackdrop.hidden = false;
   fmNavBar.querySelectorAll(".fm-nav-btn").forEach((b) =>
     b.setAttribute("aria-expanded", String(b.dataset.section === sectionId)));
+  const closeBtn = document.getElementById("fm-nav-close");
+  if (closeBtn) closeBtn.addEventListener("click", closeNavPanel);
   fmNavPanel.querySelectorAll("[data-soon]").forEach((btn) => {
     btn.addEventListener("click", () =>
       openComingSoon(section, section.items[Number(btn.dataset.soon)]));
   });
   fmNavPanel.querySelectorAll("a.fm-nav-item").forEach((a) =>
     a.addEventListener("click", closeNavPanel));
+}
+export function renderSubnav(activeSection) {
+  if (!fmSubnav) return;
+  const section = NAV_SECTIONS.find((x) => x.id === activeSection) || NAV_SECTIONS[0];
+  const functional = functionalRouteSet();
+  const [routeName, routeParam] = (location.hash.replace("#/", "") || "accueil").split("?");
+  fmSubnav.innerHTML = `<span class="fm-subnav-label">${esc(section.icon)} ${esc(section.label)} ›</span>` +
+    section.items.map((item, i) => {
+      if (navItemIsSoon(item, functional)) {
+        return `<button class="fm-subnav-chip is-soon" type="button" data-sub-soon="${i}">${esc(item.icon || "")} ${esc(item.label)} <span class="soon-dot">Bientôt</span></button>`;
+      }
+      const active = navItemActive(item, routeName, routeParam);
+      return `<a class="fm-subnav-chip${active ? " active" : ""}" href="${esc(navItemHref(item))}"${active ? ` aria-current="page"` : ""}>${esc(item.icon || "")} ${esc(item.label)}</a>`;
+    }).join("");
+  fmSubnav.querySelectorAll("[data-sub-soon]").forEach((btn) =>
+    btn.addEventListener("click", () =>
+      openComingSoon(section, section.items[Number(btn.dataset.subSoon)])));
+  const activeChip = fmSubnav.querySelector(".fm-subnav-chip.active");
+  if (activeChip && fmSubnav.scrollWidth > fmSubnav.clientWidth) {
+    activeChip.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
 }
 export function buildNav() {
   if (!fmNavBar) return;
@@ -2060,6 +2272,7 @@ export function buildNav() {
      </button>`).join("");
   fmNavBar.querySelectorAll(".fm-nav-btn").forEach((btn) =>
     btn.addEventListener("click", () => toggleNavSection(btn.dataset.section)));
+  if (fmNavBackdrop) fmNavBackdrop.addEventListener("click", closeNavPanel);
   updateNavActive();
 }
 let lastNavSection = null;
@@ -2073,10 +2286,7 @@ export function updateNavActive() {
     if (on) btn.setAttribute("aria-current", "page");
     else btn.removeAttribute("aria-current");
   });
-  // Barre défilante mobile : la rubrique active (ex. Plus, tout au
-  // bout) peut être hors écran après une navigation par lien rapide.
-  // On la ramène dans la barre, uniquement quand elle change, sans
-  // animation (pas de clignotement, pas de saut de page).
+  renderSubnav(activeSection);
   if (activeSection !== lastNavSection) {
     lastNavSection = activeSection;
     const btn = fmNavBar.querySelector(`[data-section="${activeSection}"]`);
@@ -2106,7 +2316,9 @@ export function render() {
   // Sous-catégorie ancrée du même écran (Capitaine, Numéros,
   // Sélections) : l'écran est déjà rendu, on défile jusqu'à la
   // section sans tout reconstruire (fluidité + pas de clignotement).
-  if (param && lastRouteKey && lastRouteKey.split("?")[0] === name &&
+  // Monde et Presse : le paramètre est un onglet, il re-rend l'écran.
+  if (param && name !== "monde" && name !== "presse" &&
+      lastRouteKey && lastRouteKey.split("?")[0] === name &&
       placeholderRouteKey !== routeKey) {
     const anchor = document.getElementById(param);
     if (anchor && app.contains(anchor)) {
@@ -2203,6 +2415,16 @@ export function render() {
 
 buildNav();
 window.addEventListener("hashchange", render);
+// v37 : tout placeholder d'atlas qui entre dans le DOM (écran, feuille,
+// liste filtrée) est observé ; il ne charge que près du viewport.
+if (typeof MutationObserver !== "undefined") {
+  let scanTimer = null;
+  const mo = new MutationObserver(() => {
+    clearTimeout(scanTimer);
+    scanTimer = setTimeout(() => scanLazyAssets(document), 30);
+  });
+  mo.observe(document.body, { childList: true, subtree: true });
+}
 
 (async () => {
   // Les trois lectures de démarrage en parallèle : avant, managers

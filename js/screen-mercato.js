@@ -86,9 +86,7 @@ export async function viewMercato() {
   });
   // Portraits patchés en place à l'arrivée des atlas, sans re-rendu
   // complet du mercato (correctif clignotement, Dawells 2026-12-22).
-  for (const leagueId of new Set([...career.squad, ...m.targets].map((p) => p.leagueId).filter(Boolean))) {
-    ensurePortraitAtlas(leagueId);
-  }
+  // v37 : portraits chargés quand ils approchent de l'écran (observateur app.js).
   const pendingEvents = m.events.filter((e) => e.status === "pending");
   // Joueurs volontaires : groupe construit à la création, refus
   // définitifs, négociation après la première saison pour rester.
@@ -155,6 +153,7 @@ export async function viewMercato() {
       </div>
     </section>`).join("")}` : ""}
 
+    <div id="offres"></div>
     ${pendingOffers.length ? `<h2 class="section-title">📨 Offres reçues (${pendingOffers.length})</h2>
       ${pendingOffers.map((o) => {
         const player = career.squad.find((p) => p.key === o.playerKey);
@@ -252,7 +251,7 @@ export async function viewMercato() {
         <button class="btn btn-ghost btn-small" type="button" data-target="${esc(e.player.key)}">${isTarget(e.player.key) ? "🎯 Cible ✓" : "🎯 Cibler"}</button>
         ${win.open ? `<button class="btn btn-primary btn-small" type="button" data-negotiate="${esc(e.player.key)}">Négocier</button>` : ""}`)).join("")}` : ""}
 
-    <h2 class="section-title">🎯 Mes cibles (${m.targets.length})</h2>
+    <h2 class="section-title" id="cibles">🎯 Mes cibles (${m.targets.length})</h2>
     ${m.targets.length ? `
       ${m.targets.slice(0, 60).map((t) => mercatoRowHtml(mod, t, `
         ${(win.open || (t.source === "collection" && career.squad.length < 23)) ? (t.source === "collection"
@@ -282,7 +281,7 @@ export async function viewMercato() {
       <button class="btn btn-ghost" id="add-collection" type="button">➕ Ajouter un joueur de ma collection</button>
     </section>
 
-    <h2 class="section-title">🔎 Marché des transferts</h2>
+    <h2 class="section-title" id="marche">🔎 Marché des transferts</h2>
     <div class="field">
       <label for="mercato-q">Rechercher un joueur à recruter</label>
       <input id="mercato-q" type="search" value="${esc(mercatoFilter.q)}" placeholder="Ex. Mbappé, Haaland…" autocomplete="off">
@@ -294,13 +293,14 @@ export async function viewMercato() {
       </select></div>
     <div id="mercato-results"></div>
 
-    <h2 class="section-title">🧾 Historique des transferts</h2>
+    <h2 class="section-title" id="historique">🧾 Historique des transferts</h2>
     ${m.transfers.length ? `
-      ${m.transfers.slice(0, 60).map((t) => `<article class="card card--compact list-row">
+      ${m.transfers.slice(0, 10).map((t) => `<article class="card card--compact list-row">
         <span class="club-info"><strong>${t.type === "vente" ? "↗️" : "↙️"} ${esc(t.playerName)}</strong>
         <small class="club-meta">${esc(t.fromClub)} → ${esc(t.toClub)} · saison ${esc(seasonLabel({ ...career, season: t.season }))} · fenêtre ${t.window === "mi" ? "mi-saison" : "fin de saison"}</small></span>
         <span class="chip chip--gold">${esc(formatEUR(t.feeEUR))}</span>
       </article>`).join("")}
+      ${m.transfers.length > 10 ? `<details class="fold"><summary>Les ${Math.min(m.transfers.length, 60) - 10} transferts précédents — Voir plus</summary><div class="fold-body">${m.transfers.slice(10, 60).map((t) => `<article class="card card--compact list-row"><span class="club-info"><strong>${t.type === "vente" ? "↗️" : "↙️"} ${esc(t.playerName)}</strong><small class="club-meta">${esc(t.fromClub)} → ${esc(t.toClub)} · saison ${esc(seasonLabel({ ...career, season: t.season }))}</small></span><span class="chip chip--gold">${esc(formatEUR(t.feeEUR))}</span></article>`).join("")}</div></details>` : ""}
       ${m.transfers.length > 60 ? `<p class="club-meta">… et ${m.transfers.length - 60} transferts plus anciens (conservés dans ta sauvegarde).</p>` : ""}`
     : `<section class="card empty-state">Aucun transfert pour l'instant. Le premier s'écrira pendant une fenêtre ouverte.</section>`}
     <details class="fold"><summary>Voir plus</summary>
@@ -881,9 +881,7 @@ export async function viewMySquad() {
   const { club: myClub, league: myLeague } = myClubInfo();
   const win = currentWindow();
   const lines = ["Gardiens", "Défense", "Milieu", "Attaque"];
-  for (const leagueId of new Set(career.squad.map((p) => p.leagueId).filter(Boolean))) {
-    ensurePortraitAtlas(leagueId); // portraits patchés en place, pas de re-rendu
-  }
+  // v37 : portraits chargés quand ils approchent de l'écran (observateur app.js).
   app.innerHTML = `
     <header class="screen-head">
       <h1>👥 Mon effectif</h1>
