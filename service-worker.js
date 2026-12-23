@@ -36,8 +36,12 @@
 // v37 : menus séparés (principal / sous-menu / contenu, panneau
 // overlay), Monde et Presse en onglets, atlas logos découpé par
 // championnat et chargé quand visible seulement (patch en place).
+// v38 : ligue du joueur en scores réels saisis journée par journée
+// (jamais simulée), autres ligues/coupes simulées, classement de sa
+// ligue modifiable seulement mi/fin de saison, top 20 buteurs et
+// passeurs réel modifiable, anciens simulés marqués/remplaçables.
 // Garder CACHE_VERSION en accord avec js/version.js.
-const CACHE_VERSION = "ifutiball-v37";
+const CACHE_VERSION = "ifutiball-v38";
 // Cache données PERSISTANT (étape 7, lenteur A15) : les gros fichiers
 // de données (atlas logos/portraits, base joueurs) vivent ici et ne
 // sont PAS purgés à chaque nouvelle version. Servis en
