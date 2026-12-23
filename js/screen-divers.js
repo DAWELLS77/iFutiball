@@ -5,6 +5,8 @@ import { bindMercatoReelButtons, mercatoReelStatusHtml } from "./screen-mercato-
 import { COACHES, LEAGUES, PATHS, TROPHY_TARGETS, app, applyImportedSettings, career, closeSheet, coachAvatarHtml, coachCurrentClub, coachInfoHtml, coachProfile, coachesByPath, computeStats, confirmSheet, customManagers, customPortraits, deleteCareer, deleteCustomManager, ensureBudget, ensureWorld, esc, evaluateMissions, exportCareerJson, exportableSettings, findCoach, findPath, findScenario, importCareerFlow, persist, playstyleLabel, render, renewMissions, replaceCustomPortraits, saveCustomManagers, saveIndicator, managerIdentityHtml, searchCoaches, seasonLabel, setCareer, setCustomManagers, setCustomPortraits, showToast, statsRow, takeAutoBackup, viewNeedCareer } from "./app.js";
 import { clearJournal, formatJournalExport, loadJournal, recordError }
   from "./error-journal.js";
+import { guideDefaultEnabled, loadGuideState, setGuideEnabled, startGuide }
+  from "./guide.js";
 
 export function viewStats() {
   if (!career) { viewNeedCareer("📊 Statistiques", "Victoires, buts et série en cours apparaîtront dès ta première carrière créée."); return; }
@@ -349,6 +351,18 @@ export function viewSettings() {
       <button class="btn btn-primary" id="s-update" type="button">🔄 Vérifier et mettre à jour</button>
     </section>
     <section class="card settings-row">
+      <strong>🧭 Guide iFutiball</strong>
+      <small>Le guide montre le jeu écran par écran, sur le vrai menu.
+      Il ne s'impose jamais : active-le ou désactive-le ici, et refais-le
+      quand tu veux.</small>
+      <label class="guide-toggle-row">
+        <input type="checkbox" id="s-guide-toggle"
+          ${guideDefaultEnabled(loadGuideState(), Boolean(career)) ? "checked" : ""}>
+        <span>Guide activé</span>
+      </label>
+      <button class="btn btn-ghost" id="s-guide-redo" type="button">🧭 Refaire le guide</button>
+    </section>
+    <section class="card settings-row">
       <strong>🌍 Mise à jour mercato réel</strong>
       <small>Transferts confirmés du monde réel, appliqués à ta carrière
       après aperçu. Ton club et tes joueurs sont protégés. Vérification
@@ -462,6 +476,14 @@ export function viewSettings() {
       if (!err || err.name !== "AbortError") download();
     }
   });
+  const guideToggle = document.getElementById("s-guide-toggle");
+  if (guideToggle) guideToggle.addEventListener("change", () => {
+    setGuideEnabled(guideToggle.checked);
+    showToast(guideToggle.checked ? "🧭 Guide activé" : "🧭 Guide désactivé");
+  });
+  const guideRedo = document.getElementById("s-guide-redo");
+  if (guideRedo) guideRedo.addEventListener("click", () =>
+    startGuide({ hasCareer: Boolean(career) }));
   bindMercatoReelButtons(app);
   document.getElementById("s-import").addEventListener("click", importCareerFlow);
   fillSecurityCard();

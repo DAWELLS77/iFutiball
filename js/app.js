@@ -21,7 +21,7 @@ import { loadCareer, saveCareer, deleteCareer, exportCareerJson, parseImportedCa
 import { LEAGUES, findLeague, findClub, searchClubs, starsLabel, totalClubs, leaguesByDivision } from "./data-leagues.js";
 // Refonte FM (Dawells, 2026-12-22) : rubriques horizontales +
 // « Bientôt disponible » automatique, module pur sans DOM.
-import { NAV_SECTIONS, navItemIsSoon, navSectionForRoute, navItemHref } from "./navigation.js";
+import { NAV_SECTIONS, navItemIsSoon, navSectionForRoute, navItemHref, navSectionEntryItem } from "./navigation.js";
 // Déjà dans la fermeture statique via store.js : aucun octet de
 // démarrage en plus, sert aux sauvegardes automatiques (lot A).
 import { buildExportPayload } from "./data-transfer.js";
@@ -1939,8 +1939,13 @@ export function viewHome() {
         <a class="btn btn-ghost" href="#/entraineurs">🧠 Entraîneurs</a>
         <a class="btn btn-ghost" href="#/joueurs">👟 Joueurs (Europe)</a>
         <button class="btn btn-ghost" id="home-import" type="button">Importer une carrière</button>
+        <button class="btn btn-ghost" id="home-guide" type="button">🧭 Découvrir iFutiball avec le guide</button>
       </section>`;
     document.getElementById("home-import").addEventListener("click", () => importCareerFlow());
+    document.getElementById("home-guide").addEventListener("click", () => {
+      import("./guide.js").then((g) => g.startGuide({ hasCareer: false }))
+        .catch(() => showToast("Guide impossible à charger, réessaie avec une connexion"));
+    });
     return;
   }
   const stats = computeStats(career);
@@ -2334,7 +2339,7 @@ export function toggleNavSection(sectionId) {
   const activeSection = navSectionForRoute(name, param);
   if (sectionId !== activeSection) {
     closeNavPanel();
-    const first = section.items.find((it) => !navItemIsSoon(it, functionalRouteSet()));
+    const first = navSectionEntryItem(section, functionalRouteSet());
     if (first) { location.hash = navItemHref(first); return; }
   }
   if (openNavSectionId === sectionId) { closeNavPanel(); return; }
@@ -2646,6 +2651,16 @@ if (typeof MutationObserver !== "undefined") {
   if ("requestIdleCallback" in window) {
     requestIdleCallback(autoDailyBackup, { timeout: 6000 });
   } else setTimeout(autoDailyBackup, 2000);
+  // Guide nouveaux joueurs : chargé à la demande au repos, jamais
+  // au démarrage. Carrière existante = désactivé par défaut sans
+  // popup ; nouveau joueur sans carrière = proposition douce.
+  const bootGuide = () => {
+    import("./guide.js").then((g) => g.guideBoot({ hasCareer: Boolean(career) }))
+      .catch(() => {});
+  };
+  if ("requestIdleCallback" in window) {
+    requestIdleCallback(bootGuide, { timeout: 6000 });
+  } else setTimeout(bootGuide, 2500);
   // Logique lourde au repos : les résumés de l'accueil apparaissent
   // ensuite sans retarder le premier affichage.
   const loadLogicIdle = () => ensureLogic().then(async () => {

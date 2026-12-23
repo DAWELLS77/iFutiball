@@ -92,13 +92,13 @@ export const NAV_SECTIONS = [
   {
     id: "plus", label: "Plus", icon: "➕",
     items: [
-      { label: "Missions", icon: "🎯", route: "missions", desc: "Objectifs de la direction" },
+      { label: "Réglages", icon: "⚙️", route: "reglages", desc: "Guide, exporter, importer" },
       { label: "Nouvelle carrière", icon: "⚽", route: "nouvelle", desc: "Créer, recommencer" },
-      { label: "Statistiques", icon: "📊", route: "stats", desc: "Ton bilan chiffré" },
-      { label: "Réglages", icon: "⚙️", route: "reglages", desc: "Exporter, importer, supprimer" },
-      { label: "Ma carrière", icon: "📋", route: "accueil", desc: "Résumé de ta carrière" },
       { label: "Palmarès", icon: "🏛️", route: "palmares", desc: "Tes titres, saison après saison" },
       { label: "Soutenir iFutiball", icon: "⭐", route: "soutenir", desc: "Garder le jeu gratuit" },
+      { label: "Missions", icon: "🎯", route: "missions", desc: "Objectifs de la direction" },
+      { label: "Statistiques", icon: "📊", route: "stats", desc: "Ton bilan chiffré" },
+      { label: "Ma carrière", icon: "📋", route: "accueil", desc: "Résumé de ta carrière" },
       { label: "Paramètres avancés", icon: "🛠️", soon: true, desc: "Réglages fins du jeu" },
     ],
   },
@@ -150,4 +150,19 @@ export function navItemHref(item) {
   // produire « #/undefined » si un rendu l'utilise comme lien.
   if (!item || !item.route) return "#/accueil";
   return `#/${item.route}${item.param ? `?${item.param}` : ""}`;
+}
+
+// Écran d'entrée quand on tape une autre rubrique : le premier
+// item fonctionnel APPARTENANT à cette rubrique. Correctif v41
+// (Dawells : « le menu Plus ne marche plus ») : avant, on prenait
+// le premier item tout court ; pour Plus c'était Missions, dont la
+// rubrique propriétaire est Actualités, donc Plus ne devenait
+// jamais la rubrique active et son panneau ne s'ouvrait jamais.
+export function navSectionEntryItem(section, functionalRoutes) {
+  if (!section) return null;
+  const functional = section.items.filter(
+    (it) => !navItemIsSoon(it, functionalRoutes));
+  return functional.find(
+    (it) => navSectionForRoute(it.route, it.param) === section.id)
+    || functional[0] || null;
 }

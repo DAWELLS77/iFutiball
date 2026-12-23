@@ -1269,3 +1269,58 @@ button.list-row { width: 100%; background: transparent; border-top: 0; border-le
 .plain-list li { padding: 8px 10px; border: 1px solid var(--line);
   border-radius: 12px; margin-bottom: 6px; background: var(--profond); }
 .plain-list small { display: block; margin-top: 2px; }
+
+/* Guide intégré nouveaux joueurs (2026-12-23) : surlignage de
+   l'élément réel + carte courte en bas, une étape à la fois.
+   Aucun voile plein écran : le vrai menu reste visible et
+   utilisable, le guide ne bloque jamais le jeu. */
+.guide-root { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+.guide-ring {
+  position: fixed; border: 3px solid var(--jaune); border-radius: 14px;
+  box-shadow: 0 0 0 4px rgba(255, 214, 0, .22), 0 0 18px rgba(255, 214, 0, .35);
+  pointer-events: none;
+  transition: left .25s var(--ease), top .25s var(--ease),
+    width .25s var(--ease), height .25s var(--ease);
+}
+.guide-ring[hidden] { display: none; }
+.guide-card {
+  position: fixed; left: 12px; right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  max-width: 560px; margin: 0 auto; pointer-events: auto;
+  background: var(--profond); color: var(--text);
+  border: 1px solid rgba(255, 214, 0, .45); border-radius: var(--radius);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, .5); padding: 14px 16px 16px;
+}
+.guide-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; margin-bottom: 8px;
+}
+.guide-count { color: var(--jaune); font-weight: 800; font-size: .85rem; }
+.guide-close {
+  min-width: 44px; min-height: 44px; border: 0; border-radius: 12px;
+  background: transparent; color: var(--muted); font-size: 1.05rem;
+}
+.guide-bar {
+  height: 6px; border-radius: 3px; overflow: hidden;
+  background: rgba(167, 178, 194, .22); margin-bottom: 10px;
+}
+.guide-bar span {
+  display: block; height: 100%; background: var(--jaune);
+  transition: width .25s var(--ease);
+}
+.guide-title { margin: 0 0 6px; font-size: 1.12rem; line-height: 1.25; }
+.guide-text { margin: 0; color: var(--text); line-height: 1.45; }
+.guide-actions {
+  display: flex; gap: 8px; align-items: center; margin-top: 14px;
+  flex-wrap: wrap;
+}
+.guide-actions .btn { min-height: 44px; }
+.guide-next { margin-left: auto; }
+.guide-toggle-row {
+  display: flex; align-items: center; gap: 12px; min-height: 44px;
+  cursor: pointer;
+}
+.guide-toggle-row input { width: 22px; height: 22px; accent-color: var(--jaune); }
+@media (prefers-reduced-motion: reduce) {
+  .guide-ring, .guide-bar span { transition: none; }
+}
