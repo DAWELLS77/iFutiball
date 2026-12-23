@@ -1483,60 +1483,203 @@ export function viewNeedCareer(title, desc) {
    Centre de contrôle : essentiel d'abord (prochain match, dernier
    résultat, classement, forme, alertes), le reste en cartes
    compactes. Réutilise les résumés existants, aucune donnée nouvelle. */
+/* Refonte visuelle Accueil (chantier B) : visuel d'abord, texte
+   court, détail replié en .fold. Les résumés complets existants
+   (monde, mercato, missions, vestiaire, pré-saison) restent
+   accessibles tels quels dans les replis : aucune fonctionnalité
+   supprimée, mêmes liens et mêmes ids d'action. Les helpers
+   partagés avec les autres écrans ne sont pas modifiés. */
+export function dashFoldHtml(label, innerHtml) {
+  if (!innerHtml) return "";
+  return `<details class="fold"><summary>${esc(label)} — Voir plus</summary><div class="fold-body">${innerHtml}</div></details>`;
+}
+export function dashGaugeHtml(pct) {
+  const value = Math.max(0, Math.min(100, Math.round(pct || 0)));
+  return `<div class="gauge" role="img" aria-label="${value} %"><div class="gauge-fill" style="width:${value}%"></div></div>`;
+}
+export function dashChipsHtml(chips) {
+  const items = chips.filter(Boolean);
+  if (!items.length) return "";
+  return `<div class="badge-row">${items.map((c) =>
+    `<span class="chip${c.cls ? ` chip--${c.cls}` : ""}">${esc(c.text)}</span>`).join("")}</div>`;
+}
 export function dashAlertsHtml() {
   if (!career) return "";
   const alerts = [];
   if (logicReady && !dossardsReady()) {
-    alerts.push({ icon: "👕", text: "Vrai 23 et dossards à valider avant de jouer", href: "#/vestiaire" });
+    alerts.push({ icon: "👕", text: "Vrai 23 et dossards à valider", href: "#/vestiaire" });
   }
   if (career.camps && career.camps.pendingDecision) {
     alerts.push({ icon: "⚖️", text: "Une décision des camps t'attend", href: "#/presse" });
   }
   if (logicReady) {
     const win = currentWindow();
-    if (win.open) alerts.push({ icon: "🔁", text: `${win.label} ouverte — budget ${formatEUR(career.mercato.budgetEUR || 0)}`, href: "#/mercato" });
+    if (win.open) alerts.push({ icon: "🔁", text: `${win.label} ouverte · ${formatEUR(career.mercato.budgetEUR || 0)}`, href: "#/mercato" });
     const offers = (career.mercato.offers || []).filter((o) => o.status === "pending");
-    if (offers.length) alerts.push({ icon: "📨", text: `${offers.length} offre${offers.length > 1 ? "s" : ""} reçue${offers.length > 1 ? "s" : ""} pour tes joueurs`, href: "#/mercato" });
+    if (offers.length) alerts.push({ icon: "📨", text: `${offers.length} offre${offers.length > 1 ? "s" : ""} reçue${offers.length > 1 ? "s" : ""}`, href: "#/mercato" });
   }
   if (career.owners && career.owners.fired) {
-    alerts.push({ icon: "🚪", text: "Licencié : le marché des entraîneurs t'attend", href: "#/vestiaire" });
+    alerts.push({ icon: "🚪", text: "Licencié : marché des entraîneurs", href: "#/vestiaire" });
   }
   if (!alerts.length) return "";
-  return `<section class="card dash-alerts" aria-label="Alertes">
+  return `<section class="card card--compact dash-alerts" aria-label="Alertes">
     <h2 style="margin-top:0">🔔 À traiter</h2>
-    ${alerts.map((a) => `<a class="dash-alert" href="${a.href}"><span aria-hidden="true">${a.icon}</span> ${esc(a.text)} <span class="dash-alert-arrow" aria-hidden="true">›</span></a>`).join("")}
+    ${alerts.map((a) => `<a class="list-row dash-alert" href="${a.href}"><span aria-hidden="true">${a.icon}</span> ${esc(a.text)} <span class="dash-alert-arrow" aria-hidden="true">›</span></a>`).join("")}
+  </section>`;
+}
+export function dashStatsHtml(stats) {
+  const tiles = [
+    { value: stats.played, label: "Joués" },
+    { value: stats.wins, label: "Victoires" },
+    { value: stats.draws, label: "Nuls" },
+    { value: stats.losses, label: "Défaites" },
+  ];
+  return `<section class="card card--compact" aria-label="Bilan">
+    <h2 style="margin-top:0">📊 Bilan</h2>
+    <div class="stat-grid">${tiles.map((t) =>
+      `<div class="stat-tile"><b>${t.value}</b><span>${t.label}</span></div>`).join("")}</div>
+    ${dashChipsHtml([
+      { text: `${stats.points} pts`, cls: "gold" },
+      { text: `Buts ${stats.goalsFor}–${stats.goalsAgainst}` },
+      { text: `Diff. ${stats.goalDiff > 0 ? "+" : ""}${stats.goalDiff}`, cls: "muted" },
+      stats.streak && stats.streak.count > 1
+        ? { text: `Série : ${stats.streak.count}× ${stats.streak.type}`, cls: "blue" } : null,
+    ])}
+    ${stats.form.length ? `<p class="club-meta" style="margin:8px 0 0">Forme
+      <span class="form-badges" style="display:inline-flex;vertical-align:middle">${stats.form.map((o) => `<span class="badge badge-${o}">${o}</span>`).join("")}</span></p>` : ""}
+  </section>`;
+}
+export function dashRankHtml() {
+  if (!career || !logicReady) return "";
+  ensureWorld();
+  const pos = userLeaguePosition(career, LEAGUES);
+  if (!pos) return "";
+  const league = findLeague(pos.leagueId);
+  return `<section class="card card--compact" aria-label="Classement">
+    <h2 style="margin-top:0">🏆 Classement</h2>
+    <div class="list-row"><span class="hero-num">${pos.rank}<small>e</small></span>
+      <span class="list-row-main"><strong>${league ? esc(league.nom) : "Championnat"}</strong></span></div>
+    ${dashChipsHtml([
+      { text: `${pos.points} pts`, cls: "gold" },
+      { text: `${pos.wins}V · ${pos.draws}N · ${pos.losses}D` },
+    ])}
+    <div class="match-actions"><a class="btn btn-ghost btn-small" href="#/monde">Classements, coupes & Europe</a></div>
   </section>`;
 }
 export function dashLastAndUpcomingHtml(stats) {
   const { upcoming, played } = sortMatches(career.matches);
   const last = played[0] || null;
   const next3 = upcoming.slice(0, 3);
-  return `<section class="card">
-    <h2 style="margin-top:0">⚽ Résultats & calendrier</h2>
-    ${last ? `<p style="margin:0">${outcomeBadge(last)} <strong>${esc(matchTitle(last))}</strong>
-      <span class="dash-score">${last.scoreFor}–${last.scoreAgainst}</span><br>
-      <small class="club-meta">Dernier résultat · ${esc(matchMeta(last))}</small></p>`
-    : `<p class="club-meta" style="margin:0">Aucun résultat saisi pour l'instant.</p>`}
-    ${stats.form.length ? `<p style="margin:10px 0 0">Forme récente : <span class="form-badges" style="display:inline-flex;vertical-align:middle">${stats.form.map((o) => `<span class="badge badge-${o}">${o}</span>`).join("")}</span></p>` : ""}
-    ${next3.length ? `<div class="dash-upcoming">${next3.map((m) =>
-      `<p style="margin:8px 0 0"><strong>${esc(matchTitle(m))}</strong><br><small class="club-meta">${esc(matchMeta(m))}</small></p>`).join("")}</div>`
-    : ""}
+  return `<section class="card card--compact">
+    <h2 style="margin-top:0">⚽ Résultats</h2>
+    ${last ? `<div class="list-row">${outcomeBadge(last)}
+        <span class="list-row-main"><strong>${esc(matchTitle(last))}</strong>
+        <small>${esc(matchMeta(last))}</small></span>
+        <span class="list-row-value dash-score">${last.scoreFor}–${last.scoreAgainst}</span></div>`
+    : `<div class="empty-state">Aucun résultat saisi.</div>`}
+    ${next3.length ? dashFoldHtml("Prochains matchs", next3.map((m) =>
+      `<div class="list-row"><span class="list-row-main"><strong>${esc(matchTitle(m))}</strong>
+       <small>${esc(matchMeta(m))}</small></span></div>`).join("")) : ""}
     <div class="match-actions"><a class="btn btn-ghost btn-small" href="#/calendrier">📅 Mon calendrier</a>
     <a class="btn btn-ghost btn-small" href="#/stats">📊 Statistiques</a></div>
+  </section>`;
+}
+export function dashMissionsHtml() {
+  if (!career || !career.missions) return "";
+  const ev = evaluateMissions(career);
+  const done = ev.missions.filter((m) => m.status === "accomplie").length;
+  return `<section class="card card--compact">
+    <h2 style="margin-top:0">🎯 Missions</h2>
+    ${dashGaugeHtml(ev.confidence)}
+    ${dashChipsHtml([
+      { text: `Confiance ${ev.confidence} %`, cls: "gold" },
+      { text: `${done}/${ev.missions.length} accomplie${done > 1 ? "s" : ""}` },
+    ])}
+    <div class="match-actions"><a class="btn btn-ghost btn-small" href="#/missions">Voir mes missions</a></div>
+    ${dashFoldHtml("Détail des missions", missionsSummaryHtml())}
+  </section>`;
+}
+export function dashMercatoHtml() {
+  if (!career || !logicReady) return "";
+  ensureBudget();
+  const win = currentWindow();
+  return `<section class="card card--compact">
+    <h2 style="margin-top:0">🔁 Mercato</h2>
+    <div class="list-row"><span class="list-row-main"><strong>Budget</strong></span><span class="list-row-value">${moneyHtml(career.mercato.budgetEUR)}</span></div>
+    ${dashGaugeHtml(career.mercato.fans)}
+    ${dashChipsHtml([
+      { text: `Fans ${career.mercato.fans} %`, cls: "blue" },
+      { text: `${win.open ? "🟢" : "🔒"} ${win.label}`, cls: win.open ? "gold" : "muted" },
+      { text: `Effectif ${career.squad.length}` },
+    ])}
+    <div class="match-actions">
+      <a class="btn btn-ghost btn-small" href="#/mercato">Ouvrir le mercato</a>
+      <a class="btn btn-ghost btn-small" href="#/mon-effectif">👥 Effectif · vrai 23 : ${(career.vestiaire && career.vestiaire.vrai23 ? career.vestiaire.vrai23.length : 0)}/23</a>
+    </div>
+    ${dashFoldHtml("Détail du mercato", mercatoSummaryHtml())}
+  </section>`;
+}
+export function dashVestiaireHtml() {
+  if (!career || !logicReady) return "";
+  const v = career.vestiaire || {};
+  const nameOf = (key) => {
+    const pl = (career.squad || []).find((x) => x.key === key);
+    return pl ? pl.name : null;
+  };
+  const owners = career.owners;
+  return `<section class="card card--compact">
+    <h2 style="margin-top:0">🗳️ Vestiaire</h2>
+    ${dashGaugeHtml(v.jealousy || 0)}
+    ${dashChipsHtml([
+      { text: `Jalousie ${Math.round(v.jealousy || 0)} %` },
+      nameOf(v.captainKey) ? { text: `©️ ${nameOf(v.captainKey)}`, cls: "gold" } : null,
+      nameOf(v.fansFavoriteKey) ? { text: `📣 ${nameOf(v.fansFavoriteKey)}`, cls: "blue" } : null,
+      owners && !owners.fired ? { text: `Propriétaires ${Math.round(owners.patience)} %`, cls: "muted" } : null,
+      owners && owners.fired ? { text: "🚪 Licencié", cls: "gold" } : null,
+      { text: dossardsReady() ? "👕 Vrai 23 validé" : "👕 Vrai 23 à valider", cls: dossardsReady() ? "muted" : "gold" },
+    ])}
+    <div class="match-actions">
+      <a class="btn btn-ghost btn-small" href="#/vestiaire">🗳️ Vestiaire, dossards & votes</a>
+      <a class="btn btn-ghost btn-small" href="#/ceremonie">🎉 Vote du joueur du mois</a>
+    </div>
+    ${dashFoldHtml("Détail du vestiaire", vestiaireSummaryHtml())}
+  </section>`;
+}
+export function dashMondeHtml() {
+  if (!career || !logicReady) return "";
+  ensureWorld();
+  const scenario = findScenario(career.scenarioId);
+  const latest = career.world.news[0];
+  const ceremonyIn = nextCeremonyRound(career.world.round) - career.world.round;
+  return `<section class="card card--compact">
+    <h2 style="margin-top:0">🌍 Monde & actualités</h2>
+    ${dashChipsHtml([
+      { text: `${scenario.icon} ${scenario.nom}`, cls: "gold" },
+      { text: `Journée ${career.world.round}`, cls: "blue" },
+      { text: `🎉 Cérémonie dans ${ceremonyIn} match${ceremonyIn > 1 ? "s" : ""}`, cls: "muted" },
+    ])}
+    ${latest ? `<div class="list-row"><span aria-hidden="true">${esc(latest.icon)}</span><span class="list-row-main">${esc(latest.text)}</span></div>`
+      : `<div class="empty-state">Pas d'actualité pour l'instant.</div>`}
+    <div class="match-actions">
+      <a class="btn btn-ghost btn-small" href="#/presse">📰 Actualités</a>
+      <a class="btn btn-ghost btn-small" href="#/monde">🌍 Monde</a>
+      <a class="btn btn-ghost btn-small" href="#/monde?selections">Sélections</a>
+      <a class="btn btn-ghost btn-small" href="#/ceremonie">🎉 Cérémonie du mois</a>
+    </div>
+    ${dashFoldHtml("Détail du monde", worldSummaryHtml())}
   </section>`;
 }
 
 export function viewHome() {
   if (!career) {
     app.innerHTML = `
-      <section class="card hero">
+      <section class="card hero hero-card">
         <img class="hero-logo" src="icons/logo-or.svg" alt="iFutiball — Football Manager" width="240" height="264">
         <h1>Ta Master League commence ici</h1>
-        <p class="lead">Crée ta carrière, ajoute tes matchs, saisis tes résultats.
-        Tout est sauvegardé automatiquement sur ton téléphone.</p>
+        <p class="lead">Crée ta carrière, saisis tes résultats. Tout est sauvegardé sur ton téléphone.</p>
         <a class="btn btn-primary" href="#/nouvelle">⚽ Nouvelle carrière</a>
-        <a class="btn btn-ghost" href="#/ligues">🏆 Voir les ligues eFootball</a>
-        <a class="btn btn-ghost" href="#/entraineurs">🧠 Voir les entraîneurs</a>
+        <a class="btn btn-ghost" href="#/ligues">🏆 Ligues eFootball</a>
+        <a class="btn btn-ghost" href="#/entraineurs">🧠 Entraîneurs</a>
         <a class="btn btn-ghost" href="#/joueurs">👟 Joueurs (Europe)</a>
         <button class="btn btn-ghost" id="home-import" type="button">Importer une carrière</button>
       </section>`;
@@ -1545,43 +1688,61 @@ export function viewHome() {
   }
   const stats = computeStats(career);
   const next = nextMatch(career);
+  const coach = career.coachId ? findCoach(career.coachId) : null;
+  const found = career.club.clubId ? clubAnywhere(career.club.clubId) : null;
+  const honours = found ? honoursHtml(found.league, found.club, 36) : "";
+  const nextChips = next ? dashChipsHtml([
+    { text: next.venue === "domicile" ? "🏠 Domicile" : "✈️ Extérieur", cls: "blue" },
+    next.matchday ? { text: `Journée ${next.matchday}`, cls: "gold" } : null,
+    next.date ? { text: new Date(next.date + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }) } : null,
+    next.competition ? { text: next.competition, cls: "muted" } : null,
+  ]) : "";
   app.innerHTML = `
-    <section class="card dash-head">
+    <header class="dash-head screen-head">
       <div class="club-head">
         ${crestHtml({ ...career.club, seed: career.club.clubId || career.club.name, logoId: career.club.clubId })}
         <div>
           <h1>${esc(career.club.name)}</h1>
-          <div class="club-meta">Manager incarné : <strong>${esc(career.manager)}</strong>${career.managerProfile ? ` · réputation ${career.managerProfile.reputation}/100` : ""}<br>
-          Saison ${esc(seasonLabel(career))} · Difficulté ${esc(career.difficulty)}${careerLeagueLabel() ? `<br>🏆 ${esc(careerLeagueLabel())}` : ""}</div>
+          <div class="list-row">${coach ? coachAvatarHtml(coach, 36) : ""}
+            <span>🧠 Manager incarné : <strong>${esc(career.manager)}</strong></span></div>
+          ${dashChipsHtml([
+            { text: `Saison ${seasonLabel(career)}`, cls: "gold" },
+            { text: `Difficulté ${career.difficulty}` },
+            careerLeagueLabel() ? { text: `🏆 ${careerLeagueLabel()}`, cls: "blue" } : null,
+            career.managerProfile ? { text: `Réputation ${career.managerProfile.reputation}/100`, cls: "muted" } : null,
+          ])}
         </div>
       </div>
-      ${career.coachId && findCoach(career.coachId) ? `<div class="coach-home">${coachCardHtml(findCoach(career.coachId))}</div>` : ""}
-      ${(() => { const found = career.club.clubId ? clubAnywhere(career.club.clubId) : null;
-        return found ? honoursHtml(found.league, found.club, 40) : ""; })()}
-      ${statsRow(stats)}
+      ${dashFoldHtml(coach ? "Manager & palmarès" : "Palmarès",
+        `${coach ? `<div class="coach-home">${coachCardHtml(coach)}</div>` : ""}${honours}`)}
+    </header>
+    <section class="card hero-card dash-next">
+      <span class="hero-label">▶️ Prochain match</span>
+      ${next ? `
+        <div class="match-teams">${matchTitle(next)}</div>
+        ${nextChips}
+        ${internationalClashHtml(next)}
+        <div class="match-actions">
+          <button class="btn btn-primary" id="home-result" type="button">✍️ Saisir le résultat</button>
+          <a class="btn btn-ghost" href="#/calendrier">📅 Calendrier</a>
+        </div>`
+      : `<div class="empty-state">Aucun match à venir.</div>
+         <div class="match-actions"><a class="btn btn-primary" href="#/calendrier">📅 Ajouter un match</a></div>`}
     </section>
     ${dashAlertsHtml()}
     <div class="dash-grid">
-      <section class="card dash-next">
-        <h2 style="margin-top:0">▶️ Prochain match</h2>
-        ${next ? `
-          <div class="match-teams">${matchTitle(next)}</div>
-          <div class="match-meta">${matchMeta(next)}</div>
-          ${internationalClashHtml(next)}
-          <div class="match-actions">
-            <button class="btn btn-primary" id="home-result" type="button">✍️ Saisir le résultat</button>
-            <a class="btn btn-ghost" href="#/calendrier">📅 Calendrier</a>
-          </div>`
-        : `<p class="lead" style="margin:0">Aucun match à venir. Ajoute ton prochain match à ton calendrier.</p>
-           <div class="match-actions"><a class="btn btn-primary" href="#/calendrier">📅 Ajouter un match</a></div>`}
-      </section>
+      ${dashStatsHtml(stats)}
+      ${dashRankHtml()}
       ${dashLastAndUpcomingHtml(stats)}
-      ${worldSummaryHtml()}
-      ${mercatoSummaryHtml()}
-      ${missionsSummaryHtml()}
-      ${vestiaireSummaryHtml()}
-      ${preseasonSummaryHtml()}
     </div>
+    <h2 class="section-title">Ton club</h2>
+    <div class="dash-grid">
+      ${dashMissionsHtml()}
+      ${dashMercatoHtml()}
+      ${dashVestiaireHtml()}
+      ${dashMondeHtml()}
+    </div>
+    ${dashFoldHtml("🌴 Pré-saison", preseasonSummaryHtml())}
     <nav class="dash-quick" aria-label="Accès rapide">
       <a class="btn btn-primary" href="#/calendrier">▶️ Continuer</a>
       <a class="btn btn-ghost btn-small" href="#/mon-effectif">👥 Équipe</a>

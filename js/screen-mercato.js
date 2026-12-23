@@ -1,5 +1,5 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
-import { clubBudgetEUR, playerValueEUR, askingPriceEUR, collectionFeeEUR, affordableStaffTargets, isStar, windowId, evaluateOffer, analyzeSquad, directionPriority, applyEventChoice, MAX_NEGOTIATION_ROUNDS, playerMatchesCoachProfile, styleRecruitmentBonus, mortPool, gpCostForCollection, addTarget, app, career, closeSheet, clubAnywhere, confirmSheet, crestHtml, currentLeagueOfClub, currentWindow, currentWindowId, dataCrestHtml, ensureBudget, ensurePlayers, ensurePortraitAtlas, ensureSquad, ensureWindowContent, esc, evaluateMissions, expirePromises, findClub, formatEUR, inMySquad, isTarget, moneyHtml, myClubInfo, openSheet, persist, playedThisSeason, playersModule, render, roleBadgesHtml, seasonLabel, sheet, sheetBody, showToast, signPlayer, snapshotOf, suggestedShirt, viewNeedCareer } from "./app.js";
+import { clubBudgetEUR, playerValueEUR, askingPriceEUR, collectionFeeEUR, affordableStaffTargets, isStar, windowId, evaluateOffer, analyzeSquad, directionPriority, applyEventChoice, MAX_NEGOTIATION_ROUNDS, playerMatchesCoachProfile, styleRecruitmentBonus, mortPool, gpCostForCollection, addTarget, app, career, closeSheet, clubAnywhere, confirmSheet, crestHtml, currentLeagueOfClub, currentWindow, currentWindowId, dataCrestHtml, ensureBudget, ensurePlayers, ensurePortraitAtlas, ensureSquad, ensureWindowContent, esc, evaluateMissions, expirePromises, findClub, formatEUR, inMySquad, isTarget, myClubInfo, openSheet, persist, playedThisSeason, playersModule, render, roleBadgesHtml, seasonLabel, sheet, sheetBody, showToast, signPlayer, snapshotOf, suggestedShirt, viewNeedCareer } from "./app.js";
 import { bindPlayersRetry, playerAvatarHtml, playerMetaText, playerSheet, playersLoadingHtml, positionChipsHtml } from "./screen-players.js";
 import { mountVolunteerPicker, openVolunteerRenewalSheet } from "./screen-volontaires.js";
 import { volunteerRenewalDue, volunteerRoleLabel } from "./volontaires.js";
@@ -34,14 +34,23 @@ export function mercatoRowHtml(mod, record, actionsHtml) {
   const asking = record.source === "collection"
     ? collectionFeeEUR(record, myClubInfo().club, myClubInfo().league)
     : askingPriceEUR(record, club, league);
-  return `<div class="player-row static">
-    ${playerAvatarHtml(record, club, record.leagueId, 52)}
-    <span class="club-info"><strong>${record.shirt ? `<span class="shirt-no">${record.shirt}</span> ` : ""}${esc(record.name)}</strong>
-    <small>${record.source === "collection" ? "🃏 Ta collection" : `${esc(club.nom)} · ${esc(league.nom)}`}${playerMetaText(record) ? ` · ${esc(playerMetaText(record))}` : ""}<br>
-    Valeur ${esc(formatEUR(value))} · ${record.source === "collection" ? "signature collection (20 %)" : "demandé"} <strong>${esc(formatEUR(asking))}</strong></small></span>
-    <span class="pos-chips">${positionChipsHtml(mod, record)}</span>
+  return `<article class="card card--compact list-row">
+    ${playerAvatarHtml(record, club, record.leagueId, 56)}
+    <span class="club-info">
+      <strong>${record.shirt ? `<span class="shirt-no">${record.shirt}</span> ` : ""}${esc(record.name)}</strong>
+      <span class="badge-row">
+        <span class="chip chip--muted">${record.source === "collection" ? "🃏 Ta collection" : esc(club.nom)}</span>
+        ${record.age ? `<span class="chip">${record.age} ans</span>` : ""}
+        ${positionChipsHtml(mod, record)}
+      </span>
+      <small class="club-meta">${record.source === "collection" ? "" : `${esc(league.nom)} · `}Valeur ${esc(formatEUR(value))}</small>
+      <span class="badge-row">
+        <span class="chip chip--muted">${record.source === "collection" ? "Signature collection (20 %)" : "Demandé"}</span>
+        <strong class="hero-num">${esc(formatEUR(asking))}</strong>
+      </span>
+    </span>
     <span class="club-actions">${actionsHtml}</span>
-  </div>`;
+  </article>`;
 }
 
 export async function viewMercato() {
@@ -92,32 +101,52 @@ export async function viewMercato() {
   const canComplementVolunteers = volunteerMode && career.season === 1 &&
     squadVolunteers.length < 23;
   const pendingOffers = m.offers.filter((o) => o.status === "pending");
+  const vrai23Count = (career.vestiaire.vrai23 || []).length;
+  const fansPct = Math.max(0, Math.min(100, Math.round(m.fans || 0)));
+  const winLeft = (String(win.detail || "").match(/dans (\d+) match/) || [])[1];
+  const winCountdown = win.phase === "fin" ? "Se ferme à la clôture de saison"
+    : winLeft ? `${win.open ? "Se referme" : "S'ouvre"} dans ${winLeft} match${Number(winLeft) > 1 ? "s" : ""}`
+    : esc(win.detail);
   app.innerHTML = `
-    <h1>🔁 Mercato</h1>
-    <section class="card">
+    <header class="screen-head">
+      <h1>🔁 Mercato</h1>
+      <span class="chip chip--muted">Saison ${esc(seasonLabel(career))} · ${playedThisSeason()}/20 matchs</span>
+    </header>
+
+    <section class="card hero-card">
       <div class="club-head">
         ${crestHtml({ ...career.club, seed: career.club.clubId || career.club.name, logoId: career.club.clubId }, 56)}
         <div>
-          <strong style="font-size:1.15rem">${esc(career.club.name)}</strong>
-          <div class="club-meta">Budget : ${moneyHtml(m.budgetEUR)}<br>
-          Budget de référence du club : ${esc(formatEUR(clubBudgetEUR(myClub, myLeague)))}${career.contract ? ` ·
-          Budget garanti minimum au contrat : ${esc(formatEUR(career.contract.budgetGarantiEUR))}` : ""}<br>
-          Effectif complet : ${career.squad.length} joueurs · vrai 23 de match : ${(career.vestiaire.vrai23 || []).length}/23${(career.vestiaire.vrai23 || []).length === 23 ? " (validé dans le Vestiaire)" : ""}</div>
+          <strong>${esc(career.club.name)}</strong>
+          <div class="club-meta">Budget mercato</div>
+          <div class="hero-num">${esc(formatEUR(m.budgetEUR))}</div>
         </div>
       </div>
-      <p style="margin:12px 0 0">${win.open ? "🟢" : "🔒"} <strong>${esc(win.label)}</strong><br>
-      <span class="club-meta">${esc(win.detail)} Saison ${esc(seasonLabel(career))} ·
-      ${playedThisSeason()}/${20} matchs joués cette saison.</span></p>
-      <p style="margin:10px 0 0">📣 Humeur des fans : <strong>${m.fans} %</strong></p>
-      <div class="confidence"><div class="confidence-bar fans-bar" style="width:${m.fans}%"></div></div>
-      ${m.ownerTargetPos !== null ? `<p class="club-meta" style="margin:8px 0 0">👔 Mission du propriétaire : recruter un ${esc(mod.POSITIONS[m.ownerTargetPos].label.toLowerCase())} avant la fin de la fenêtre.</p>` : ""}
-      ${m.fanPromisePos !== null ? `<p class="club-meta" style="margin:8px 0 0">📣 Promesse aux fans : recruter un ${esc(mod.POSITIONS[m.fanPromisePos].label.toLowerCase())} avant la fin de la fenêtre.</p>` : ""}
+      <div class="badge-row">
+        <span class="chip ${win.open ? "chip--blue" : "chip--muted"}">${win.open ? "🟢" : "🔒"} ${esc(win.label)}</span>
+        <span class="chip chip--gold">⏳ ${esc(winCountdown)}</span>
+      </div>
+      <div class="stat-grid">
+        <div class="stat-tile"><strong>${career.squad.length}</strong><small>Effectif</small></div>
+        <div class="stat-tile"><strong>${vrai23Count}/23</strong><small>Vrai 23${vrai23Count === 23 ? " ✓" : ""}</small></div>
+        <div class="stat-tile"><strong>${esc(formatEUR(clubBudgetEUR(myClub, myLeague)))}</strong><small>Budget de référence</small></div>
+        ${career.contract ? `<div class="stat-tile"><strong>${esc(formatEUR(career.contract.budgetGarantiEUR))}</strong><small>Garanti au contrat</small></div>` : ""}
+      </div>
+      <p style="margin:10px 0 4px">📣 Fans : <strong>${fansPct} %</strong></p>
+      <div class="gauge"><div class="gauge-fill" style="width:${fansPct}%"></div></div>
+      ${m.ownerTargetPos !== null || m.fanPromisePos !== null ? `<div class="badge-row">
+        ${m.ownerTargetPos !== null ? `<span class="chip chip--gold">👔 Propriétaire : un ${esc(mod.POSITIONS[m.ownerTargetPos].label.toLowerCase())}</span>` : ""}
+        ${m.fanPromisePos !== null ? `<span class="chip chip--blue">📣 Promesse fans : un ${esc(mod.POSITIONS[m.fanPromisePos].label.toLowerCase())}</span>` : ""}
+      </div>` : ""}
+      <details class="fold"><summary>Voir plus</summary>
+        <p class="club-meta">${esc(win.detail)}${vrai23Count === 23 ? " Vrai 23 validé dans le Vestiaire." : ""}</p>
+      </details>
       ${win.phase === "fin" ? `<div class="match-actions">
         <a class="btn btn-primary btn-small" href="#/bilan-saison">🏁 Bilan de saison : champions, montées/descentes, coupes</a></div>` : ""}
     </section>
 
-    ${pendingEvents.length ? `<h2>🎭 Scénarios : propriétaire, fans, rumeurs</h2>
-    ${pendingEvents.map((ev) => `<section class="card event-card">
+    ${pendingEvents.length ? `<h2 class="section-title">🎭 Scénarios</h2>
+    ${pendingEvents.map((ev) => `<section class="card card--compact event-card">
       <strong>${esc(ev.title)}</strong>
       <p class="lead" style="margin:8px 0">${esc(ev.text)}</p>
       <div class="match-actions" style="flex-direction:column;align-items:stretch">
@@ -126,101 +155,134 @@ export async function viewMercato() {
       </div>
     </section>`).join("")}` : ""}
 
-    ${pendingOffers.length ? `<h2>📨 Offres reçues pour tes joueurs</h2>
-    <section class="card club-list">
+    ${pendingOffers.length ? `<h2 class="section-title">📨 Offres reçues (${pendingOffers.length})</h2>
       ${pendingOffers.map((o) => {
         const player = career.squad.find((p) => p.key === o.playerKey);
-        return `<div class="player-row static">
+        return `<article class="card card--compact list-row">
           ${player ? playerAvatarHtml(player, myClub, player.leagueId, 52) : ""}
           <span class="club-info"><strong>${esc(o.playerName)}</strong>
-          <small>${esc(o.buyerClubName)} propose ${moneyHtml(o.feeEUR)}${m.protectedPlayerKey === o.playerKey ? "<br>👔 Vente interdite par le propriétaire" : ""}</small></span>
+            <span class="badge-row">
+              <span class="chip chip--muted">${esc(o.buyerClubName)}</span>
+              <span class="chip chip--gold">${esc(formatEUR(o.feeEUR))}</span>
+              ${m.protectedPlayerKey === o.playerKey ? `<span class="chip">👔 Vente interdite</span>` : ""}
+            </span></span>
           <span class="club-actions">
             ${win.open ? `<button class="btn btn-primary btn-small" type="button" data-offer-accept="${esc(o.id)}">Vendre</button>
             <button class="btn btn-ghost btn-small" type="button" data-offer-refuse="${esc(o.id)}">Refuser</button>`
-            : `<span class="club-meta">🔒 fenêtre fermée : vente impossible pour l'instant</span>`}
+            : `<span class="chip chip--muted">🔒 Fenêtre fermée</span>`}
           </span>
-        </div>`;
-      }).join("")}
-    </section>` : ""}
+        </article>`;
+      }).join("")}` : ""}
 
-    ${volunteerMode ? `<h2>🙋 Joueurs volontaires</h2>
-    <section class="card">
-      <p class="lead" style="margin-top:0">Équipe construite avec des joueurs de 2nd classe volontaires,
-      sans prix de transfert : <strong>${squadVolunteers.length}/23</strong> dans ton effectif.
-      ${career.scenarioId === "mort" ? "Parcours de la mort : volontaires seulement." : "Route périlleuse : équipe avec joueurs volontaires."}
-      ${career.teamConstruction.refused.length ? `<br>${career.teamConstruction.refused.length} joueur(s) ont refusé définitivement en volontaire : ils ne sont accessibles que sur le marché des transferts ci-dessous.` : ""}</p>
-      ${renewalDue.length ? `<h3>📝 Négociation après la première saison</h3>
-      <p class="club-meta">Ils ont donné leur première saison dans l'esprit volontaire. Négocie maintenant pour les garder :
-      acceptation, contre-proposition, ou départ libre sans indemnité.</p>
-      <div class="vol-accepted-list">${renewalDue.map((pl) => `
-        <div class="vol-accepted-row">
+    ${volunteerMode ? `<h2 class="section-title">🙋 Joueurs volontaires</h2>
+    <section class="card card--compact">
+      <div class="stat-grid">
+        <div class="stat-tile"><strong>${squadVolunteers.length}/23</strong><small>Volontaires</small></div>
+        <div class="stat-tile"><strong>${career.teamConstruction.refused.length}</strong><small>Refus définitifs</small></div>
+      </div>
+      <div class="badge-row"><span class="chip chip--blue">${career.scenarioId === "mort" ? "💀 Parcours de la mort" : "Route périlleuse"}</span>
+      <span class="chip chip--muted">Sans prix de transfert</span></div>
+      <details class="fold"><summary>Voir plus</summary>
+        <p class="club-meta">Équipe construite avec des joueurs de 2nd classe volontaires, sans prix de transfert.
+        ${career.teamConstruction.refused.length ? `${career.teamConstruction.refused.length} joueur(s) ont refusé définitivement en volontaire : ils ne sont accessibles que sur le marché des transferts ci-dessous.` : ""}</p>
+      </details>
+      ${renewalDue.length ? `<h3 class="section-title">📝 À prolonger (${renewalDue.length})</h3>
+      <details class="fold"><summary>Voir plus</summary>
+        <p class="club-meta">Ils ont donné leur première saison dans l'esprit volontaire. Négocie maintenant pour les garder :
+        acceptation, contre-proposition, ou départ libre sans indemnité.</p>
+      </details>
+      ${renewalDue.map((pl) => `
+        <article class="card card--compact list-row">
           ${playerAvatarHtml(pl, myClub, pl.leagueId, 46)}
           <span class="club-info"><strong>${esc(pl.name)}</strong>
-          <small>${esc(mod.POSITIONS[pl.pos].code)} · ${pl.age || "?"} ans · venu de ${esc(pl.volunteer.fromClubName || "")} · contrat de départ ${esc(formatEUR(pl.volunteer.contract?.salaryEUR || 0))}/an · ${esc(volunteerRoleLabel(pl.volunteer.contract?.role))} · moral ${Math.round(pl.morale ?? 55)} %</small></span>
+            <span class="badge-row">
+              <span class="chip">${esc(mod.POSITIONS[pl.pos].code)}</span>
+              ${pl.age ? `<span class="chip chip--muted">${pl.age} ans</span>` : ""}
+              <span class="chip chip--muted">Moral ${Math.round(pl.morale ?? 55)} %</span>
+              <span class="chip chip--gold">${esc(formatEUR(pl.volunteer.contract?.salaryEUR || 0))}/an</span>
+            </span>
+            <small class="club-meta">Venu de ${esc(pl.volunteer.fromClubName || "")} · ${esc(volunteerRoleLabel(pl.volunteer.contract?.role))}</small></span>
           <span class="club-actions"><button class="btn btn-primary btn-small" type="button" data-vol-renew="${esc(pl.key)}">📝 Négocier pour rester</button></span>
-        </div>`).join("")}</div>` : ""}
+        </article>`).join("")}` : ""}
       ${canComplementVolunteers ? `<div id="vol-career-picker"></div>`
         : squadVolunteers.length >= 23 ? `<p class="club-meta">Groupe complet : 23 volontaires. Après la première saison, chacun négociera pour rester.</p>`
         : `<p class="club-meta">La construction volontaire se fait à la création et peut se compléter pendant la première saison. Ensuite, recrutement normal au mercato.</p>`}
     </section>` : ""}
 
-    ${career.scenarioId === "mort" ? `<h2>💀 Reconstruction du club détruit</h2>
-    <section class="card">
-      <p class="lead" style="margin-top:0">Budget <strong>0 €</strong> au départ, tous les joueurs sont partis.
-      Reconstruis avec des <strong>volontaires</strong> et des <strong>vétérans</strong> en salaire gratuit et promesses,
-      les <strong>jeunes du centre de formation</strong>, des joueurs de <strong>seconde zone</strong>,
-      des <strong>anciens prêtés pour 10 matchs</strong> et ta <strong>collection en GP</strong>.
-      Les fans aident à payer par leur présence au stade : la billetterie rentre à chaque match à domicile,
-      plus si les résultats montent. Situation actuelle : budget ${moneyHtml(m.budgetEUR)} ·
-      ${Number(m.gpBalance || 0).toLocaleString("fr-FR")} GP · billetterie cumulée ${esc(formatEUR(m.gateTotalEUR || 0))} ·
-      effectif ${career.squad.length}/23 minimum pour le vrai 23.</p>
+    ${career.scenarioId === "mort" ? `<h2 class="section-title">💀 Reconstruction du club détruit</h2>
+    <section class="card card--compact">
+      <div class="stat-grid">
+        <div class="stat-tile"><strong>${esc(formatEUR(m.budgetEUR))}</strong><small>Budget</small></div>
+        <div class="stat-tile"><strong>${Number(m.gpBalance || 0).toLocaleString("fr-FR")} GP</strong><small>Collection</small></div>
+        <div class="stat-tile"><strong>${esc(formatEUR(m.gateTotalEUR || 0))}</strong><small>Billetterie cumulée</small></div>
+        <div class="stat-tile"><strong>${career.squad.length}/23</strong><small>Effectif minimum</small></div>
+      </div>
+      <details class="fold"><summary>Voir plus</summary>
+        <p class="club-meta">Budget <strong>0 €</strong> au départ, tous les joueurs sont partis.
+        Reconstruis avec des <strong>volontaires</strong> et des <strong>vétérans</strong> en salaire gratuit et promesses,
+        les <strong>jeunes du centre de formation</strong>, des joueurs de <strong>seconde zone</strong>,
+        des <strong>anciens prêtés pour 10 matchs</strong> et ta <strong>collection en GP</strong>.
+        Les fans aident à payer par leur présence au stade : la billetterie rentre à chaque match à domicile,
+        plus si les résultats montent.</p>
+      </details>
       <div class="match-actions">
         <button class="btn btn-primary btn-small" id="mort-fill" type="button">✨ Recruter un groupe de volontaires jusqu'à 23</button>
       </div>
-      <h3>🙋 Volontaires, vétérans, centre de formation, seconde zone</h3>
+      <h3 class="section-title">🙋 Volontaires, vétérans, centre de formation, seconde zone</h3>
       <div id="mort-pool"></div>
-      <h3>↩️ Anciens du club, prêtés 10 matchs</h3>
+      <h3 class="section-title">↩️ Anciens du club, prêtés 10 matchs</h3>
       <div id="mort-loans"></div>
     </section>` : ""}
-    <h2>🧑‍🏫 Le staff technique te parle</h2>
-    <section class="card">
-      ${dirPos !== null ? `<p style="margin:0 0 8px">🎯 <strong>Priorité de la direction</strong> (missions en retard) :
-        recruter un ${esc(mod.POSITIONS[dirPos].label.toLowerCase())} (${esc(mod.POSITIONS[dirPos].code)}).</p>` : ""}
-      ${needs.length ? needs.map((n) => `<p style="margin:0 0 8px">${"⭐".repeat(n.urgency)}
-        <strong>${esc(mod.POSITIONS[n.pos].code)} — ${esc(mod.POSITIONS[n.pos].label)}</strong><br>
-        <span class="club-meta">${esc(n.reason)}</span></p>`).join("")
-        : `<p style="margin:0">Le staff est satisfait : aucun trou évident dans l'effectif.</p>`}
-      ${suggested.length ? `<p class="club-meta" style="margin:10px 0 4px">Cibles suggérées par le staff (abordables avec ton budget) :</p>` : ""}
+
+    <h2 class="section-title">🧑‍🏫 Priorités du staff</h2>
+    <section class="card card--compact">
+      ${dirPos !== null || needs.length ? `<div class="badge-row">
+        ${dirPos !== null ? `<span class="chip chip--blue">🎯 Direction : ${esc(mod.POSITIONS[dirPos].code)} — ${esc(mod.POSITIONS[dirPos].label)}</span>` : ""}
+        ${needs.map((n) => `<span class="chip chip--gold">${"⭐".repeat(n.urgency)} ${esc(mod.POSITIONS[n.pos].code)} — ${esc(mod.POSITIONS[n.pos].label)}</span>`).join("")}
+      </div>` : `<div class="empty-state">✅ Le staff est satisfait : aucun trou évident dans l'effectif.</div>`}
+      ${dirPos !== null || needs.length ? `<details class="fold"><summary>Voir plus</summary>
+        ${dirPos !== null ? `<p class="club-meta">🎯 Priorité de la direction (missions en retard) :
+          recruter un ${esc(mod.POSITIONS[dirPos].label.toLowerCase())} (${esc(mod.POSITIONS[dirPos].code)}).</p>` : ""}
+        ${needs.map((n) => `<p class="club-meta">${"⭐".repeat(n.urgency)}
+          <strong>${esc(mod.POSITIONS[n.pos].code)} — ${esc(mod.POSITIONS[n.pos].label)}</strong> : ${esc(n.reason)}</p>`).join("")}
+      </details>` : ""}
     </section>
-    ${suggested.length ? `<section class="card club-list">
+    ${suggested.length ? `<h3 class="section-title">🎯 Cibles suggérées par le staff</h3>
       ${suggested.map((e) => mercatoRowHtml(mod, snapshotOf(e), `
         <button class="btn btn-ghost btn-small" type="button" data-target="${esc(e.player.key)}">${isTarget(e.player.key) ? "🎯 Cible ✓" : "🎯 Cibler"}</button>
-        ${win.open ? `<button class="btn btn-primary btn-small" type="button" data-negotiate="${esc(e.player.key)}">Négocier</button>` : ""}`)).join("")}
-    </section>` : ""}
+        ${win.open ? `<button class="btn btn-primary btn-small" type="button" data-negotiate="${esc(e.player.key)}">Négocier</button>` : ""}`)).join("")}` : ""}
 
-    <h2>🎯 Mes cibles (${m.targets.length})</h2>
-    ${m.targets.length ? `<section class="card club-list">
+    <h2 class="section-title">🎯 Mes cibles (${m.targets.length})</h2>
+    ${m.targets.length ? `
       ${m.targets.slice(0, 60).map((t) => mercatoRowHtml(mod, t, `
         ${(win.open || (t.source === "collection" && career.squad.length < 23)) ? (t.source === "collection"
           ? `<button class="btn btn-primary btn-small" type="button" data-sign-collection="${esc(t.key)}">${career.scenarioId === "mort" ? "Signer en GP" : "Signer"}</button>`
           : `<button class="btn btn-primary btn-small" type="button" data-negotiate="${esc(t.key)}">Négocier</button>`)
-          : `<span class="club-meta">🔒 fenêtre fermée</span>`}
+          : `<span class="chip chip--muted">🔒 Fenêtre fermée</span>`}
         <button class="btn btn-ghost btn-small" type="button" data-untarget="${esc(t.key)}">Retirer</button>`)).join("")}
-      ${m.targets.length > 60 ? `<p class="club-meta" style="padding:8px 12px">… et ${m.targets.length - 60} cibles plus anciennes (conservées dans ta sauvegarde).</p>` : ""}
-    </section>` : `<section class="card empty">Aucune cible préparée. Cherche un joueur ci-dessous${win.open ? "" : " — même fenêtre fermée, tu peux préparer tes cibles"}.</section>`}
+      ${m.targets.length > 60 ? `<p class="club-meta">… et ${m.targets.length - 60} cibles plus anciennes (conservées dans ta sauvegarde).</p>` : ""}`
+    : `<section class="card empty-state">Aucune cible préparée. Cherche un joueur ci-dessous${win.open ? "" : " — même fenêtre fermée, tu peux préparer tes cibles"}.</section>`}
 
-    <h2>🃏 Puiser dans ta collection</h2>
-    <section class="card">
-      <p class="lead" style="margin:0 0 10px">Ajoute un joueur de tes cartes eFootball : tu le possèdes déjà,
-      ${career.scenarioId === "mort"
-        ? `dans le parcours de la mort, ses joueurs de base s'achètent en <strong>GP</strong> (solde : ${Number(m.gpBalance || 0).toLocaleString("fr-FR")} GP), même fenêtre fermée, pour reconstruire.`
-        : career.squad.length < 23
-          ? "sa signature ne coûte que 20 % de sa valeur, et tant que ton effectif n'a pas 23 joueurs tu peux signer ta collection même fenêtre fermée pour construire ton vrai 23."
-          : "sa signature ne coûte que 20 % de sa valeur pendant une fenêtre ouverte."}</p>
+    <h2 class="section-title">🃏 Ma collection</h2>
+    <section class="card card--compact">
+      <div class="badge-row">
+        <span class="chip chip--gold">${career.scenarioId === "mort"
+          ? `${Number(m.gpBalance || 0).toLocaleString("fr-FR")} GP`
+          : "Signature : 20 % de sa valeur"}</span>
+        ${career.squad.length < 23 && career.scenarioId !== "mort" ? `<span class="chip chip--blue">Signable fenêtre fermée (&lt; 23 joueurs)</span>` : ""}
+      </div>
+      <details class="fold"><summary>Voir plus</summary>
+        <p class="club-meta">Ajoute un joueur de tes cartes eFootball : tu le possèdes déjà,
+        ${career.scenarioId === "mort"
+          ? `dans le parcours de la mort, ses joueurs de base s'achètent en <strong>GP</strong> (solde : ${Number(m.gpBalance || 0).toLocaleString("fr-FR")} GP), même fenêtre fermée, pour reconstruire.`
+          : career.squad.length < 23
+            ? "sa signature ne coûte que 20 % de sa valeur, et tant que ton effectif n'a pas 23 joueurs tu peux signer ta collection même fenêtre fermée pour construire ton vrai 23."
+            : "sa signature ne coûte que 20 % de sa valeur pendant une fenêtre ouverte."}</p>
+      </details>
       <button class="btn btn-ghost" id="add-collection" type="button">➕ Ajouter un joueur de ma collection</button>
     </section>
 
-    <h2>🔎 Marché des transferts</h2>
+    <h2 class="section-title">🔎 Marché des transferts</h2>
     <div class="field">
       <label for="mercato-q">Rechercher un joueur à recruter</label>
       <input id="mercato-q" type="search" value="${esc(mercatoFilter.q)}" placeholder="Ex. Mbappé, Haaland…" autocomplete="off">
@@ -232,17 +294,19 @@ export async function viewMercato() {
       </select></div>
     <div id="mercato-results"></div>
 
-    <h2>🧾 Historique des transferts</h2>
-    ${m.transfers.length ? `<section class="card club-list">
-      ${m.transfers.slice(0, 60).map((t) => `<div class="player-row static">
+    <h2 class="section-title">🧾 Historique des transferts</h2>
+    ${m.transfers.length ? `
+      ${m.transfers.slice(0, 60).map((t) => `<article class="card card--compact list-row">
         <span class="club-info"><strong>${t.type === "vente" ? "↗️" : "↙️"} ${esc(t.playerName)}</strong>
-        <small>${esc(t.fromClub)} → ${esc(t.toClub)} · saison ${esc(seasonLabel({ ...career, season: t.season }))} · fenêtre ${t.window === "mi" ? "mi-saison" : "fin de saison"}</small></span>
-        <span class="money">${esc(formatEUR(t.feeEUR))}</span>
-      </div>`).join("")}
-      ${m.transfers.length > 60 ? `<p class="club-meta" style="padding:8px 12px">… et ${m.transfers.length - 60} transferts plus anciens (conservés dans ta sauvegarde).</p>` : ""}
-    </section>` : `<section class="card empty">Aucun transfert pour l'instant. Le premier s'écrira pendant une fenêtre ouverte.</section>`}
-    <p class="lead"><small>Prix et budgets : estimations maison en euros selon la force du club, la division,
-    l'âge, le poste et le dossard du joueur. Aucune note de jeu utilisée.</small></p>`;
+        <small class="club-meta">${esc(t.fromClub)} → ${esc(t.toClub)} · saison ${esc(seasonLabel({ ...career, season: t.season }))} · fenêtre ${t.window === "mi" ? "mi-saison" : "fin de saison"}</small></span>
+        <span class="chip chip--gold">${esc(formatEUR(t.feeEUR))}</span>
+      </article>`).join("")}
+      ${m.transfers.length > 60 ? `<p class="club-meta">… et ${m.transfers.length - 60} transferts plus anciens (conservés dans ta sauvegarde).</p>` : ""}`
+    : `<section class="card empty-state">Aucun transfert pour l'instant. Le premier s'écrira pendant une fenêtre ouverte.</section>`}
+    <details class="fold"><summary>Voir plus</summary>
+      <p class="club-meta">Prix et budgets : estimations maison en euros selon la force du club, la division,
+      l'âge, le poste et le dossard du joueur. Aucune note de jeu utilisée.</p>
+    </details>`;
 
   // Recherche marché
   const resultsEl = document.getElementById("mercato-results");
@@ -257,11 +321,12 @@ export async function viewMercato() {
     const visible = entries.filter((e) => e.club.id !== myClub.id &&
       !inMySquad(e.player.key) && !m.unavailableKeys.includes(e.player.key));
     resultsEl.innerHTML = visible.length
-      ? `<p class="club-meta">${total.toLocaleString("fr-FR")} joueurs sur le marché · ${visible.length} affichés</p>
-         <section class="card club-list">${visible.map((e) => mercatoRowHtml(mod, snapshotOf(e), `
+      ? `<div class="badge-row"><span class="chip chip--muted">${total.toLocaleString("fr-FR")} joueurs sur le marché</span>
+         <span class="chip chip--blue">${visible.length} affichés</span></div>
+         ${visible.map((e) => mercatoRowHtml(mod, snapshotOf(e), `
            <button class="btn btn-ghost btn-small" type="button" data-target="${esc(e.player.key)}">${isTarget(e.player.key) ? "🎯 Cible ✓" : "🎯 Cibler"}</button>
-           ${win.open ? `<button class="btn btn-primary btn-small" type="button" data-negotiate="${esc(e.player.key)}">Négocier</button>` : ""}`)).join("")}</section>`
-      : `<section class="card empty">Aucun joueur trouvé. Essaie un nom ou un poste.</section>`;
+           ${win.open ? `<button class="btn btn-primary btn-small" type="button" data-negotiate="${esc(e.player.key)}">Négocier</button>` : ""}`)).join("")}`
+      : `<section class="card empty-state">Aucun joueur trouvé. Essaie un nom ou un poste.</section>`;
     bindMercatoActions(mod, visible.map((e) => snapshotOf(e)));
   };
   renderMarket();
@@ -400,13 +465,18 @@ export async function viewMercato() {
       showToast(`💀 ${record.name} rejoint la reconstruction (${record.source})`);
       render();
     };
-    mortPoolEl.innerHTML = available.length ? `<section class="card club-list">
-      ${available.slice(0, 30).map((r) => `<div class="player-row static">
+    mortPoolEl.innerHTML = available.length ? `
+      ${available.slice(0, 30).map((r) => `<article class="card card--compact list-row">
         <span class="club-info"><strong>${esc(r.name)}</strong>
-        <small>${esc(mod.POSITIONS[r.pos].code)}${r.age ? ` · ${r.age} ans` : ""} · ${esc(r.source)} · ${r.coutGP ? `${Number(r.coutGP).toLocaleString("fr-FR")} GP` : "gratuit, salaire gratuit et promesse"}</small></span>
+        <span class="badge-row">
+          <span class="chip">${esc(mod.POSITIONS[r.pos].code)}</span>
+          ${r.age ? `<span class="chip chip--muted">${r.age} ans</span>` : ""}
+          <span class="chip chip--muted">${esc(r.source)}</span>
+          <span class="chip chip--gold">${r.coutGP ? `${Number(r.coutGP).toLocaleString("fr-FR")} GP` : "Gratuit + promesse"}</span>
+        </span></span>
         <span class="club-actions"><button class="btn btn-primary btn-small" type="button" data-mort-sign="${esc(r.key)}">Signer</button></span>
-      </div>`).join("")}</section>`
-      : `<p class="club-meta">Plus de volontaires disponibles pour l'instant.</p>`;
+      </article>`).join("")}`
+      : `<div class="empty-state">Plus de volontaires disponibles pour l'instant.</div>`;
     mortPoolEl.querySelectorAll("[data-mort-sign]").forEach((b) =>
       b.addEventListener("click", () => {
         const record = available.find((r) => r.key === b.dataset.mortSign);
@@ -415,13 +485,17 @@ export async function viewMercato() {
     const loansEl = document.getElementById("mort-loans");
     const departed = ((career.mort && career.mort.departed) || [])
       .filter((pl) => !inMySquad(pl.key));
-    loansEl.innerHTML = departed.length ? `<section class="card club-list">
-      ${departed.slice(0, 15).map((pl) => `<div class="player-row static">
+    loansEl.innerHTML = departed.length ? `
+      ${departed.slice(0, 15).map((pl) => `<article class="card card--compact list-row">
         <span class="club-info"><strong>${esc(pl.name)}</strong>
-        <small>${esc(mod.POSITIONS[pl.pos].code)}${pl.age ? ` · ${pl.age} ans` : ""} · ancien du club, prêt 10 matchs</small></span>
+        <span class="badge-row">
+          <span class="chip">${esc(mod.POSITIONS[pl.pos].code)}</span>
+          ${pl.age ? `<span class="chip chip--muted">${pl.age} ans</span>` : ""}
+          <span class="chip chip--blue">↩️ Prêt 10 matchs</span>
+        </span></span>
         <span class="club-actions"><button class="btn btn-ghost btn-small" type="button" data-mort-loan="${esc(pl.key)}">Prêter 10 matchs</button></span>
-      </div>`).join("")}</section>`
-      : `<p class="club-meta">Aucun ancien disponible en prêt.</p>`;
+      </article>`).join("")}`
+      : `<div class="empty-state">Aucun ancien disponible en prêt.</div>`;
     loansEl.querySelectorAll("[data-mort-loan]").forEach((b) =>
       b.addEventListener("click", async () => {
         const pl = departed.find((x) => x.key === b.dataset.mortLoan);
@@ -631,10 +705,14 @@ export function negotiationSheet(mod, record) {
         ${positionChipsHtml(mod, record)}</div></div>
         ${dataCrestHtml(sellerClub, 52)}
       </div>
-      <section class="card" style="margin-top:14px">
-        <p style="margin:0">Valeur estimée : ${moneyHtml(value)}<br>
-        ${esc(sellerClub.nom)} demande : <strong>${esc(formatEUR(asking))}</strong>${isStar(record, sellerClub) ? " ⭐ (star du club : ça va être dur)" : ""}<br>
-        Ton budget : ${moneyHtml(m.budgetEUR)} · Allers-retours restants : ${Math.max(0, MAX_NEGOTIATION_ROUNDS - nego.attempts)}</p>
+      <section class="card card--compact" style="margin-top:14px">
+        <div class="club-meta">${esc(sellerClub.nom)} demande${isStar(record, sellerClub) ? " ⭐ star du club : ça va être dur" : ""}</div>
+        <div class="hero-num">${esc(formatEUR(asking))}</div>
+        <div class="stat-grid">
+          <div class="stat-tile"><strong>${esc(formatEUR(value))}</strong><small>Valeur estimée</small></div>
+          <div class="stat-tile"><strong>${esc(formatEUR(m.budgetEUR))}</strong><small>Ton budget</small></div>
+          <div class="stat-tile"><strong>${Math.max(0, MAX_NEGOTIATION_ROUNDS - nego.attempts)}</strong><small>Allers-retours restants</small></div>
+        </div>
         ${message ? `<p class="nego-message" id="n-message">${esc(message)}</p>` : ""}
         ${counter ? (counter <= m.budgetEUR
           ? `<button class="btn btn-primary" id="n-accept-counter" type="button" style="margin-top:12px">✅ Accepter leur contre-proposition : ${esc(formatEUR(counter))}</button>`
@@ -807,29 +885,43 @@ export async function viewMySquad() {
     ensurePortraitAtlas(leagueId); // portraits patchés en place, pas de re-rendu
   }
   app.innerHTML = `
-    <h1>👥 Mon effectif</h1>
-    <p class="lead">${esc(career.club.name)} · effectif complet : ${career.squad.length} joueurs · vrai 23 de match : ${(career.vestiaire.vrai23 || []).length}/23 ·
-    Budget mercato : ${moneyHtml(career.mercato.budgetEUR)}<br>
-    ${win.open ? "🟢 " + esc(win.label) : "🔒 " + esc(win.label) + " — " + esc(win.detail)}</p>
+    <header class="screen-head">
+      <h1>👥 Mon effectif</h1>
+      <span class="chip ${win.open ? "chip--blue" : "chip--muted"}">${win.open ? "🟢" : "🔒"} ${esc(win.label)}</span>
+    </header>
+    <section class="card hero-card">
+      <strong>${esc(career.club.name)}</strong>
+      <div class="stat-grid">
+        <div class="stat-tile"><strong>${career.squad.length}</strong><small>Effectif</small></div>
+        <div class="stat-tile"><strong>${(career.vestiaire.vrai23 || []).length}/23</strong><small>Vrai 23</small></div>
+        <div class="stat-tile"><strong>${esc(formatEUR(career.mercato.budgetEUR))}</strong><small>Budget mercato</small></div>
+      </div>
+      ${win.open ? "" : `<details class="fold"><summary>Voir plus</summary><p class="club-meta">${esc(win.detail)}</p></details>`}
+    </section>
     ${career.squad.length ? [...lines, "Autres"].map((line) => {
       const players = line === "Autres"
         ? career.squad.filter((pl) => !lines.includes((mod.POSITIONS[pl.pos] || {}).line))
         : career.squad.filter((pl) => (mod.POSITIONS[pl.pos] || {}).line === line);
       if (!players.length) return "";
-      return `<h2 class="division-title">${line} <small>(${players.length})</small></h2>
-        <section class="card club-list">${players.map((player) => `
-          <div class="player-row static">
+      return `<h2 class="section-title division-title">${line} <small>(${players.length})</small></h2>
+        ${players.map((player) => `
+          <article class="card card--compact list-row">
             ${playerAvatarHtml(player, myClub, player.leagueId, 52)}
             <span class="club-info"><strong>${player.shirt ? `<span class="shirt-no">${player.shirt}</span> ` : ""}${esc(player.name)}${player.transferListed ? " 🏷️" : ""}</strong>
-            <small>${player.source === "collection" ? "🃏 Ta collection" : player.source === "recrue" ? "↙️ Recrue" : player.source === "pret-ancien" ? `↩️ Ancien prêté (${player.loanMatchesLeft ?? 10} matchs)` : player.source === "volontaire" ? `🙋 Volontaire venu de ${esc(player.volunteer?.fromClubName || "la base")} · négociation saison ${player.volunteer?.renewalDueSeason || 2}` : player.salaryFree ? "🙋 Salaire gratuit et promesse" : esc(myClub.nom)} · moral ${Math.round(player.morale ?? 55)} %${roleBadgesHtml(player)}${playerMetaText(player) ? ` · ${esc(playerMetaText(player))}` : ""}${player.fatigue ? ` · 🌍 fatigue sélection ${player.fatigue} %` : ""}${player.injuredUntilRound && career.world && player.injuredUntilRound > career.world.round ? " · 🚑 blessé (sélection)" : ""}${player.unavailableReason ? ` · 🚫 indisponible (${esc(player.unavailableReason)}, jusqu'au ${esc(player.unavailableUntilDate)})` : ""}${player.moodValue ? ` · 💭 humeur ${esc(player.moodLabel || "")}` : ""}<br>
-            Valeur ${esc(formatEUR(playerValueEUR(player, myClub, myLeague)))} · ${(career.vestiaire.vrai23 || []).includes(player.key) ? "👕 vrai 23" : "hors vrai 23"}</small></span>
-            <span class="pos-chips">${positionChipsHtml(mod, player)}</span>
+            <span class="badge-row">
+              ${positionChipsHtml(mod, player)}
+              ${player.age ? `<span class="chip chip--muted">${player.age} ans</span>` : ""}
+              <span class="chip chip--muted">Moral ${Math.round(player.morale ?? 55)} %</span>
+              <span class="chip ${(career.vestiaire.vrai23 || []).includes(player.key) ? "chip--gold" : "chip--muted"}">${(career.vestiaire.vrai23 || []).includes(player.key) ? "👕 Vrai 23" : "Hors vrai 23"}</span>
+              <span class="chip chip--blue">${esc(formatEUR(playerValueEUR(player, myClub, myLeague)))}</span>
+            </span>
+            <small class="club-meta">${player.source === "collection" ? "🃏 Ta collection" : player.source === "recrue" ? "↙️ Recrue" : player.source === "pret-ancien" ? `↩️ Ancien prêté (${player.loanMatchesLeft ?? 10} matchs)` : player.source === "volontaire" ? `🙋 Volontaire venu de ${esc(player.volunteer?.fromClubName || "la base")} · négociation saison ${player.volunteer?.renewalDueSeason || 2}` : player.salaryFree ? "🙋 Salaire gratuit et promesse" : esc(myClub.nom)}${roleBadgesHtml(player)}${playerMetaText(player) ? ` · ${esc(playerMetaText(player))}` : ""}${player.fatigue ? ` · 🌍 fatigue sélection ${player.fatigue} %` : ""}${player.injuredUntilRound && career.world && player.injuredUntilRound > career.world.round ? " · 🚑 blessé (sélection)" : ""}${player.unavailableReason ? ` · 🚫 indisponible (${esc(player.unavailableReason)}, jusqu'au ${esc(player.unavailableUntilDate)})` : ""}${player.moodValue ? ` · 💭 humeur ${esc(player.moodLabel || "")}` : ""}</small></span>
             <span class="club-actions">
               <button class="btn btn-ghost btn-small" type="button" data-myplayer="${esc(player.key)}">Fiche</button>
               <button class="btn btn-ghost btn-small" type="button" data-list="${esc(player.key)}">${player.transferListed ? "Retirer de la liste" : "🏷️ À vendre"}</button>
             </span>
-          </div>`).join("")}</section>`;
-    }).join("") : `<section class="card empty">Effectif vide pour l'instant.<br>
+          </article>`).join("")}`;
+    }).join("") : `<section class="card empty-state">Effectif vide pour l'instant.<br>
       ${myClub.id ? "" : "Ton club n'est pas dans la base joueurs européenne : "}
       Recrute au mercato ou puise dans ta collection 🃏</section>`}
     <a class="btn btn-primary" href="#/mercato">🔁 Aller au mercato</a>`;

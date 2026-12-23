@@ -26,8 +26,10 @@
   --green: var(--succes);
   --amber: var(--jaune);
   --red: var(--alerte);
-  --radius: 16px;
-  --ombre: 0 6px 18px rgba(0, 0, 0, .35);
+  --radius: 18px;
+  --radius-lg: 22px;
+  --radius-sm: 12px;
+  --ombre: 0 4px 14px rgba(0, 0, 0, .28);
   --ease: cubic-bezier(.22, .8, .3, 1);
 }
 * { box-sizing: border-box; }
@@ -42,6 +44,7 @@ body {
   background-size: 100% 520px, auto;
   color: var(--text);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 16px; line-height: 1.45;
   min-height: 100dvh;
   -webkit-tap-highlight-color: transparent;
   /* Aucun débordement horizontal ne doit faire défiler la page de
@@ -88,11 +91,12 @@ button { font: inherit; cursor: pointer; }
 .brand-name { font-size: 1.25rem; font-weight: 800; letter-spacing: .2px; font-style: normal; white-space: nowrap; }
 .brand-name span { color: var(--jaune); }
 .save-indicator { margin-left: auto; font-size: .8rem; color: var(--muted); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Navigation horizontale FM (refonte Dawells 2026-12-22).
-   Barre de rubriques compacte sous l'en-tête, défilante au doigt sur
-   mobile, panneau de sous-catégories sous la barre (jamais plein
-   écran). Desktop : barre centrée, panneau déroulant large.
-   Aucun backdrop-filter ni fond fixe : fluidité A15 (v26). */
+/* Navigation iFutiball (refonte visuelle 2026-12-23, retour Dawells :
+   écrans brouillon, trop de texte, copie FM irréaliste). Barre de
+   rubriques sobre sous l'en-tête, défilante au doigt sur mobile ;
+   l'actif se lit par le texte blanc + un trait or dessous, pas par
+   un gros bloc jaune. Sous-catégories en cartes en grille.
+   Aucun backdrop-filter ni fond fixe : fluidité A15. */
 .fm-nav {
   /* 61px = hauteur réelle de la topbar (8 + 44 + 8 + bordure).
      À 59px, la topbar recouvrait le haut de la barre de rubriques. */
@@ -101,28 +105,28 @@ button { font: inherit; cursor: pointer; }
   border-bottom: 1px solid var(--line);
 }
 .fm-nav-bar {
-  display: flex; gap: 6px; padding: 8px 10px;
+  display: flex; gap: 2px; padding: 6px 8px;
   overflow-x: auto; scrollbar-width: none;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
 }
 .fm-nav-bar::-webkit-scrollbar { display: none; }
 .fm-nav-btn {
-  flex: none; min-height: 44px; padding: 9px 14px;
-  border-radius: 999px; border: 1px solid var(--line);
-  background: var(--fond-2); color: var(--gris);
-  font-weight: 700; font-size: .95rem; white-space: nowrap;
+  flex: none; min-height: 44px; padding: 9px 12px;
+  border-radius: var(--radius-sm); border: 0;
+  background: transparent; color: var(--gris);
+  font-weight: 600; font-size: .95rem; white-space: nowrap;
   transition: background .15s var(--ease), color .15s var(--ease), transform .15s var(--ease);
 }
 .fm-nav-btn:active { transform: scale(.96); }
 .fm-nav-btn.active {
-  background: var(--jaune); color: var(--nuit); border-color: var(--jaune);
-  box-shadow: 0 4px 14px rgba(255, 214, 0, .22);
+  background: rgba(8, 123, 255, .16); color: var(--blanc); font-weight: 800;
+  box-shadow: inset 0 -3px 0 var(--jaune);
 }
-.fm-nav-btn[aria-expanded="true"] { border-color: var(--jaune); color: var(--jaune); }
-.fm-nav-btn.active[aria-expanded="true"] { color: var(--nuit); }
+.fm-nav-btn[aria-expanded="true"] { color: var(--jaune); }
+.fm-nav-btn.active[aria-expanded="true"] { color: var(--blanc); }
 .fm-nav-panel {
-  border-top: 1px solid var(--line); background: var(--fond-2);
+  border-top: 1px solid var(--line); background: var(--nuit);
   max-height: min(62dvh, 520px); overflow-y: auto;
   animation: menu-in .2s var(--ease) both;
 }
@@ -132,33 +136,39 @@ button { font: inherit; cursor: pointer; }
   to { opacity: 1; transform: none; }
 }
 .fm-nav-panel-head {
-  padding: 12px 16px 4px; font-weight: 800; color: var(--jaune);
-  font-size: .85rem; text-transform: uppercase; letter-spacing: .08em;
+  padding: 16px 16px 2px; font-weight: 800; color: var(--blanc);
+  font-size: 1.1rem; letter-spacing: -.01em;
 }
-.fm-nav-items { display: grid; grid-template-columns: 1fr; padding: 6px 10px 12px; gap: 4px; }
+/* Sous-catégories : cartes en grille, une idée par carte. */
+.fm-nav-items {
+  display: grid; grid-template-columns: repeat(2, 1fr);
+  padding: 10px 12px 16px; gap: 10px;
+}
 .fm-nav-item {
-  display: flex; align-items: center; gap: 12px; width: 100%;
-  padding: 11px 12px; min-height: 52px; text-align: left;
-  border-radius: 12px; border: 1px solid transparent;
-  background: transparent; color: var(--text); text-decoration: none;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+  width: 100%; min-height: 104px; padding: 14px; text-align: left;
+  border-radius: var(--radius); border: 1px solid var(--line);
+  background: var(--profond); color: var(--text); text-decoration: none;
   transition: background .15s var(--ease), transform .15s var(--ease);
 }
-.fm-nav-item:active { background: rgba(8, 123, 255, .14); transform: scale(.99); }
-.fm-nav-item.active { background: rgba(255, 214, 0, .1); border-color: rgba(255, 214, 0, .45); }
-.fm-nav-item.active strong { color: var(--jaune); }
-.fm-nav-item-icon { font-size: 1.15rem; flex: none; width: 28px; text-align: center; }
-.fm-nav-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.fm-nav-item-text strong { font-size: 1rem; }
-.fm-nav-item-text small { color: var(--muted); }
-.fm-nav-item.is-soon { opacity: .72; flex-wrap: wrap; }
-@media (max-width: 520px) {
-  /* Le badge passe sous le libellé au lieu d'écraser le texte en
-     colonne étroite illisible. */
-  .fm-nav-item.is-soon .soon-badge { margin-left: 40px; }
+.fm-nav-item:active { background: rgba(8, 123, 255, .14); transform: scale(.98); }
+.fm-nav-item.active {
+  background: rgba(255, 214, 0, .07); border-color: rgba(255, 214, 0, .55);
+  box-shadow: inset 0 3px 0 var(--jaune);
 }
+.fm-nav-item.active strong { color: var(--jaune); }
+.fm-nav-item-icon { font-size: 1.35rem; flex: none; line-height: 1.2; }
+.fm-nav-item-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fm-nav-item-text strong { font-size: .98rem; line-height: 1.25; overflow-wrap: anywhere; }
+.fm-nav-item-text small {
+  color: var(--muted); font-size: .8rem; line-height: 1.35;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.fm-nav-item.is-soon { opacity: .72; }
 .fm-nav-item.is-soon strong { color: var(--gris); }
 
 /* Badge + écran « Bientôt disponible » */
+.fm-nav-item.is-soon .soon-badge { display:inline-block; }
 .soon-badge {
   flex: none; font-size: .68rem; font-weight: 800; letter-spacing: .04em;
   text-transform: uppercase; color: var(--jaune);
@@ -194,21 +204,25 @@ button { font: inherit; cursor: pointer; }
 .dash-quick .btn-small { flex: 1 1 auto; text-align: center; margin-top: 0; }
 .dash-quick .btn + .btn { margin-top: 0; }
 
-.app { max-width: 640px; margin: 0 auto; padding: 18px 14px 48px; }
+.app { max-width: 640px; margin: 0 auto; padding: 20px 16px 56px; }
 /* Ancres de sous-catégories : la section visée ne doit pas passer
    sous la topbar + la barre de rubriques collantes (61 + ~61). */
 .app [id] { scroll-margin-top: 132px; }
-h1 { font-size: 1.6rem; margin: 6px 0 4px; font-weight: 800; letter-spacing: -.01em; }
-h2 { font-size: 1.2rem; margin: 22px 0 10px; font-weight: 800; }
-.lead { color: var(--muted); margin: 0 0 18px; line-height: 1.45; }
+h1 { font-size: 1.9rem; line-height: 1.12; margin: 6px 0 6px; font-weight: 900; letter-spacing: -.02em; }
+h2 { font-size: 1.25rem; line-height: 1.25; margin: 26px 0 12px; font-weight: 800; letter-spacing: -.01em; }
+.lead { color: var(--muted); font-size: .95rem; margin: 0 0 18px; line-height: 1.5; max-width: 58ch; }
+/* Texte secondaire : toujours plus petit et plus léger que le contenu. */
+.muted { color: var(--muted); font-size: .86rem; line-height: 1.45; }
+.card p { line-height: 1.55; max-width: 62ch; }
 
 /* Cartes du design system */
 .card {
-  background: var(--profond);
+  background: linear-gradient(180deg, #0C2242, var(--profond));
   border: 1px solid var(--line); border-radius: var(--radius);
   box-shadow: var(--ombre);
-  padding: 18px; margin-bottom: 14px;
+  padding: 20px; margin-bottom: 16px;
 }
+.card > h2:first-child, .card > h3:first-child { margin-top: 0; }
 .hero {
   text-align: center; padding: 28px 18px;
   background:
@@ -256,14 +270,15 @@ h2 { font-size: 1.2rem; margin: 22px 0 10px; font-weight: 800; }
   transition: transform .15s var(--ease), filter .15s var(--ease), opacity .15s var(--ease);
 }
 .btn:active { transform: scale(.98); filter: brightness(.93); }
-.btn-primary { background: var(--jaune); color: var(--nuit); box-shadow: 0 6px 16px rgba(255, 214, 0, .18); }
+.btn-primary { background: var(--jaune); color: var(--nuit); box-shadow: 0 4px 12px rgba(255, 214, 0, .16); }
 .btn-ghost { background: var(--profond); color: var(--blanc); border: 1px solid var(--line); }
 .btn-danger { background: transparent; color: var(--alerte); border: 1px solid var(--alerte); }
 .btn[disabled], .btn.disabled { opacity: .45; pointer-events: none; }
 .btn + .btn { margin-top: 10px; }
 .btn-small {
-  display: inline-block; width: auto; padding: 10px 14px; min-height: 44px;
-  font-size: .95rem; border-radius: 12px;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: auto; padding: 10px 16px; min-height: 44px;
+  font-size: .95rem; border-radius: var(--radius-sm);
 }
 
 /* Carte carrière / écusson */
@@ -314,10 +329,13 @@ input:focus, select:focus, textarea:focus { border-color: var(--jaune); outline:
 .style-select option { color: var(--text); font-weight: 500; padding: 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
 .chip {
+  display: inline-flex; align-items: center; gap: 6px;
   background: var(--fond-2); color: var(--text); border: 1px solid var(--line);
-  border-radius: 999px; padding: 10px 14px; min-height: 44px;
+  border-radius: 999px; padding: 6px 12px; min-height: 32px;
+  font-size: .85rem; font-weight: 700; line-height: 1.2; white-space: nowrap;
   transition: transform .15s var(--ease), background .15s var(--ease);
 }
+button.chip, a.chip { min-height: 44px; padding: 10px 16px; font-size: .95rem; text-decoration: none; }
 .chip:active { transform: scale(.96); }
 .swatches { display: flex; flex-wrap: wrap; gap: 10px; }
 .swatch { width: 48px; height: 48px; border-radius: 14px; border: 3px solid transparent; }
@@ -736,7 +754,7 @@ img { max-width: 100%; }
 @media (min-width: 760px) {
   .app { max-width: 980px; padding: 22px 20px 56px; }
   .fm-nav-bar { justify-content: center; flex-wrap: wrap; overflow-x: visible; }
-  .fm-nav-items { grid-template-columns: repeat(2, 1fr); max-width: 980px; margin: 0 auto; }
+  .fm-nav-items { grid-template-columns: repeat(3, 1fr); max-width: 980px; margin: 0 auto; }
   .fm-nav-panel-head { max-width: 980px; margin: 0 auto; }
   .dash-grid { grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
   .dash-grid .card { margin-bottom: 0; }
@@ -744,7 +762,7 @@ img { max-width: 100%; }
 }
 @media (min-width: 1180px) {
   .app { max-width: 1120px; }
-  .fm-nav-items { grid-template-columns: repeat(3, 1fr); }
+  .fm-nav-items { grid-template-columns: repeat(4, 1fr); }
 }
 
 /* Réduction des animations du système : tout devient instantané */
@@ -941,3 +959,156 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   .vol-card .club-actions .btn-small { flex: 1 1 auto; }
   .vol-status { text-align: left; }
 }
+
+/* ============================================================
+   Design system iFutiball v2 (2026-12-23) — contrat de classes
+   partagé par les écrans refondus. Langage jeu mobile propre à
+   iFutiball : titres courts et gros, chiffres héros, une info
+   par carte, or/électrique en touches. Aucun backdrop-filter,
+   animations transform/opacity uniquement, une fois par écran.
+   ============================================================ */
+
+/* En-tête d'écran court : eyebrow optionnel, titre, une ligne muted.
+   Ex. <header class="screen-head"><p class="eyebrow">Mercato</p>
+        <h1>Transferts</h1><p class="muted">…</p></header> */
+.screen-head { margin: 2px 2px 20px; }
+.screen-head h1 { margin: 0 0 4px; }
+.screen-head .muted, .screen-head .lead { margin: 0; }
+.eyebrow {
+  margin: 0 0 4px; color: var(--jaune); font-size: .78rem; font-weight: 800;
+  letter-spacing: .12em; text-transform: uppercase;
+}
+
+/* Carte héros : l'info principale de l'écran, rien d'autre dedans. */
+.hero-card {
+  background:
+    radial-gradient(110% 90% at 50% -20%, rgba(8, 123, 255, .28) 0%, transparent 65%),
+    linear-gradient(180deg, #0C2242, var(--profond));
+  border: 1px solid rgba(255, 214, 0, .3); border-radius: var(--radius-lg);
+  box-shadow: var(--ombre);
+  padding: 24px 20px; margin-bottom: 16px;
+}
+.hero-label {
+  display: block; color: var(--muted); font-size: .8rem; font-weight: 800;
+  letter-spacing: .1em; text-transform: uppercase;
+}
+/* Gros chiffre héros (score, budget, classement…). */
+.hero-num {
+  display: block; margin: 2px 0; color: var(--blanc);
+  font-size: clamp(2.3rem, 10vw, 3.2rem); font-weight: 900; line-height: 1.05;
+  letter-spacing: -.02em; font-variant-numeric: tabular-nums;
+}
+.hero-card .hero-num { color: var(--jaune); }
+.hero-num--blue { color: #7db8ff; }
+
+/* Grille de chiffres secondaires : valeur + label, rien de plus.
+   Ex. <div class="stat-grid"><div class="stat-tile"><b>12</b><span>Victoires</span></div>… */
+.stat-grid {
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
+  margin-bottom: 16px;
+}
+@media (min-width: 560px) { .stat-grid { grid-template-columns: repeat(4, 1fr); } }
+.stat-grid--3 { grid-template-columns: repeat(3, 1fr); }
+.stat-tile {
+  background: var(--fond-2); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 14px;
+  min-width: 0;
+}
+.stat-tile b, .stat-tile strong, .stat-value {
+  display: block; font-size: 1.55rem; font-weight: 900; line-height: 1.15;
+  letter-spacing: -.01em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.stat-tile span, .stat-tile small, .stat-label {
+  display: block; margin-top: 2px; color: var(--muted);
+  font-size: .78rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+}
+
+/* Rangée de badges/chips. */
+.badge-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chip--gold {
+  background: rgba(255, 214, 0, .1); color: var(--jaune);
+  border-color: rgba(255, 214, 0, .45);
+}
+.chip--blue {
+  background: rgba(8, 123, 255, .14); color: #7db8ff;
+  border-color: rgba(8, 123, 255, .45);
+}
+.chip--muted { background: transparent; color: var(--muted); }
+
+/* Jauge : remplissage en width inline (style="width:62%"). */
+.gauge {
+  height: 10px; border-radius: 999px; overflow: hidden;
+  background: rgba(167, 178, 194, .16);
+}
+.gauge-fill {
+  height: 100%; max-width: 100%; border-radius: 999px;
+  background: linear-gradient(90deg, var(--secondaire), var(--electrique));
+}
+.gauge--gold .gauge-fill { background: linear-gradient(90deg, #b8860b, var(--jaune)); }
+.gauge--green .gauge-fill { background: linear-gradient(90deg, #12805c, var(--succes)); }
+.gauge--red .gauge-fill { background: linear-gradient(90deg, #a11c28, var(--alerte)); }
+
+/* « Voir plus » replié : le détail existe, il ne s'impose pas.
+   Ex. <details class="fold"><summary>Voir plus</summary>
+        <div class="fold-body">…</div></details> */
+.fold {
+  background: var(--fond-2); border: 1px solid var(--line);
+  border-radius: var(--radius); margin-bottom: 12px; overflow: hidden;
+}
+.fold > summary {
+  display: flex; align-items: center; gap: 8px;
+  min-height: 44px; padding: 12px 16px; cursor: pointer;
+  font-weight: 700; list-style: none; -webkit-tap-highlight-color: transparent;
+}
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after {
+  content: "▾"; margin-left: auto; flex: none; color: var(--jaune);
+  transition: transform .2s var(--ease);
+}
+.fold[open] > summary { border-bottom: 1px solid var(--line); }
+.fold[open] > summary::after { transform: rotate(180deg); }
+.fold-body { padding: 14px 16px; }
+.fold-body > :first-child { margin-top: 0; }
+.fold-body > :last-child { margin-bottom: 0; }
+
+/* Carte compacte : listes et infos secondaires. */
+.card--compact { padding: 14px 16px; border-radius: var(--radius); margin-bottom: 10px; }
+
+/* Ligne de liste générique : titre + détail muted, valeur à droite. */
+.list-row {
+  display: flex; align-items: center; gap: 12px;
+  min-height: 56px; padding: 12px 4px;
+  border-bottom: 1px solid var(--line); color: var(--text);
+  text-decoration: none; min-width: 0;
+}
+.list-row:last-child { border-bottom: 0; }
+.list-row-main { flex: 1; min-width: 0; }
+.list-row-main strong { display: block; line-height: 1.3; overflow-wrap: anywhere; }
+.list-row-main small { display: block; color: var(--muted); font-size: .84rem; line-height: 1.4; }
+.list-row-value {
+  flex: none; font-weight: 900; font-variant-numeric: tabular-nums; text-align: right;
+}
+a.list-row:active, button.list-row:active { background: rgba(8, 123, 255, .1); }
+button.list-row { width: 100%; background: transparent; border-top: 0; border-left: 0; border-right: 0; font: inherit; text-align: left; cursor: pointer; }
+
+/* État vide : une phrase, une action, pas un pavé. */
+.empty-state {
+  text-align: center; padding: 36px 20px; margin-bottom: 16px;
+  background: var(--fond-2); border: 1px dashed rgba(167, 178, 194, .35);
+  border-radius: var(--radius-lg); color: var(--muted);
+}
+.empty-state strong { display: block; color: var(--blanc); font-size: 1.1rem; margin-bottom: 6px; }
+.empty-state p { margin: 0 auto 14px; font-size: .92rem; line-height: 1.5; max-width: 42ch; }
+.empty-state p:last-child { margin-bottom: 0; }
+.empty-state-icon { display: block; font-size: 2rem; margin-bottom: 10px; }
+
+/* Titre de section : trait or en touche, jamais de bloc jaune. */
+.section-title {
+  display: flex; align-items: center; gap: 10px;
+  margin: 28px 2px 12px; font-size: 1.2rem; font-weight: 800; letter-spacing: -.01em;
+}
+.section-title::before {
+  content: ""; flex: none; width: 4px; height: 20px;
+  border-radius: 2px; background: var(--jaune);
+}
+.section-title .muted { margin-left: auto; font-weight: 600; text-align: right; }

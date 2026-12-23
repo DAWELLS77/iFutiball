@@ -1,6 +1,6 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
-import { COACH_STYLES_TERRAIN, COACH_STYLES_HORS, TROPHY_TARGETS, openSheet, closeSheet, findStyleTerrain, findStyleHors, findSubTactic, findSubPhilosophy, playerMatchesCoachProfile, coachCardHtml, findCoach, suggestedShirt, shirtCoherence, validateDossards, pickBalanced23, playerValueEUR, myClubInfo, OWNER_TYPES, defaultOwners, ownerObjectives, contractDemandsDefault, evaluateContract, applyRoleChoices, directionShirtChangeDecision, SCENARIOS, app, career, dossardsReady, ensureBudget, ensurePlayers, ensureSquad, ensureWorld, esc, findLeague, findScenario, initialsFromName, jealousyLabel, leaguesByDivision, loadMarket, marketKeyOf, persist, playedThisSeason, playedTotal, playersModule, render, renewMissions, roleBadgesHtml, saveMarket, showToast, vestiaireSummaryHtml, viewNeedCareer } from "./app.js";
-import { bindPlayersRetry, playersLoadingHtml } from "./screen-players.js";
+import { COACH_STYLES_TERRAIN, COACH_STYLES_HORS, TROPHY_TARGETS, openSheet, closeSheet, findStyleTerrain, findStyleHors, findSubTactic, findSubPhilosophy, playerMatchesCoachProfile, coachCardHtml, findCoach, suggestedShirt, shirtCoherence, validateDossards, pickBalanced23, playerValueEUR, myClubInfo, OWNER_TYPES, defaultOwners, ownerObjectives, contractDemandsDefault, evaluateContract, applyRoleChoices, directionShirtChangeDecision, SCENARIOS, app, career, dossardsReady, ensureBudget, ensurePlayers, ensureSquad, ensureWorld, esc, findLeague, findOwnerType, findScenario, formatEUR, initialsFromName, jealousyLabel, leaguesByDivision, loadMarket, marketKeyOf, persist, playedThisSeason, playedTotal, playersModule, render, renewMissions, roleBadgesHtml, saveMarket, showToast, viewNeedCareer } from "./app.js";
+import { bindPlayersRetry, playerAvatarHtml, playersLoadingHtml } from "./screen-players.js";
 import { mountVolunteerPicker } from "./screen-volontaires.js";
 import { validateVolunteerSelection } from "./volontaires.js";
 
@@ -43,16 +43,86 @@ export async function viewVestiaire() {
   const taken = new Set(squad.map((pl) => pl.shirt)
     .filter((n) => Number.isInteger(n) && n >= 1 && n <= 99));
   const freeShirtChange = playedThisSeason() === 0 || !dossardsReady();
+  const coach = career.coachId ? findCoach(career.coachId) : null;
+  const terrain = COACH_STYLES_TERRAIN.find(
+    (x) => x.id === (career.coachStyle && career.coachStyle.terrain));
+  const hors = COACH_STYLES_HORS.find(
+    (x) => x.id === (career.coachStyle && career.coachStyle.horsTerrain));
+  const subStyles = [["Sous-tactique", findSubTactic(career.coachStyle && career.coachStyle.subTactic)],
+    ["Sous-philosophie", findSubPhilosophy(career.coachStyle && career.coachStyle.subPhilosophy)]]
+    .filter(([, x]) => x.id !== "aucune");
+  const jealousyPct = Math.max(0, Math.min(100, Math.round(v.jealousy || 0)));
+  const playerOf = (key) => squad.find((pl) => pl.key === key) || null;
+  const roleCard = (icon, label, id, key) => {
+    const pl = playerOf(key);
+    return `<article class="card card--compact">
+      <div class="badge-row"><span class="chip chip--gold">${icon} ${label}</span>
+      ${pl ? `<span class="chip chip--muted">${esc(posCode(pl))}${pl.age ? ` · ${pl.age} ans` : ""}${pl.shirt ? ` · n°${pl.shirt}` : ""}</span>` : ""}</div>
+      <div class="list-row">
+        ${pl ? playerAvatarHtml(pl, myClubInfo().club, pl.leagueId, 52) : ""}
+        <strong class="hero-num">${pl ? esc(pl.name) : "À choisir"}</strong>
+      </div>
+      <div class="field"><label for="${id}">${icon} ${label}</label>
+        <select id="${id}">${options(key)}</select></div>
+    </article>`;
+  };
+  const owners = career.owners;
+  const ownersPatience = owners
+    ? Math.max(0, Math.min(100, Math.round(owners.patience || 0))) : 0;
   app.innerHTML = `
-    <h1>🗳️ Vestiaire</h1>
-    <p class="lead">Tes choix d'entraîneur vivent ici : joueur préféré, capitaine, tireurs,
-    dossards et vrai 23. Ils peuvent créer de la jalousie — les bons résultats l'apaisent,
-    les mauvais l'aggravent.</p>
-    ${vestiaireSummaryHtml()}
-    ${career.fired ? `<section class="card">
-      <h2 style="margin-top:0">🧳 Marché des entraîneurs</h2>
-      <p class="lead" style="margin-top:0">Tu as été licencié. Choisis un nouveau club et un scénario,
-      négocie ton contrat. Si le club refuse, pas de renégociation avec lui, même après une saison simulée.</p>
+    <header class="screen-head">
+      <h1>🗳️ Vestiaire</h1>
+      <span class="chip chip--muted">${esc(career.club.name)}</span>
+    </header>
+
+    <section class="card hero-card">
+      <div class="club-meta">🎭 Ton identité d'entraîneur</div>
+      <div class="hero-num">${coach ? esc(coach.nom) : "Manager"}</div>
+      <div class="badge-row">
+        ${terrain ? `<span class="chip chip--blue">${terrain.icon} ${esc(terrain.nom)}</span>` : ""}
+        ${hors ? `<span class="chip chip--blue">${hors.icon} ${esc(hors.nom)}</span>` : ""}
+        ${subStyles.map(([, x]) => `<span class="chip chip--gold">${x.icon} ${esc(x.nom)}</span>`).join("")}
+        ${!terrain && !hors ? `<span class="chip chip--muted">Style non renseigné</span>` : ""}
+      </div>
+      <details class="fold"><summary>Voir plus</summary>
+        ${coach ? coachCardHtml(coach) : ""}
+        ${terrain && hors ? `<p class="club-meta">Base automatique du manager :
+           ${terrain.icon} <strong>${esc(terrain.nom)}</strong> ·
+           ${hors.icon} <strong>${esc(hors.nom)}</strong><br>
+           ${esc(terrain.effet || terrain.desc || "")} ${esc(hors.effet || hors.desc || "")}</p>`
+          : `<p class="club-meta">Style d'entraîneur non renseigné dans cette carrière (ancienne sauvegarde ou import).</p>`}
+        ${subStyles.map(([label, x]) => `<p class="club-meta">${label} : ${x.icon} <strong>${esc(x.nom)}</strong> — ${esc(x.effet)}</p>`).join("")}
+        <p class="club-meta">Les joueurs de ton profil — base du manager ou profils ciblés par ta touche personnelle — te respectent plus, signent plus facilement et ton vote pour eux passe mieux dans le vestiaire. Ton style hors terrain et ta couche personnelle modulent la jalousie, les fans et la direction.</p>
+      </details>
+      <div class="match-actions">
+        <a class="btn btn-ghost btn-small" href="#/ceremonie">🗳️ Vote du joueur du mois</a>
+        <a class="btn btn-ghost btn-small" href="#/mon-effectif">👥 Mon effectif</a>
+        <a class="btn btn-ghost btn-small" href="#/mercato">🔁 Mercato</a>
+      </div>
+    </section>
+
+    <section class="card card--compact">
+      <p style="margin:0 0 4px">😤 Jalousie du vestiaire : <strong>${jealousyPct} %</strong></p>
+      <div class="gauge"><div class="gauge-fill" style="width:${jealousyPct}%"></div></div>
+      <div class="badge-row">
+        <span class="chip ${jealousyPct >= 50 ? "chip--gold" : "chip--blue"}">${esc(jealousyLabel(v.jealousy || 0))}</span>
+        ${playerOf(v.fansFavoriteKey) ? `<span class="chip chip--muted">📣 Chouchou des fans : ${esc(playerOf(v.fansFavoriteKey).name)}</span>` : ""}
+      </div>
+      <details class="fold"><summary>Voir plus</summary>
+        <p class="club-meta">Tes choix d'entraîneur vivent ici : joueur préféré, capitaine, tireurs,
+        dossards et vrai 23. Ils peuvent créer de la jalousie — les bons résultats l'apaisent,
+        les mauvais l'aggravent. Cumuler préféré + capitaine + tireurs sur le même joueur la fait monter.
+        À refaire à chaque nouvelle équipe.</p>
+      </details>
+    </section>
+
+    ${career.fired ? `<h2 class="section-title">🧳 Marché des entraîneurs</h2>
+    <section class="card card--compact">
+      <div class="badge-row"><span class="chip chip--gold">🚪 Tu as été licencié</span></div>
+      <details class="fold"><summary>Voir plus</summary>
+        <p class="club-meta">Choisis un nouveau club et un scénario, négocie ton contrat.
+        Si le club refuse, pas de renégociation avec lui, même après une saison simulée.</p>
+      </details>
       <div class="field"><label for="job-league">Ligue</label>
         <select id="job-league">${[1, 2].map((div) => `<optgroup label="${div === 1 ? "Premières divisions" : "Deuxièmes divisions"}">
           ${leaguesByDivision(div).map((l) => `<option value="${l.id}">${esc(l.nom)} — ${esc(l.pays)}</option>`).join("")}</optgroup>`).join("")}</select></div>
@@ -83,42 +153,52 @@ export async function viewVestiaire() {
       <button class="btn btn-primary" id="job-apply" type="button">📝 Proposer mon contrat</button>
       <button class="btn btn-ghost" id="job-sim" type="button">⏭️ Simuler une saison sur le marché</button>
     </section>` : ""}
-    <section class="card">
-      <h2 style="margin-top:0">⭐ Tes choix dans le vestiaire</h2>
-      <p class="club-meta" style="margin-top:0">À refaire à chaque nouvelle équipe. Cumuler préféré + capitaine + tireurs sur le même joueur fait monter la jalousie.</p>
-      <div class="field"><label for="role-favorite">⭐ Joueur préféré du coach</label>
-        <select id="role-favorite">${options(v.favoriteKey)}</select></div>
-      <div class="field"><label for="role-captain">©️ Capitaine</label>
-        <select id="role-captain">${options(v.captainKey)}</select></div>
-      <div class="field"><label for="role-fk">🎯 Tireur de coups francs</label>
-        <select id="role-fk">${options(v.fkKey)}</select></div>
-      <div class="field"><label for="role-corner">🚩 Tireur de corners</label>
-        <select id="role-corner">${options(v.cornerKey)}</select></div>
-      <div class="field"><label for="role-penalty">🥅 Tireur de penaltys</label>
-        <select id="role-penalty">${options(v.penaltyKey)}</select></div>
-      <button class="btn btn-primary" id="roles-save" type="button">Valider mes choix</button>
-      <p class="club-meta">Jalousie actuelle : <strong>${Math.round(v.jealousy || 0)} %</strong> — ${jealousyLabel(v.jealousy || 0)}</p>
-    </section>
-    <h2>👕 Dossards et vrai 23</h2>
-    <section class="card">
-      <p class="lead" style="margin-top:0">${dossardsReady()
-        ? "Vrai 23 validé pour la saison. En cours de saison, un changement de dossard passe par une demande à la direction ; au début de la saison suivante, changements libres."
-        : "Impossible de commencer tes matchs avant d'avoir donné ton vrai 23, chacun avec son dossard. Chaque joueur suggère son numéro préféré, cohérent avec son poste : tu peux l'ignorer, son moral prendra un petit coup, sans gravité si l'équipe a de bons résultats. Le 10 à un défenseur ? La direction réagira."}</p>
+
+    <h2 class="section-title">⭐ Tes choix dans le vestiaire</h2>
+    ${roleCard("⭐", "Joueur préféré du coach", "role-favorite", v.favoriteKey)}
+    ${roleCard("©️", "Capitaine", "role-captain", v.captainKey)}
+    ${roleCard("🎯", "Tireur de coups francs", "role-fk", v.fkKey)}
+    ${roleCard("🚩", "Tireur de corners", "role-corner", v.cornerKey)}
+    ${roleCard("🥅", "Tireur de penaltys", "role-penalty", v.penaltyKey)}
+    <button class="btn btn-primary" id="roles-save" type="button">Valider mes choix</button>
+
+    <h2 class="section-title">👕 Dossards et vrai 23</h2>
+    <section class="card card--compact">
+      <div class="stat-grid">
+        <div class="stat-tile"><strong id="dossards-count">${(v.vrai23 || []).length}/23</strong><small>Vrai 23 sélectionné</small></div>
+        <div class="stat-tile"><strong>${career.squad.length}</strong><small>Effectif complet</small></div>
+      </div>
+      <div class="badge-row">
+        <span class="chip ${dossardsReady() ? "chip--blue" : "chip--gold"}">${dossardsReady() ? "✅ Vrai 23 validé pour la saison" : "⚠️ À valider avant de jouer"}</span>
+      </div>
+      <details class="fold"><summary>Voir plus</summary>
+        <p class="club-meta">${dossardsReady()
+          ? "Vrai 23 validé pour la saison. En cours de saison, un changement de dossard passe par une demande à la direction ; au début de la saison suivante, changements libres."
+          : "Impossible de commencer tes matchs avant d'avoir donné ton vrai 23, chacun avec son dossard. Chaque joueur suggère son numéro préféré, cohérent avec son poste : tu peux l'ignorer, son moral prendra un petit coup, sans gravité si l'équipe a de bons résultats. Le 10 à un défenseur ? La direction réagira."}
+        Le vrai 23 est ton groupe de match ; les autres restent dans l'effectif, avec un dossard unique aussi.</p>
+      </details>
       <div class="match-actions">
         <button class="btn btn-ghost btn-small" id="dossards-auto" type="button">✨ Remplir automatiquement (23 + numéros préférés)</button>
       </div>
-      <p class="club-meta" id="dossards-count"></p>
-      <p class="club-meta">Effectif complet : ${career.squad.length} joueurs. Le vrai 23 ci-dessous est ton groupe de match ; les autres restent dans l'effectif, avec un dossard unique aussi.</p>
       <div id="dossards-list">
       ${squad.map((pl) => {
         const preferred = pl.shirtPreferred || pl.shirt || suggestedShirt(pl, taken);
         const coherence = pl.shirt ? shirtCoherence(pl, pl.shirt) : null;
         const relation = Math.round(v.relations[pl.key] || 0);
-        return `<div class="dossard-row" data-player="${esc(pl.key)}">
+        return `<div class="dossard-row list-row" data-player="${esc(pl.key)}">
           <label class="check-row" style="flex:1">
             <input type="checkbox" data-vrai23="${esc(pl.key)}" ${(v.vrai23 || []).includes(pl.key) ? "checked" : ""}>
             <span><strong>${esc(pl.name)}</strong>
-            <small class="club-meta">${esc(posCode(pl))}${pl.age ? ` · ${pl.age} ans` : ""} · préfère le ${preferred} · moral ${Math.round(pl.morale ?? 55)} % · relation coach ${relation > 0 ? "+" : ""}${relation}${playerMatchesCoachProfile(career, pl) ? " · 🎯 ton profil" : ""}${roleBadgesHtml(pl)}</small></span>
+            <span class="badge-row">
+              <span class="chip">${esc(posCode(pl))}</span>
+              ${pl.age ? `<span class="chip chip--muted">${pl.age} ans</span>` : ""}
+              <span class="chip chip--muted">Préfère le ${preferred}</span>
+              <span class="chip chip--muted">Moral ${Math.round(pl.morale ?? 55)} %</span>
+              <span class="chip chip--muted">Relation ${relation > 0 ? "+" : ""}${relation}</span>
+              ${playerMatchesCoachProfile(career, pl) ? `<span class="chip chip--gold">🎯 Ton profil</span>` : ""}
+              ${(v.vrai23 || []).includes(pl.key) ? `<span class="chip chip--blue">👕 Vrai 23</span>` : ""}
+            </span>
+            ${roleBadgesHtml(pl) ? `<small class="club-meta">${roleBadgesHtml(pl)}</small>` : ""}</span>
           </label>
           <input type="number" inputmode="numeric" min="1" max="99" data-shirt="${esc(pl.key)}"
             value="${pl.shirt || ""}" placeholder="${preferred}" aria-label="Dossard de ${esc(pl.name)}">
@@ -127,40 +207,49 @@ export async function viewVestiaire() {
           ${dossardsReady() && !freeShirtChange
             ? `<button class="btn btn-ghost btn-small" type="button" data-shirt-request="${esc(pl.key)}">Demander à la direction</button>` : ""}
         </div>`;
-      }).join("") || `<p class="club-meta">Effectif vide : recrute d'abord au mercato${career.scenarioId === "mort" ? " (volontaires, vétérans, jeunes du centre, anciens prêtés, collection en GP)" : ""}.</p>`}
+      }).join("") || `<div class="empty-state">Effectif vide : recrute d'abord au mercato${career.scenarioId === "mort" ? " (volontaires, vétérans, jeunes du centre, anciens prêtés, collection en GP)" : ""}.</div>`}
       </div>
       <button class="btn btn-primary" id="dossards-validate" type="button">✅ Valider mon vrai 23 et ses dossards</button>
     </section>
-    <section class="card">
-      <h2 style="margin-top:0">🎭 Ton identité d'entraîneur</h2>
-      ${career.coachId && findCoach(career.coachId) ? coachCardHtml(findCoach(career.coachId)) : ""}
-      ${(() => {
-        const terrain = COACH_STYLES_TERRAIN.find(
-          (x) => x.id === (career.coachStyle && career.coachStyle.terrain));
-        const hors = COACH_STYLES_HORS.find(
-          (x) => x.id === (career.coachStyle && career.coachStyle.horsTerrain));
-        return terrain && hors
-          ? `<p style="margin:8px 0 0">Base automatique du manager :
-             ${terrain.icon} <strong>${esc(terrain.nom)}</strong> ·
-             ${hors.icon} <strong>${esc(hors.nom)}</strong></p>`
-          : `<p class="club-meta" style="margin:8px 0 0">Style d'entraîneur non renseigné dans cette carrière.</p>`;
-      })()}
-      ${[["Sous-tactique", findSubTactic(career.coachStyle && career.coachStyle.subTactic)],
-         ["Sous-philosophie", findSubPhilosophy(career.coachStyle && career.coachStyle.subPhilosophy)]]
-        .filter(([, x]) => x.id !== "aucune")
-        .map(([label, x]) => `<p class="club-meta" style="margin:6px 0 0">${label} : ${x.icon} <strong>${esc(x.nom)}</strong> — ${esc(x.effet)}</p>`).join("")}
-      <p class="club-meta">Les joueurs de ton profil — base du manager ou profils ciblés par ta touche personnelle — te respectent plus, signent plus facilement et ton vote pour eux passe mieux dans le vestiaire. Ton style hors terrain et ta couche personnelle modulent la jalousie, les fans et la direction.</p>
-      <div class="match-actions">
-        <a class="btn btn-ghost btn-small" href="#/ceremonie">🗳️ Vote du joueur du mois</a>
-        <a class="btn btn-ghost btn-small" href="#/mon-effectif">👥 Mon effectif</a>
-        <a class="btn btn-ghost btn-small" href="#/mercato">🔁 Mercato</a>
+
+    <h2 class="section-title">📝 Ton contrat</h2>
+    ${career.contract ? `<section class="card card--compact">
+      <div class="stat-grid">
+        <div class="stat-tile"><strong>${esc(formatEUR(career.contract.salaireEUR))}/an</strong><small>Salaire</small></div>
+        <div class="stat-tile"><strong>${career.contract.annees} an${career.contract.annees > 1 ? "s" : ""}</strong><small>Durée</small></div>
+        <div class="stat-tile"><strong>${esc(formatEUR(career.contract.budgetGarantiEUR))}</strong><small>Budget garanti minimum</small></div>
+        <div class="stat-tile"><strong>${esc(formatEUR(career.contract.clauseDepartEUR))}</strong><small>Clause de départ</small></div>
       </div>
-    </section>`;
+      <div class="badge-row">
+        <span class="chip chip--muted">Pouvoir transferts : ${esc(career.contract.pouvoirTransferts)}</span>
+        <span class="chip chip--blue">Budget mercato actuel : ${esc(formatEUR(career.mercato.budgetEUR || 0))}</span>
+      </div>
+    </section>` : `<section class="card empty-state">Aucun contrat enregistré dans cette carrière.</section>`}
+
+    ${owners ? `<h2 class="section-title">💰 Propriétaires</h2>
+    <section class="card card--compact">
+      <strong>${esc(owners.nom || findOwnerType(owners.type).nom)}</strong>
+      <p style="margin:8px 0 4px">Patience : <strong>${ownersPatience} %</strong></p>
+      <div class="gauge"><div class="gauge-fill" style="width:${ownersPatience}%"></div></div>
+      ${(owners.objectives || []).length ? `<div class="badge-row">${owners.objectives.map((o) => `<span class="chip chip--gold">${esc(o.icon || "🎯")} ${esc(o.label)}</span>`).join("")}</div>` : ""}
+      ${owners.fired ? `<p style="margin:8px 0 0">🚪 <strong>Tu as été licencié.</strong> Cherche un nouveau club dans le Vestiaire, négocie ton contrat, ou simule une saison sur le marché.</p>` : ""}
+    </section>` : ""}
+
+    ${career.scenarioId === "mort" ? `<h2 class="section-title">💀 Reconstruction</h2>
+    <section class="card card--compact">
+      <div class="stat-grid">
+        <div class="stat-tile"><strong>${esc(formatEUR(career.mercato.budgetEUR || 0))}</strong><small>Budget</small></div>
+        <div class="stat-tile"><strong>${Number(career.mercato.gpBalance || 0).toLocaleString("fr-FR")} GP</strong><small>Collection</small></div>
+        <div class="stat-tile"><strong>${esc(formatEUR(career.mercato.gateTotalEUR || 0))}</strong><small>Billetterie cumulée</small></div>
+        <div class="stat-tile"><strong>${career.squad.length}</strong><small>Effectif</small></div>
+      </div>
+      <p class="club-meta">Volontaires, vétérans, jeunes du centre et anciens prêtés t'attendent au mercato.</p>
+    </section>` : ""}`;
 
   const updateCount = () => {
     const n = app.querySelectorAll("[data-vrai23]:checked").length;
     const el = document.getElementById("dossards-count");
-    if (el) el.textContent = `Vrai 23 : ${n}/23 sélectionnés`;
+    if (el) el.textContent = `${n}/23`;
   };
   updateCount();
   app.querySelectorAll("[data-vrai23]").forEach((c) =>

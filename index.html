@@ -36,12 +36,12 @@
     <span id="save-indicator" class="save-indicator" role="status" aria-live="polite"></span>
   </header>
 
-  <!-- Refonte FM (Dawells, 2026-12-22) : navigation horizontale en
-       rubriques (Accueil, Équipe, Compétitions, Mercato, Monde,
-       Récompenses, Actualités, Plus), construite par js/app.js depuis
-       js/navigation.js. Remplace le menu vertical plein écran.
-       Mobile : barre compacte défilante au doigt, panneau de
-       sous-catégories sous la barre. Desktop : barre + déroulant. -->
+  <!-- Navigation iFutiball (refonte visuelle 2026-12-23) : 8 rubriques
+       (Accueil, Équipe, Compétitions, Mercato, Monde, Récompenses,
+       Actualités, Plus), construites par js/app.js depuis
+       js/navigation.js, stylées par css/app.css.
+       Mobile : barre sobre défilante au doigt, sous-catégories en
+       cartes en grille sous la barre. Desktop : barre + grille large. -->
   <nav id="fm-nav" class="fm-nav" aria-label="Navigation principale">
     <div id="fm-nav-bar" class="fm-nav-bar" role="menubar"></div>
     <div id="fm-nav-panel" class="fm-nav-panel" hidden></div>
@@ -52,7 +52,7 @@
          Avant, page blanche tant que les modules n'étaient pas exécutés :
          sur A15 lent, Dawells voyait une app qui « ne se lance pas ». -->
     <section class="card hero loading-card" aria-label="Chargement">
-      <img class="loading-logo" src="icons/logo-or-small.svg" alt="iFutiball — Football Manager" width="200" height="220">
+      <img class="loading-logo" src="icons/logo-or-small.svg" alt="iFutiball" width="200" height="220">
       <p class="lead">Chargement de ta Master League…</p>
       <div class="loading-bar" aria-hidden="true"><span></span></div>
     </section>
