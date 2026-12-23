@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "version": 1,
+  "publishedAt": "2026-12-23",
+  "source": "Spark — vérification manuelle de sources publiques, aucun scraping Transfermarkt, aucune clé API",
+  "note": "Amorce honnête du 2026-12-23 : seuls les mouvements effectifs et vérifiables absents de la base joueurs 2026/27 (snapshot du 2026-09-12) sont inclus. Les accords annoncés pour janvier 2027 ne seront ajoutés qu'à leur date d'effet.",
+  "transfers": [
+    {
+      "id": "2026-09-13-djylian-nguessan-pret-brest",
+      "player": "Djylian N'Guessan",
+      "fromClubId": "french2-8",
+      "toClubId": "ligue1-12",
+      "type": "pret",
+      "date": "2026-09-13",
+      "feeEUR": null,
+      "sourceUrl": "https://www.betlogic.eu/news-hub/january-transfer-window-2027-dates-by-league-reported-targets-23-december-2026",
+      "note": "Accord Liverpool annoncé en septembre 2026, transfert permanent prévu en janvier 2027 et saison 2026/27 en prêt à Brest ; la base le plaçait encore à Saint-Étienne."
+    },
+    {
+      "id": "2026-12-16-horatiu-moldovan-retour-atletico",
+      "player": "Horațiu Moldovan",
+      "fromClubId": "turkey-14",
+      "toClubId": "spanish-3",
+      "type": "retour-pret",
+      "date": "2026-12-16",
+      "feeEUR": null,
+      "sourceUrl": "https://scoretransfer.com/news/horatiu-moldovan-terminates-eyupspor-loan-amid-unpaid-wages-860a9b99",
+      "note": "Prêt à Eyüpspor résilié d'un commun accord le 2026-12-16, retour au club propriétaire Atlético Madrid."
+    }
+  ]
+}

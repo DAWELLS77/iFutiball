@@ -47,6 +47,102 @@ export function defaultMercato() {
   };
 }
 
+// Mise à jour mercato réel (Dawells, 2026-12-23) : état persisté
+// dans la carrière. Les mouvements appliqués vivent ici en overlay
+// sur la base joueurs statique ; l'effectif de carrière n'est jamais
+// touché par une mise à jour.
+export function defaultMercatoReel() {
+  return {
+    appliedVersion: 0,
+    availableVersion: 0,
+    lastCheckAt: null,
+    lastAppliedAt: null,
+    moves: [],
+    history: [],
+  };
+}
+
+const MERCATO_REEL_TYPES = ["transfert", "pret", "retour-pret", "libre"];
+export function sanitizeMercatoReelMove(m) {
+  if (!m || typeof m !== "object") return null;
+  if (typeof m.id !== "string" || !m.id || m.id.length > 160) return null;
+  if (typeof m.player !== "string" || !m.player.trim()) return null;
+  const club = (v) => v === null ? null
+    : (typeof v === "string" && /^[a-z0-9-]+$/.test(v) ? v : undefined);
+  const fromClubId = club(m.fromClubId);
+  const toClubId = club(m.toClubId);
+  if (fromClubId === undefined || toClubId === undefined) return null;
+  if (!fromClubId && !toClubId) return null;
+  if (!MERCATO_REEL_TYPES.includes(m.type)) return null;
+  if (typeof m.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(m.date)) return null;
+  const details = m.playerDetails && typeof m.playerDetails === "object"
+    ? {
+        pos: Number.isInteger(m.playerDetails.pos)
+          ? Math.max(0, Math.min(12, m.playerDetails.pos)) : 5,
+        alt: Array.isArray(m.playerDetails.alt)
+          ? m.playerDetails.alt.filter((i) => Number.isInteger(i) && i >= 0 && i <= 12).slice(0, 4) : [],
+        age: Number.isInteger(m.playerDetails.age) ? m.playerDetails.age : null,
+        shirt: Number.isInteger(m.playerDetails.shirt) ? m.playerDetails.shirt : null,
+        nat: typeof m.playerDetails.nat === "string" ? m.playerDetails.nat.slice(0, 60) : "",
+      }
+    : null;
+  return {
+    id: m.id,
+    player: m.player.trim().slice(0, 100),
+    fromClubId,
+    toClubId,
+    type: m.type,
+    date: m.date,
+    feeEUR: Number.isFinite(m.feeEUR) && m.feeEUR >= 0 ? Math.round(m.feeEUR) : null,
+    sourceUrl: typeof m.sourceUrl === "string" && /^https:\/\//.test(m.sourceUrl)
+      ? m.sourceUrl.slice(0, 500) : null,
+    note: typeof m.note === "string" ? m.note.slice(0, 500) : "",
+    ...(details ? { playerDetails: details } : {}),
+  };
+}
+
+export function sanitizeMercatoReel(raw) {
+  const out = defaultMercatoReel();
+  if (!raw || typeof raw !== "object") return out;
+  out.appliedVersion = Number.isInteger(raw.appliedVersion) && raw.appliedVersion > 0
+    ? raw.appliedVersion : 0;
+  out.availableVersion = Number.isInteger(raw.availableVersion) && raw.availableVersion > 0
+    ? raw.availableVersion : 0;
+  out.lastCheckAt = typeof raw.lastCheckAt === "string" ? raw.lastCheckAt : null;
+  out.lastAppliedAt = typeof raw.lastAppliedAt === "string" ? raw.lastAppliedAt : null;
+  const seen = new Set();
+  out.moves = (Array.isArray(raw.moves) ? raw.moves : [])
+    .map(sanitizeMercatoReelMove)
+    .filter((m) => m && !seen.has(m.id) && seen.add(m.id))
+    .slice(-2000);
+  out.history = (Array.isArray(raw.history) ? raw.history : [])
+    .filter((h) => h && Number.isInteger(h.version) && h.version > 0)
+    .map((h) => ({
+      version: h.version,
+      publishedAt: typeof h.publishedAt === "string" ? h.publishedAt : null,
+      appliedAt: typeof h.appliedAt === "string" ? h.appliedAt : null,
+      moveIds: Array.isArray(h.moveIds)
+        ? h.moveIds.filter((id) => typeof id === "string").slice(0, 1000) : [],
+      conflicts: Array.isArray(h.conflicts)
+        ? h.conflicts.filter((c) => c && typeof c.player === "string")
+            .map((c) => ({ id: String(c.id || ""), player: c.player.slice(0, 100),
+              reason: typeof c.reason === "string" ? c.reason.slice(0, 300) : "" }))
+            .slice(0, 200) : [],
+      keyChanges: Array.isArray(h.keyChanges)
+        ? h.keyChanges.filter((k) => k && typeof k.oldKey === "string" &&
+            typeof k.newKey === "string")
+            .map((k) => ({ oldKey: k.oldKey, newKey: k.newKey,
+              oldClubId: typeof k.oldClubId === "string" ? k.oldClubId : null,
+              newClubId: typeof k.newClubId === "string" ? k.newClubId : null,
+              oldLeagueId: typeof k.oldLeagueId === "string" ? k.oldLeagueId : null,
+              newLeagueId: typeof k.newLeagueId === "string" ? k.newLeagueId : null }))
+            .slice(0, 500) : [],
+    }))
+    .slice(-50);
+  if (!out.history.length) out.appliedVersion = 0;
+  return out;
+}
+
 export function defaultVestiaire() {
   return {
     favoriteKey: null,        // joueur préféré de l'entraîneur

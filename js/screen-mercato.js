@@ -3,6 +3,7 @@ import { clubBudgetEUR, playerValueEUR, askingPriceEUR, collectionFeeEUR, afford
 import { bindPlayersRetry, playerAvatarHtml, playerMetaText, playerSheet, playersLoadingHtml, positionChipsHtml } from "./screen-players.js";
 import { mountVolunteerPicker, openVolunteerRenewalSheet } from "./screen-volontaires.js";
 import { volunteerRenewalDue, volunteerRoleLabel } from "./volontaires.js";
+import { bindMercatoReelButtons, mercatoReelStatusHtml } from "./screen-mercato-reel.js";
 
 export const mercatoFilter = { q: "", pos: "" };
 // État propre à l'ouverture : quitter le mercato efface la recherche,
@@ -141,6 +142,13 @@ export async function viewMercato() {
       </details>
       ${win.phase === "fin" ? `<div class="match-actions">
         <a class="btn btn-primary btn-small" href="#/bilan-saison">🏁 Bilan de saison : champions, montées/descentes, coupes</a></div>` : ""}
+    </section>
+
+    <section class="card card--compact">
+      <strong>🌍 Mercato réel</strong>
+      ${mercatoReelStatusHtml()}
+      <button class="btn btn-primary btn-small" type="button" data-mercato-reel>
+        ⬇️ Télécharger la mise à jour mercato réel</button>
     </section>
 
     ${pendingEvents.length ? `<h2 class="section-title">🎭 Scénarios</h2>
@@ -593,6 +601,7 @@ export async function viewMercato() {
       render();
     }));
 
+  bindMercatoReelButtons(app);
 }
 
 export function bindMercatoActions(mod, records) {

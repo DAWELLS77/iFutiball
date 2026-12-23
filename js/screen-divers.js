@@ -1,6 +1,7 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
 import { APP_CACHE_VERSION, APP_VERSION } from "./version.js";
 import { checkForAppUpdate, currentCacheVersion, UPDATE_STATES } from "./app-update.js";
+import { bindMercatoReelButtons, mercatoReelStatusHtml } from "./screen-mercato-reel.js";
 import { COACHES, LEAGUES, PATHS, TROPHY_TARGETS, app, career, closeSheet, coachAvatarHtml, coachCurrentClub, coachInfoHtml, coachProfile, coachesByPath, computeStats, confirmSheet, customManagers, customPortraits, deleteCareer, deleteCustomManager, esc, evaluateMissions, exportCareerJson, exportableSettings, findCoach, findPath, findScenario, importCareerFlow, persist, playstyleLabel, render, renewMissions, replaceCustomPortraits, saveIndicator, managerIdentityHtml, searchCoaches, seasonLabel, setCareer, setCustomPortraits, showToast, statsRow, viewNeedCareer } from "./app.js";
 
 export function viewStats() {
@@ -185,6 +186,15 @@ export function viewSettings() {
       <small id="s-update-state" role="status" aria-live="polite"></small>
       <button class="btn btn-primary" id="s-update" type="button">🔄 Vérifier et mettre à jour</button>
     </section>
+    <section class="card settings-row">
+      <strong>🌍 Mise à jour mercato réel</strong>
+      <small>Transferts confirmés du monde réel, appliqués à ta carrière
+      après aperçu. Ton club et tes joueurs sont protégés. Vérification
+      automatique seulement pendant les fenêtres de mercato réel.</small>
+      ${mercatoReelStatusHtml()}
+      <button class="btn btn-primary" type="button" data-mercato-reel>
+        ⬇️ Télécharger la mise à jour mercato réel</button>
+    </section>
     ${hasData ? `
     <section class="card settings-row">
       <strong>Partager / exporter mes données</strong>
@@ -283,6 +293,7 @@ export function viewSettings() {
       if (!err || err.name !== "AbortError") download();
     }
   });
+  bindMercatoReelButtons(app);
   document.getElementById("s-import").addEventListener("click", importCareerFlow);
   const del = document.getElementById("s-delete");
   if (del) del.addEventListener("click", () => confirmSheet(

@@ -3,7 +3,7 @@
 // Les étapes suivantes (joueurs, effectif, moteur de match) s'ajouteront ici
 // sans casser les sauvegardes : schemaVersion + migrations.
 
-import { defaultMercato, formatEUR, defaultVestiaire, defaultOwners, defaultCamps, ensureCamps, STYLE_TERRAIN_IDS, STYLE_HORS_IDS, SUB_TACTIC_IDS, SUB_PHILOSOPHY_IDS, normalizeStyleId } from "./defaults.js";
+import { defaultMercato, defaultMercatoReel, sanitizeMercatoReel, formatEUR, defaultVestiaire, defaultOwners, defaultCamps, ensureCamps, STYLE_TERRAIN_IDS, STYLE_HORS_IDS, SUB_TACTIC_IDS, SUB_PHILOSOPHY_IDS, normalizeStyleId } from "./defaults.js";
 import { findCoach, coachProfile, coachFromProfile } from "./data-coaches.js";
 
 export const SCHEMA_VERSION = 6;
@@ -263,6 +263,9 @@ export function createCareer({ manager, clubName, color, difficulty, seasonStart
     mercato: { ...defaultMercato(),
       fans: findScenario(scenarioId).fans,
       confidenceDelta: findScenario(scenarioId).confidenceDelta },
+    // Mise à jour mercato réel : overlay de transferts confirmés,
+    // applicable même à une carrière déjà créée, club du joueur protégé.
+    mercatoReel: defaultMercatoReel(),
     // Étape 8 : monde vivant (initialisé par app.js avec les ligues).
     world: null,
     // Étape 10 : style d'entraîneur (effets réels), contrat négocié,
@@ -743,6 +746,8 @@ export function normalizeCareer(raw) {
         .filter((a) => a && Number.isInteger(a.season) &&
           Array.isArray(a.categories))
     : [];
+  // Migration douce mercato réel : anciennes carrières sans état.
+  career.mercatoReel = sanitizeMercatoReel(raw.mercatoReel);
   career.mercato.fans = Number.isFinite(career.mercato.fans)
     ? Math.max(0, Math.min(100, career.mercato.fans)) : 55;
   for (const k of ["targets", "transfers", "offers", "events",

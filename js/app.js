@@ -437,6 +437,11 @@ export async function ensurePlayers() {
   if (playersModule) return playersModule;
   try {
     playersModule = await import("./data-players-v2.js");
+    // Mercato réel : overlay des transferts confirmés déjà appliqués
+    // à cette carrière, par-dessus la base statique.
+    if (career && career.mercatoReel && playersModule.setRealTransferOverlay) {
+      playersModule.setRealTransferOverlay(career.mercatoReel.moves || []);
+    }
     playersLoadError = false;
     // v17 : construire l'index de recherche au repos, pas à la
     // première frappe au clavier dans le mercato.
@@ -2148,7 +2153,13 @@ export function monthProgressHtml() {
 }
 
 // Setters d'état partagé pour les modules d'écran.
-export function setCareer(v) { career = v; }
+export function setCareer(v) {
+  career = v;
+  if (playersModule && playersModule.setRealTransferOverlay) {
+    playersModule.setRealTransferOverlay(
+      career && career.mercatoReel ? career.mercatoReel.moves || [] : []);
+  }
+}
 export function setPendingClub(v) { pendingClub = v; }
 export function setSelectedLeagueId(v) { selectedLeagueId = v; }
 export function setLeaguesQuery(v) { leaguesQuery = v; }
@@ -2505,6 +2516,31 @@ if (typeof MutationObserver !== "undefined") {
   }
   render();
   initAtlasesWhenIdle();
+  // Mercato réel : vérification automatique seulement pendant les
+  // fenêtres de mercato réel, une fois par jour, jamais bloquante.
+  // Hors fenêtre, aucun appel réseau pour ça (Dawells, 2026-12-23).
+  const autoMercatoReel = () => {
+    if (!career) return;
+    import("./mercato-reel.js").then(async (mr) => {
+      const state = mr.ensureMercatoReel(career);
+      if (!mr.shouldAutoCheckMercatoReel(state)) return;
+      try {
+        const update = await mr.fetchMercatoReelUpdate();
+        state.lastCheckAt = new Date().toISOString();
+        const isNew = update.version > state.appliedVersion &&
+          update.version > state.availableVersion;
+        state.availableVersion = Math.max(state.availableVersion, update.version);
+        await persist();
+        if (isNew) {
+          showToast(`🌍 Nouvelle mise à jour mercato réel v${update.version} disponible dans Mercato`);
+          render();
+        }
+      } catch (_) { /* hors ligne : silencieux, réessai demain en fenêtre */ }
+    }).catch(() => {});
+  };
+  if ("requestIdleCallback" in window) {
+    requestIdleCallback(autoMercatoReel, { timeout: 5000 });
+  } else setTimeout(autoMercatoReel, 1500);
   // Logique lourde au repos : les résumés de l'accueil apparaissent
   // ensuite sans retarder le premier affichage.
   const loadLogicIdle = () => ensureLogic().then(async () => {
