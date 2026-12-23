@@ -320,6 +320,9 @@ export function createMatch({ opponent, venue, date, matchday, competition, oppo
     // Étape 10 : buteurs adverses saisis par Dawells (le joueur qui
     // marque contre nous voit son compteur de buteur actualisé tout de suite).
     opponentScorers: "",
+    // Passeurs réels saisis (2026-12-23), jamais inventés.
+    assists: "",
+    opponentAssists: "",
     // Étape 8 : résultat déjà intégré au monde vivant (anti double comptage).
     worldApplied: false,
     worldSeason: null,
@@ -532,6 +535,8 @@ export function normalizeCareer(raw) {
           scoreAgainst: Number.isInteger(m.scoreAgainst) ? m.scoreAgainst : null,
           scorers: typeof m.scorers === "string" ? m.scorers : "",
           opponentScorers: typeof m.opponentScorers === "string" ? m.opponentScorers : "",
+          assists: typeof m.assists === "string" ? m.assists : "",
+          opponentAssists: typeof m.opponentAssists === "string" ? m.opponentAssists : "",
           worldApplied: Boolean(m.worldApplied),
           worldSeason: Number.isInteger(m.worldSeason) ? m.worldSeason : null,
           worldRound: Number.isInteger(m.worldRound) ? m.worldRound : null,

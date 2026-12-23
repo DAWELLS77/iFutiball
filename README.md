@@ -150,17 +150,23 @@ budgets et prix recalibrés (un géant tourne autour de 250 M€ de
 budget, une star mondiale se négocie autour de 180-220 M€), anciennes
 carrières converties sans perte. Les autres championnats jouent en
 même temps que ta carrière : chaque résultat saisi fait avancer le
-monde d'une journée, classements D1 + D2 consultables, ton championnat
-simulé autour de tes résultats. Les 1res et 2es divisions sont liées
+monde d'une journée, classements D1 + D2 consultables. Correction
+Dawells 2026-12-23 : ton championnat n'est jamais simulé — après ton
+match, tu saisis les vrais scores de toute la journée (Monde →
+Classement), les scores manquants restent « score réel à saisir »,
+les anciens scores simulés sont marqués et remplaçables, et le
+classement de ta ligue n'est modifiable qu'à mi-saison (10 matchs)
+et en fin de saison (20 matchs). Les 1res et 2es divisions sont liées
 (Angleterre, Espagne, Italie, France, Brésil, Japon) : montées et
 descentes en fin de saison, avec écran d'ajustement pour modifier les
 équipes qui montent dans ton championnat avant de valider la nouvelle
 saison ; les compositions évoluent et sont sauvegardées. Coupes
 nationales européennes, Ligue des Champions, Europa League et
 Conférence League créées et simulées selon la force et la forme des
-équipes — ton club n'a aucun pouvoir sur ces résultats, même quand il
-y participe. Qualifications européennes selon le classement simulé de
-la saison précédente. Quatre scénarios de départ de carrière au choix :
+équipes, y compris les coupes où ton club participe ; ton propre
+match de coupe joué dans eFootball compte avec ton score saisi.
+Qualifications européennes selon le classement de la saison
+précédente (réel pour ta ligue, simulé pour les autres). Quatre scénarios de départ de carrière au choix :
 normal (job normal, club qui cherchait un entraîneur), périlleux (le
 club est dans la merde : budget réduit, crise, missions de survie),
 de la mort (club détruit, bilan imminent : budget quasi nul, ventes
@@ -243,20 +249,17 @@ PWA installable, HTML/CSS/JS vanilla, aucune dépendance externe.
 Site : https://dawells77.github.io/iFutiball/
 
 **Rythme mensuel (étape 9, demande de Dawells)** : à la fin de son match
-dans eFootball, Dawells saisit le score final (buteurs optionnels) ; c'est
-seulement là que les scores finaux des autres équipes de son championnat
-se dévoilent, dans l'écran « Fin du match ». Tous les 5 matchs joués, un
-mois passe dans le monde, matchs simulés compris : le classement des
-meilleurs buteurs de son championnat est actualisé et une cérémonie
-remet les récompenses du mois (joueur, jeune joueur de 21 ans et moins,
-entraîneur du mois), avec historique des lauréats conservé. Les buteurs
-des matchs simulés sont attribués de façon déterministe aux vrais
-joueurs des effectifs, pondérés par poste ; les buts de Dawells viennent
-de ses buteurs saisis quand il les écrit.
+dans eFootball, Dawells saisit le score final (buteurs et passeurs
+optionnels), puis les vrais scores de toute la journée de sa ligue
+dans l'écran « Fin du match » ou Monde → Classement. Tous les 5 matchs
+joués, un mois passe dans le monde : cérémonie du mois (joueur, jeune
+joueur de 21 ans et moins, entraîneur du mois), historique conservé.
+Buteurs et passeurs de sa ligue : seuls les noms saisis comptent, top
+20 réel modifiable après chaque journée et aux fenêtres mi/fin de
+saison (Monde → Buteurs) ; les anciens buteurs simulés sont marqués
+« ancien simulé » et remplaçables.
 Calendrier façon Schedule eFootball : uniquement son équipe, journée par
 journée, logos et score au centre, saisie depuis le prochain match.
-Classements des buteurs et des passeurs limités au top 20, actualisés
-chaque mois (les passeurs simulés sont attribués aux milieux/ailiers).
 
 **Correctif mercato (2026-12-22, test réel Manchester United)** :
 négociation convergente (la contre-proposition descend toujours, bouton

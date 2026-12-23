@@ -2,12 +2,15 @@
 //
 // Pendant la carrière, les autres championnats jouent en même temps que
 // nous : chaque résultat saisi par Dawells fait avancer le monde d'une
-// journée. Les 1res et 2es divisions sont liées (montées/descentes,
-// modifiables pour son championnat), les coupes nationales et l'Europe
-// (LDC / Europa / Conférence) sont créées et simulées selon la force et
-// la forme des équipes — l'équipe du joueur n'a aucun pouvoir sur ces
-// résultats. Les équipes nationales existent, inutilisables, pour les
-// sélections de joueurs pendant la saison.
+// journée. Règle corrigée par Dawells le 2026-12-23 : SON championnat
+// n'est jamais simulé. Après son match, il voit toute la journée de sa
+// ligue et saisit les vrais scores (My League) ; tant qu'un score réel
+// manque, il est affiché « score réel à saisir », jamais remplacé par
+// un aléatoire. Seuls les autres championnats et les coupes/Europe
+// (y compris celles où il participe) sont simulés ; son propre match
+// de coupe joué dans eFootball compte avec son score saisi. Le
+// classement de sa ligue n'est modifiable qu'à mi-saison (10 matchs)
+// et en fin de saison (20 matchs).
 //
 // Logique pure, aucun DOM, testable en Node. Simulation incrémentale
 // (une journée à la fois, ~208 matchs) et données compactes : classements
@@ -281,6 +284,11 @@ export function standings(world, leagues, leagueId) {
   const clubs = clubMap(leagues);
   const ids = (world.compositions && world.compositions[leagueId]) || [];
   const table = (world.tables && world.tables[leagueId]) || {};
+  const manualOrder = world.realLeague &&
+      world.realLeague.leagueId === leagueId &&
+      Array.isArray(world.realLeague.manualOrder)
+    ? new Map(world.realLeague.manualOrder.map((id, i) => [id, i]))
+    : null;
   return ids.map((id) => {
     const found = clubs.get(id);
     const s = table[id] || emptyStats();
@@ -291,9 +299,340 @@ export function standings(world, leagues, leagueId) {
       gf: s[4], ga: s[5], gd: s[4] - s[5], points: s[6], form: s[7],
     };
   }).sort((a, b) => b.points - a.points || b.gd - a.gd || b.gf - a.gf ||
+    (manualOrder && manualOrder.has(a.clubId) && manualOrder.has(b.clubId)
+      ? manualOrder.get(a.clubId) - manualOrder.get(b.clubId) : 0) ||
     (b.club.force || 0) - (a.club.force || 0) || a.club.nom.localeCompare(b.club.nom))
     .map((row, i) => ({ ...row, rank: i + 1 }));
 }
+
+/* ---------- Ligue du joueur : scores réels (2026-12-23) ----------
+   Dawells : « le championnat du joueur les résultats était
+   aléatoire. Pourtant je t'avais dit qu'il peut donner les vrais
+   scores après ses matchs. Après chaque match MyLeague donne la
+   possibilité de voir tous les matchs joués dans la journée. Je
+   t'avais dit de simuler que les matchs des autres ligues et des
+   coupes même les coupes que le joueur participe... Et le joueur
+   doit avoir la possibilité de modifier le classement de sa ligue
+   seulement sa ligue dans la mi et fin de saison. »
+   + « Et le classement des buteurs passeurs aussi. »
+   Sources d'un score de sa ligue : "reel" (saisi), "a-saisir"
+   (hg/ag null, jamais compté), "ancien-simule" (journées d'avant
+   cette règle, consultables, marquées, remplaçables une à une). */
+export function ensureRealLeagueData(career) {
+  const world = career && career.world;
+  if (!world) return null;
+  if (!world.realLeague || typeof world.realLeague !== "object") {
+    world.realLeague = { leagueId: null, manualOrder: null,
+      adjustments: [], scorers: { snapshots: {}, history: [] } };
+  }
+  const rl = world.realLeague;
+  if (!Array.isArray(rl.adjustments)) rl.adjustments = [];
+  if (!rl.scorers || typeof rl.scorers !== "object") {
+    rl.scorers = { snapshots: {}, history: [] };
+  }
+  if (!rl.scorers.snapshots || typeof rl.scorers.snapshots !== "object") {
+    rl.scorers.snapshots = {};
+  }
+  if (!Array.isArray(rl.scorers.history)) rl.scorers.history = [];
+  const myLeagueId = career.club && career.club.clubId
+    ? clubLeagueId(world, career.club.clubId) : null;
+  if (myLeagueId) rl.leagueId = myLeagueId;
+  const annotate = (leagueId, list) => {
+    for (const m of list || []) {
+      if (!m || typeof m !== "object") continue;
+      if (m.hg == null || m.ag == null) { m.hg = null; m.ag = null; m.source = "a-saisir"; }
+      else if (!m.source) {
+        m.source = m.mine ? "reel"
+          : leagueId === myLeagueId ? "ancien-simule" : "simule";
+      }
+    }
+  };
+  for (const byLeague of Object.values(world.resultsByRound || {})) {
+    for (const [leagueId, list] of Object.entries(byLeague || {})) {
+      annotate(leagueId, list);
+    }
+  }
+  for (const [leagueId, list] of Object.entries(world.lastResults || {})) {
+    annotate(leagueId, list);
+  }
+  return rl;
+}
+
+export function realLeagueStatus(career) {
+  const world = career && career.world;
+  if (!world) return null;
+  ensureRealLeagueData(career);
+  const leagueId = world.realLeague.leagueId;
+  const rounds = [];
+  let pending = 0, legacy = 0, real = 0;
+  for (const [round, byLeague] of Object.entries(world.resultsByRound || {})) {
+    const list = (byLeague || {})[leagueId] || [];
+    if (!list.length) continue;
+    const counts = { round: Number(round), total: list.length,
+      pending: 0, legacy: 0, real: 0 };
+    for (const m of list) {
+      if (m.source === "a-saisir" || m.hg == null) counts.pending++;
+      else if (m.source === "ancien-simule") counts.legacy++;
+      else counts.real++;
+    }
+    pending += counts.pending; legacy += counts.legacy; real += counts.real;
+    rounds.push(counts);
+  }
+  rounds.sort((a, b) => a.round - b.round);
+  return { leagueId, rounds, pending, legacy, real,
+    incompleteRounds: rounds.filter((r) => r.pending > 0).map((r) => r.round),
+    legacyRounds: rounds.filter((r) => r.legacy > 0).map((r) => r.round) };
+}
+
+// Saisie / correction / effacement d'un vrai score de sa ligue.
+// Le match du joueur lui-même se corrige dans le Calendrier (source
+// unique, synchronisée avec sa carrière), pas ici.
+export function setRealLeagueScore(career, leagues, round, homeId, awayId,
+    hg, ag, options = {}) {
+  const world = career && career.world;
+  if (!world) return { ok: false, error: "Pas de monde vivant." };
+  ensureRealLeagueData(career);
+  const leagueId = world.realLeague.leagueId;
+  const list = ((world.resultsByRound || {})[round] || {})[leagueId] || [];
+  const fixture = list.find((m) => m.h === homeId && m.a === awayId);
+  if (!fixture) return { ok: false, error: "Match introuvable dans cette journée de ta ligue." };
+  if (fixture.mine && !options.allowMine) {
+    return { ok: false, error: "Ton match se corrige dans le Calendrier." };
+  }
+  const cleared = hg == null && ag == null;
+  if (!cleared && (!Number.isInteger(hg) || !Number.isInteger(ag) ||
+      hg < 0 || ag < 0 || hg > 30 || ag > 30)) {
+    return { ok: false, error: "Score invalide (0 à 30 buts)." };
+  }
+  const table = world.tables[leagueId] || (world.tables[leagueId] = {});
+  for (const id of [homeId, awayId]) {
+    if (!table[id]) table[id] = emptyStats();
+  }
+  if (fixture.hg != null && fixture.ag != null) {
+    removeFromStats(table[homeId], fixture.hg, fixture.ag);
+    removeFromStats(table[awayId], fixture.ag, fixture.hg);
+  }
+  fixture.hg = cleared ? null : hg;
+  fixture.ag = cleared ? null : ag;
+  fixture.source = cleared ? "a-saisir"
+    : (options.source === "ancien-simule" ? "ancien-simule" : "reel");
+  if (typeof options.scorersText === "string") {
+    fixture.scorersText = options.scorersText.trim().slice(0, 300);
+  }
+  if (typeof options.assistsText === "string") {
+    fixture.assistsText = options.assistsText.trim().slice(0, 300);
+  }
+  if (!cleared) {
+    applyToStats(table[homeId], hg, ag);
+    applyToStats(table[awayId], ag, hg);
+  }
+  // lastResults peut être une copie distincte après rechargement JSON.
+  const last = (world.lastResults || {})[leagueId] || [];
+  const lastEntry = last.find((m) => m.h === homeId && m.a === awayId);
+  if (lastEntry && lastEntry !== fixture && Number(round) === world.round) {
+    Object.assign(lastEntry, { hg: fixture.hg, ag: fixture.ag,
+      source: fixture.source, scorersText: fixture.scorersText || "",
+      assistsText: fixture.assistsText || "" });
+  }
+  if (world.pendingReview) world.pendingReview = null;
+  void leagues;
+  return { ok: true, fixture, status: realLeagueStatus(career) };
+}
+
+// Reconstruction du monde (correction d'un résultat du joueur) :
+// les scores réels et anciens simulés déjà saisis/consultables sont
+// restaurés dans le monde rejoué, sans double comptage. Un
+// ajustement de classement déjà appliqué sert de base : ses
+// journées ne sont restaurées qu'en consultation, les suivantes
+// comptent normalement par-dessus.
+export function restoreRealLeagueFixtures(career, leagues, oldResultsByRound) {
+  const world = career && career.world;
+  if (!world || !oldResultsByRound) return 0;
+  ensureRealLeagueData(career);
+  const leagueId = world.realLeague.leagueId;
+  if (!leagueId) return 0;
+  const adjustments = (world.realLeague.adjustments || [])
+    .filter((a) => !a.cancelled && a.round <= world.round);
+  const latest = adjustments[adjustments.length - 1] || null;
+  if (latest && latest.after) {
+    const table = world.tables[leagueId] || (world.tables[leagueId] = {});
+    for (const [clubId, stats] of Object.entries(latest.after)) {
+      table[clubId] = [...stats];
+    }
+    world.realLeague.manualOrder = latest.order ? [...latest.order] : null;
+  }
+  let restored = 0;
+  const rounds = Object.keys(oldResultsByRound).map(Number)
+    .filter((r) => r >= 1 && r <= world.round).sort((a, b) => a - b);
+  for (const round of rounds) {
+    const oldList = (oldResultsByRound[round] || {})[leagueId] || [];
+    for (const old of oldList) {
+      if (!old || old.mine || old.hg == null || old.ag == null) continue;
+      if (old.source !== "reel" && old.source !== "ancien-simule") continue;
+      const list = ((world.resultsByRound[round] ||= {})[leagueId] ||= []);
+      let fixture = list.find((m) => m.h === old.h && m.a === old.a);
+      if (!fixture) {
+        // Les affiches ont pu changer si l'adversaire du joueur a été
+        // corrigé : on retire les fixtures en attente des deux clubs
+        // et on remet le vrai match saisi à leur place.
+        const clash = list.filter((m) => !m.mine && m.hg == null &&
+          [m.h, m.a].some((id) => id === old.h || id === old.a));
+        if (clash.length !== 2) continue;
+        for (const m of clash) list.splice(list.indexOf(m), 1);
+        fixture = { h: old.h, a: old.a, hg: null, ag: null, source: "a-saisir" };
+        list.push(fixture);
+      }
+      if (latest && round <= latest.round) {
+        Object.assign(fixture, { hg: old.hg, ag: old.ag,
+          source: old.source, scorersText: old.scorersText || "",
+          assistsText: old.assistsText || "" });
+        restored++;
+      } else {
+        const res = setRealLeagueScore(career, leagues, round, old.h, old.a,
+          old.hg, old.ag, { source: old.source,
+            scorersText: old.scorersText || "",
+            assistsText: old.assistsText || "" });
+        if (res.ok) restored++;
+      }
+    }
+    if (round === world.round) {
+      world.lastResults[leagueId] =
+        ((world.resultsByRound[round] || {})[leagueId] || []);
+    }
+  }
+  return restored;
+}
+
+// Fenêtres de modification du classement de SA ligue, seulement :
+// mi-saison à 10 matchs joués, fin de saison à 20. Hors fenêtre,
+// lecture seule.
+export function standingsAdjustmentWindow(career) {
+  const round = career && career.world ? career.world.round : 0;
+  if (round === 10) return { phase: "mi", round,
+    label: "Mi-saison (10 matchs joués)" };
+  if (round >= 20) return { phase: "fin", round,
+    label: "Fin de saison (20 matchs joués)" };
+  return { phase: null, round,
+    next: round < 10
+      ? `Modification possible à mi-saison, à 10 matchs joués (encore ${10 - round}).`
+      : `Modification possible en fin de saison, à 20 matchs joués (encore ${20 - round}).` };
+}
+
+export function applyStandingsAdjustment(career, leagues, rows) {
+  const world = career && career.world;
+  if (!world) return { ok: false, error: "Pas de monde vivant." };
+  ensureRealLeagueData(career);
+  const win = standingsAdjustmentWindow(career);
+  if (!win.phase) return { ok: false, error: win.next };
+  const leagueId = world.realLeague.leagueId;
+  const ids = (world.compositions || {})[leagueId] || [];
+  if (!Array.isArray(rows) || rows.length !== ids.length ||
+      new Set(rows.map((r) => r && r.clubId)).size !== ids.length ||
+      rows.some((r) => !ids.includes(r.clubId))) {
+    return { ok: false, error: "Le classement doit contenir chaque équipe de ta ligue, une fois." };
+  }
+  const num = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
+  for (const r of rows) {
+    if (!num(r.played, 60) || !num(r.points, 180) ||
+        !Number.isInteger(r.gd) || r.gd < -200 || r.gd > 200) {
+      return { ok: false, error: "Valeurs invalides (matchs, points ou différence de buts)." };
+    }
+  }
+  const table = world.tables[leagueId] || (world.tables[leagueId] = {});
+  const before = {};
+  for (const id of ids) before[id] = [...(table[id] || emptyStats())];
+  const beforeManualOrder = world.realLeague.manualOrder
+    ? [...world.realLeague.manualOrder] : null;
+  for (const r of rows) {
+    const stats = table[r.clubId] || (table[r.clubId] = emptyStats());
+    stats[0] = r.played;
+    stats[6] = r.points;
+    if (stats[4] - stats[5] !== r.gd) {
+      stats[5] = stats[4] - r.gd;
+      if (stats[5] < 0) { stats[4] = r.gd; stats[5] = 0; }
+    }
+  }
+  const after = {};
+  for (const id of ids) after[id] = [...table[id]];
+  const adjustment = {
+    id: `adj-${world.season}-${win.phase}-${win.round}-${world.realLeague.adjustments.length + 1}`,
+    season: world.season, phase: win.phase, round: win.round,
+    order: rows.map((r) => r.clubId), before, after, beforeManualOrder,
+    cancelled: false,
+  };
+  world.realLeague.manualOrder = [...adjustment.order];
+  world.realLeague.adjustments.push(adjustment);
+  if (world.pendingReview) world.pendingReview = null;
+  void leagues;
+  return { ok: true, adjustment };
+}
+
+// Annulation possible tant que la fenêtre est ouverte et qu'aucun
+// nouveau match n'a été joué depuis l'ajustement.
+export function cancelStandingsAdjustment(career, leagues) {
+  const world = career && career.world;
+  if (!world) return { ok: false, error: "Pas de monde vivant." };
+  ensureRealLeagueData(career);
+  const win = standingsAdjustmentWindow(career);
+  const list = world.realLeague.adjustments.filter((a) => !a.cancelled);
+  const latest = list[list.length - 1];
+  if (!latest) return { ok: false, error: "Aucun ajustement à annuler." };
+  if (!win.phase || win.phase !== latest.phase || win.round !== latest.round) {
+    return { ok: false,
+      error: "Annulation possible seulement dans la même fenêtre, avant le prochain match." };
+  }
+  const leagueId = world.realLeague.leagueId;
+  const table = world.tables[leagueId] || (world.tables[leagueId] = {});
+  for (const [clubId, stats] of Object.entries(latest.before || {})) {
+    table[clubId] = [...stats];
+  }
+  world.realLeague.manualOrder = latest.beforeManualOrder
+    ? [...latest.beforeManualOrder] : null;
+  latest.cancelled = true;
+  if (world.pendingReview) world.pendingReview = null;
+  void leagues;
+  return { ok: true, adjustment: latest };
+}
+
+// Buteurs / passeurs réels de sa ligue : instantané top 20 saisi par
+// le joueur, après chaque journée et aux fenêtres mi/fin de saison.
+export function saveRealScorers(career, entries) {
+  const world = career && career.world;
+  if (!world || world.round < 1) {
+    return { ok: false, error: "Saisie possible après ta première journée." };
+  }
+  ensureRealLeagueData(career);
+  const leagueId = world.realLeague.leagueId;
+  const ids = (world.compositions || {})[leagueId] || [];
+  if (!Array.isArray(entries) || entries.length > 20) {
+    return { ok: false, error: "Top 20 maximum." };
+  }
+  const clean = [];
+  const seen = new Set();
+  for (const e of entries) {
+    const name = String((e && e.name) || "").trim().slice(0, 60);
+    if (!name) continue;
+    if (!ids.includes(e.clubId)) {
+      return { ok: false, error: `Club hors de ta ligue pour ${name}.` };
+    }
+    if (!Number.isInteger(e.goals) || e.goals < 0 || e.goals > 99 ||
+        !Number.isInteger(e.assists) || e.assists < 0 || e.assists > 99) {
+      return { ok: false, error: `Buts/passes invalides pour ${name}.` };
+    }
+    const key = `${e.clubId}|${name.toLowerCase()}`;
+    if (seen.has(key)) return { ok: false, error: `${name} est en double.` };
+    seen.add(key);
+    clean.push({ key, name, clubId: e.clubId, leagueId,
+      goals: e.goals, assists: e.assists, source: "reel" });
+  }
+  world.realLeague.scorers.snapshots[String(world.round)] = clean;
+  world.realLeague.scorers.history.push(
+    { round: world.round, entries: JSON.parse(JSON.stringify(clean)) });
+  world.realLeague.scorers.history =
+    world.realLeague.scorers.history.slice(-40);
+  return { ok: true, entries: clean, round: world.round };
+}
+
 
 function roundLabel(matchCount) {
   if (matchCount <= 1) return "Finale";
@@ -418,6 +757,12 @@ export function createWorld(leagues, career, options = {}) {
     // uniquement à la fin de son match, et base des buteurs/cérémonies.
     resultsByRound: {},
     monthlyAwards: options.monthlyAwards || [],
+    // Scores réels de la ligue du joueur (2026-12-23) : ajustements
+    // de classement historisés + instantanés buteurs/passeurs saisis.
+    realLeague: options.realLeague
+      ? JSON.parse(JSON.stringify(options.realLeague))
+      : { leagueId: null, manualOrder: null, adjustments: [],
+          scorers: { snapshots: {}, history: [] } },
     history: options.history || [],
     pendingReview: null,
     trophyAchieved: false,
@@ -464,7 +809,11 @@ function checkTrophy(career, leagues) {
   let won = false, label = "";
   if (target === "championnat" && world.completed) {
     const lid = clubLeagueId(world, myId);
-    won = lid && standings(world, leagues, lid)[0]?.clubId === myId;
+    const status = realLeagueStatus(career);
+    const settled = !status || !status.pending ||
+      (world.realLeague.adjustments || []).some((a) =>
+        !a.cancelled && a.phase === "fin");
+    won = settled && lid && standings(world, leagues, lid)[0]?.clubId === myId;
     label = "le championnat";
   } else if (target === "coupe") {
     const comp = world.competitions.find((c) => c.type === "coupe" && c.winner === myId);
@@ -483,7 +832,7 @@ function checkTrophy(career, leagues) {
   }
 }
 
-function playCompetitionRound(career, leagues, comp) {
+function playCompetitionRound(career, leagues, comp, userCupResult = null) {
   const world = career.world;
   const clubs = clubMap(leagues);
   const round = comp.rounds[comp.nextRound];
@@ -493,13 +842,28 @@ function playCompetitionRound(career, leagues, comp) {
     if (match.winner || !match.home || !match.away) continue;
     const homeLeague = clubLeagueId(world, match.home);
     const awayLeague = clubLeagueId(world, match.away);
-    // Étape 12, neutralité (Dawells) : aucun bonus pour le club du
-    // joueur dans les coupes/Europe simulées. Force et forme, pour
-    // tout le monde pareil — le jeu est neutre.
-    const [hg, ag] = simulateScore(
-      clubs.get(match.home)?.club, clubs.get(match.away)?.club,
-      homeLeague ? world.tables[homeLeague]?.[match.home] : null,
-      awayLeague ? world.tables[awayLeague]?.[match.away] : null, rng);
+    // Coupe du joueur (2026-12-23) : s'il a joué ce match de coupe
+    // dans eFootball et saisi son score, c'est SON score qui compte ;
+    // tout le reste de la coupe est simulé. Neutralité intacte :
+    // aucun bonus pour son club dans les matchs simulés.
+    const mineCup = userCupResult && !userCupResult.used &&
+      (match.home === career.club.clubId || match.away === career.club.clubId) &&
+      (match.home === userCupResult.opponentClubId ||
+       match.away === userCupResult.opponentClubId);
+    let hg, ag;
+    if (mineCup) {
+      userCupResult.used = true;
+      const homeIsMine = match.home === career.club.clubId;
+      hg = homeIsMine ? userCupResult.scoreFor : userCupResult.scoreAgainst;
+      ag = homeIsMine ? userCupResult.scoreAgainst : userCupResult.scoreFor;
+      match.source = "reel";
+    } else {
+      [hg, ag] = simulateScore(
+        clubs.get(match.home)?.club, clubs.get(match.away)?.club,
+        homeLeague ? world.tables[homeLeague]?.[match.home] : null,
+        awayLeague ? world.tables[awayLeague]?.[match.away] : null, rng);
+      match.source = "simule";
+    }
     match.hg = hg; match.ag = ag;
     if (hg === ag) {
       const homeEdge = 0.5 + ((clubs.get(match.home)?.club.force || 2.5) -
@@ -515,7 +879,9 @@ function playCompetitionRound(career, leagues, comp) {
       pushNews(world, mine ? "🎉" : "😞",
         `${comp.nom} (${round.label}) : ${clubs.get(match.home)?.club.nom} ${hg}–${ag}` +
         `${match.pens ? ` (${match.pens[0]}–${match.pens[1]} t.a.b.)` : ""} ${clubs.get(match.away)?.club.nom}` +
-        ` — ${mine ? "ton club passe, sans que tu aies eu la main dessus." : "ton club est éliminé, résultat simulé par la forme des équipes."}`);
+        (match.source === "reel"
+          ? ` — ton résultat saisi : ${mine ? "ton club passe." : "ton club est éliminé."}`
+          : ` — ${mine ? "ton club passe, sans que tu aies eu la main dessus." : "ton club est éliminé, résultat simulé par la forme des équipes."}`));
     }
   }
   comp.nextRound++;
@@ -1096,8 +1462,9 @@ export function internationalClashForMatch(career, leagues, match) {
 export function advanceWorldDay(career, leagues, userResult = null) {
   const world = career.world;
   if (!world || world.completed) return world;
+  ensureRealLeagueData(career);
   // Un match contre soi-même (saisie libre) ne compte pas comme un
-  // résultat de championnat : la journée se simule normalement.
+  // résultat de championnat.
   if (userResult && career.club.clubId &&
       userResult.opponentClubId === career.club.clubId) {
     userResult = null;
@@ -1107,44 +1474,54 @@ export function advanceWorldDay(career, leagues, userResult = null) {
   const round = world.round;
   const myClubId = career.club.clubId;
   const myLeagueId = myClubId ? clubLeagueId(world, myClubId) : null;
+  // Match de championnat du joueur : adversaire dans sa ligue et pas
+  // un match de coupe/libre saisi au calendrier.
+  const leagueMatch = Boolean(userResult && myClubId &&
+    userResult.isLeagueMatch !== false &&
+    userResult.opponentClubId &&
+    (world.compositions[myLeagueId] || []).includes(userResult.opponentClubId));
+  const userCupResult = userResult && !leagueMatch &&
+      userResult.isLeagueMatch === false
+    ? { ...userResult, used: false } : null;
 
   for (const league of leagues) {
     const ids = world.compositions[league.id] || [];
     if (ids.length < 2) continue;
     const table = world.tables[league.id] ||
       (world.tables[league.id] = Object.fromEntries(ids.map((id) => [id, emptyStats()])));
-    const rng = seededRng(`${career.id}-s${world.season}-${league.id}-j${round}`);
     const results = [];
-    const playPair = (homeId, awayId) => {
-      const [hg, ag] = simulateScore(clubs.get(homeId)?.club, clubs.get(awayId)?.club,
-        table[homeId], table[awayId], rng);
-      applyToStats(table[homeId], hg, ag);
-      applyToStats(table[awayId], ag, hg);
-      results.push({ h: homeId, a: awayId, hg, ag });
-    };
-    if (league.id === myLeagueId && userResult && myClubId) {
-      const oppId = userResult.opponentClubId;
-      const oppInLeague = oppId && ids.includes(oppId) && oppId !== myClubId;
-      const excluded = new Set([myClubId, ...(oppInLeague ? [oppId] : [])]);
-      // Ton résultat saisi compte pour ton club (et ton adversaire s'il
-      // est dans ton championnat) ; les autres jouent entre eux.
-      const homeId = userResult.venue === "exterieur" ? oppId : myClubId;
-      const awayId = userResult.venue === "exterieur" ? myClubId : oppId;
-      const hg = userResult.venue === "exterieur" ? userResult.scoreAgainst : userResult.scoreFor;
-      const ag = userResult.venue === "exterieur" ? userResult.scoreFor : userResult.scoreAgainst;
-      applyToStats(table[myClubId], userResult.scoreFor, userResult.scoreAgainst);
-      if (oppInLeague) {
+    if (league.id === myLeagueId && myClubId) {
+      // SA ligue : jamais simulée. Son match compte avec son score
+      // saisi ; tous les autres matchs de la journée attendent les
+      // vrais scores, affichés « score réel à saisir ».
+      if (leagueMatch) {
+        const oppId = userResult.opponentClubId;
+        const homeId = userResult.venue === "exterieur" ? oppId : myClubId;
+        const awayId = userResult.venue === "exterieur" ? myClubId : oppId;
+        const hg = userResult.venue === "exterieur" ? userResult.scoreAgainst : userResult.scoreFor;
+        const ag = userResult.venue === "exterieur" ? userResult.scoreFor : userResult.scoreAgainst;
+        applyToStats(table[myClubId], userResult.scoreFor, userResult.scoreAgainst);
         applyToStats(table[oppId], userResult.scoreAgainst, userResult.scoreFor);
-        results.push({ h: homeId, a: awayId, hg, ag, mine: true });
+        results.push({ h: homeId, a: awayId, hg, ag, mine: true, source: "reel" });
+        const rest = ids.filter((id) => id !== myClubId && id !== oppId);
+        for (const [h, a] of pairingsForRound(rest, round - 1)) {
+          results.push({ h, a, hg: null, ag: null, source: "a-saisir" });
+        }
+      } else {
+        for (const [h, a] of pairingsForRound(ids, round - 1)) {
+          results.push({ h, a, hg: null, ag: null, source: "a-saisir" });
+        }
       }
-      const rest = ids.filter((id) => !excluded.has(id));
-      const pairs = pairingsForRound(rest, round - 1);
-      const paired = new Set(pairs.flat());
-      for (const [h, a] of pairs) playPair(h, a);
-      // Clubs restants sans adversaire (effectif impair) : journée de repos.
-      void paired;
     } else {
-      for (const [h, a] of pairingsForRound(ids, round - 1)) playPair(h, a);
+      // Autres ligues : simulées, comme Dawells l'a demandé.
+      const rng = seededRng(`${career.id}-s${world.season}-${league.id}-j${round}`);
+      for (const [h, a] of pairingsForRound(ids, round - 1)) {
+        const [hg, ag] = simulateScore(clubs.get(h)?.club, clubs.get(a)?.club,
+          table[h], table[a], rng);
+        applyToStats(table[h], hg, ag);
+        applyToStats(table[a], ag, hg);
+        results.push({ h, a, hg, ag, source: "simule" });
+      }
     }
     world.lastResults[league.id] = results;
     if (!world.resultsByRound) world.resultsByRound = {};
@@ -1154,7 +1531,7 @@ export function advanceWorldDay(career, leagues, userResult = null) {
   for (const comp of world.competitions) {
     if (!comp.winner && comp.nextRound < comp.schedule.length &&
         round >= comp.schedule[comp.nextRound]) {
-      playCompetitionRound(career, leagues, comp);
+      playCompetitionRound(career, leagues, comp, userCupResult);
     }
   }
   // Récupération progressive de la fatigue entre les journées, avant
@@ -1172,6 +1549,9 @@ export function advanceWorldDay(career, leagues, userResult = null) {
 export function adjustWorldUserResult(career, leagues, oldResult, newResult) {
   const world = career.world;
   if (!world || !career.club.clubId) return false;
+  if ((oldResult && oldResult.isLeagueMatch === false) ||
+      (newResult && newResult.isLeagueMatch === false)) return false;
+  ensureRealLeagueData(career);
   const leagueId = clubLeagueId(world, career.club.clubId);
   if (!leagueId) return false;
   const table = world.tables[leagueId];
@@ -1225,13 +1605,14 @@ export function adjustWorldUserResult(career, leagues, oldResult, newResult) {
   // Scores finaux synchronisés avec le tableau corrigé.
   const newEntry = expectedEntry(newResult);
   if (found) {
-    if (newEntry) Object.assign(found.entry, newEntry);
-    else found.list.splice(found.list.indexOf(found.entry), 1);
+    if (newEntry) Object.assign(found.entry, newEntry, { source: "reel" });
+    else Object.assign(found.entry,
+      { hg: null, ag: null, source: "a-saisir" });
     const last = (world.lastResults || {})[leagueId] || [];
     const lastMine = last.find((m) => m.mine);
     if (lastMine && found.round === world.round) {
-      if (newEntry) Object.assign(lastMine, newEntry);
-      else last.splice(last.indexOf(lastMine), 1);
+      if (newEntry) Object.assign(lastMine, newEntry, { source: "reel" });
+      else Object.assign(lastMine, { hg: null, ag: null, source: "a-saisir" });
     }
   }
   // Un bilan déjà préparé ne reflète plus les classements corrigés :
@@ -1249,7 +1630,9 @@ export function maxLeagueRounds(world) {
 }
 
 // Fin de saison du monde : on simule les journées restantes des
-// championnats et tous les tours de coupe/Europe restants.
+// AUTRES championnats et tous les tours de coupe/Europe restants.
+// La ligue du joueur n'est pas simulée : ses journées restantes
+// attendent ses vrais scores ou son ajustement de fin de saison.
 export function completeWorldSeason(career, leagues) {
   const world = career.world;
   if (!world || world.completed) return world;
@@ -1272,8 +1655,11 @@ export function completeWorldSeason(career, leagues) {
   for (const league of leagues) {
     const champion = standings(world, leagues, league.id)[0];
     if (champion) {
-      pushNews(world, "🏆",
-        `${league.nom} : ${champion.club.nom} champion (${champion.points} pts).`);
+      const status = league.id === world.realLeague?.leagueId
+        ? realLeagueStatus(career) : null;
+      pushNews(world, "🏆", status && status.pending
+        ? `${league.nom} : ${champion.club.nom} en tête (${champion.points} pts), classement incomplet — ${status.pending} score(s) réel(s) à saisir ou ajustement de fin de saison.`
+        : `${league.nom} : ${champion.club.nom} champion (${champion.points} pts).`);
     }
     void leagueById;
   }
@@ -1377,6 +1763,7 @@ export function prepareSeasonReview(career, leagues) {
           .find((r) => r.clubId === career.club.clubId)?.rank || null
       : null,
     trophyAchieved: Boolean(world.trophyAchieved),
+    myLeagueStatus: realLeagueStatus(career),
   };
   world.pendingReview = review;
   return review;
@@ -1437,6 +1824,10 @@ export function applySeasonReview(career, leagues, promotedOverride = null) {
     coachId: review.coachId || career.coachId || null,
     myClub: review.myClub || null,
     mySeasonStats: review.mySeasonStats || null,
+    realLeagueAdjustments: (world.realLeague?.adjustments || [])
+      .filter((a) => !a.cancelled)
+      .map((a) => ({ phase: a.phase, round: a.round, order: a.order })),
+    realScorers: world.realLeague?.scorers?.snapshots || {},
   }].slice(-20);
   const selections = world.selections || [];
   const nationalForm = world.nationalForm || {};

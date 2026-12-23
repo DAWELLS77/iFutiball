@@ -1228,3 +1228,38 @@ button.list-row { width: 100%; background: transparent; border-top: 0; border-le
   border: 1px solid var(--line); background: var(--fond-2);
 }
 .app [id] { scroll-margin-top: 150px; }
+
+/* Ligue du joueur en scores réels (2026-12-23) : saisie journée,
+   ajustement classement mi/fin de saison, top 20 buteurs/passeurs. */
+.real-fixture { padding: 12px; }
+.real-fixture-head { display: grid; grid-template-columns: 1fr auto 1fr;
+  align-items: center; gap: 8px; }
+.real-team { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.real-team strong { overflow-wrap: anywhere; }
+.real-team--away { justify-content: flex-end; text-align: right; }
+.real-score-inputs { display: flex; align-items: center; gap: 5px; }
+.real-score-inputs input { width: 52px; min-height: 46px; text-align: center;
+  font-size: 1.15rem; font-weight: 800; border-radius: 12px;
+  border: 1px solid var(--border, rgba(255,255,255,.18));
+  background: rgba(255,255,255,.06); color: inherit; }
+.adj-row, .scorer-edit-row { display: flex; align-items: center; gap: 7px;
+  padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.08);
+  flex-wrap: wrap; }
+.adj-name { flex: 1 1 110px; min-width: 0; overflow-wrap: anywhere; }
+.adj-row label, .scorer-edit-row label { display: flex; align-items: center;
+  gap: 4px; font-size: .82rem; color: var(--muted); }
+.adj-row input, .scorer-edit-row input[type="number"] { width: 56px;
+  min-height: 44px; text-align: center; border-radius: 10px;
+  border: 1px solid rgba(255,255,255,.18);
+  background: rgba(255,255,255,.06); color: inherit; font-weight: 700; }
+.adj-arrows { display: flex; gap: 4px; }
+.adj-arrows .btn-small { min-width: 44px; min-height: 44px; }
+.scorer-edit-row input[type="text"] { flex: 1 1 130px; min-height: 44px;
+  border-radius: 10px; border: 1px solid rgba(255,255,255,.18);
+  background: rgba(255,255,255,.06); color: inherit; padding: 0 10px; }
+.scorer-edit-row select { flex: 1 1 130px; min-height: 44px;
+  border-radius: 10px; }
+@media (max-width: 420px) {
+  .real-score-inputs input { width: 46px; }
+  .adj-row input, .scorer-edit-row input[type="number"] { width: 50px; }
+}

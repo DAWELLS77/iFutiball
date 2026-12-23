@@ -141,7 +141,7 @@ export function viewCalendar() {
     <h1>📅 Mon calendrier</h1>
     <p class="muted">Ton équipe, journée par journée.</p></header>
     <details class="fold"><summary>Comment ça marche — Voir plus</summary><div class="fold-body">
-    <p class="club-meta">Joue ton match dans eFootball, puis saisis le score final ici : c'est seulement à ce moment-là que les scores finaux des autres équipes de ton championnat se dévoilent. Tous les ${ROUNDS_PER_MONTH} matchs, un mois passe : top 20 buteurs et passeurs actualisés, cérémonie du mois.</p>
+    <p class="club-meta">Joue ton match dans eFootball, puis saisis le score final ici. Ton championnat n'est jamais simulé : après ton match, tu saisis les vrais scores de toute la journée dans Monde → Classement. Les autres ligues et les coupes, elles, sont simulées. Tous les ${ROUNDS_PER_MONTH} matchs, un mois passe : cérémonie du mois.</p>
     </div></details>
     <p class="club-meta">${monthProgressHtml()} · ${playedCount} match${playedCount > 1 ? "s" : ""} joué${playedCount > 1 ? "s" : ""}</p>
     ${career.fired ? `<section class="card"><strong>🚪 Tu as été licencié par les propriétaires.</strong>
@@ -220,6 +220,7 @@ export function viewCalendar() {
             opponentClubId: match.worldOpponentClubId, venue: match.worldVenue,
             scoreFor: match.worldScoreFor, scoreAgainst: match.worldScoreAgainst,
             round: match.worldRound,
+            isLeagueMatch: userResultOf(match).isLeagueMatch,
           }, null);
         }
         career.matches = career.matches.filter((m) => m.id !== match.id);
@@ -362,6 +363,8 @@ export function matchFormSheet(existing, preset) {
       scoreFor: existing.scoreFor, scoreAgainst: existing.scoreAgainst,
       scorers: existing.scorers,
       opponentScorers: existing.opponentScorers || "",
+      assists: existing.assists || "",
+      opponentAssists: existing.opponentAssists || "",
       worldApplied: existing.worldApplied, worldSeason: existing.worldSeason,
       worldRound: existing.worldRound, worldScoreFor: existing.worldScoreFor,
       worldScoreAgainst: existing.worldScoreAgainst,
@@ -402,6 +405,15 @@ export function resultSheet(match) {
       <label for="r-opp-scorers">Buteurs adverses (optionnel)</label>
       <input id="r-opp-scorers" type="text" value="${esc(match.opponentScorers || "")}" placeholder="Ex. le jeune qui a marqué contre nous">
       <div class="hint">Si un joueur adverse a marqué contre toi, écris-le : son compteur au classement des buteurs s'actualise tout de suite, avant la cérémonie mensuelle.</div>
+    </div>
+    <div class="field">
+      <label for="r-assists">Tes passeurs décisifs (optionnel)</label>
+      <input id="r-assists" type="text" value="${esc(match.assists || "")}" placeholder="Ex. Doku, Doku">
+    </div>
+    <div class="field">
+      <label for="r-opp-assists">Passeurs adverses (optionnel)</label>
+      <input id="r-opp-assists" type="text" value="${esc(match.opponentAssists || "")}" placeholder="Ex. le passeur du but adverse">
+      <div class="hint">Buteurs et passeurs de ta ligue : seuls les noms que tu saisis comptent, rien n'est inventé. Top 20 modifiable dans Monde → Buteurs.</div>
     </div>
     <button class="btn btn-primary" id="r-save" type="button">✅ Valider le résultat</button>
     ${match.played ? `<button class="btn btn-ghost" id="r-unplay" type="button">Remettre en « à venir »</button>` : ""}
@@ -454,12 +466,15 @@ export function resultSheet(match) {
       opponentClubId: match.worldOpponentClubId, venue: match.worldVenue,
       scoreFor: match.worldScoreFor, scoreAgainst: match.worldScoreAgainst,
       round: match.worldRound,
+      isLeagueMatch: userResultOf(match).isLeagueMatch,
     } : null;
     match.played = true;
     match.scoreFor = scoreFor;
     match.scoreAgainst = scoreAgainst;
     match.scorers = document.getElementById("r-scorers").value.trim();
     match.opponentScorers = document.getElementById("r-opp-scorers").value.trim();
+    match.assists = document.getElementById("r-assists").value.trim();
+    match.opponentAssists = document.getElementById("r-opp-assists").value.trim();
     await ensureSquad();
     ensureWorld();
     // Correction d'un score déjà intégré : ensureWorld a pu reconstruire
@@ -501,6 +516,7 @@ export function resultSheet(match) {
         opponentClubId: match.worldOpponentClubId, venue: match.worldVenue,
         scoreFor: match.worldScoreFor, scoreAgainst: match.worldScoreAgainst,
         round: match.worldRound,
+        isLeagueMatch: userResultOf(match).isLeagueMatch,
       }, null);
       match.worldApplied = false;
     }

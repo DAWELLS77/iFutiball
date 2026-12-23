@@ -17,7 +17,7 @@ export const NAV_SECTIONS = [
     items: [
       { label: "Tableau de bord", icon: "📋", route: "accueil", desc: "Ta carrière en un coup d'œil" },
       { label: "Statistiques", icon: "📊", route: "stats", desc: "Victoires, buts, série" },
-      { label: "Classement", icon: "🏆", route: "monde", param: "classement", desc: "Ta position, les championnats" },
+      { label: "Classement", icon: "🏆", route: "monde", param: "classement", desc: "Ta ligue en scores réels" },
       { label: "Actualités", icon: "📰", route: "presse", param: "fil", desc: "Presse, direction, supporters" },
       { label: "Décisions", icon: "🔔", route: "presse", param: "decisions", desc: "Ce qui attend ta décision" },
     ],
@@ -41,9 +41,9 @@ export const NAV_SECTIONS = [
     items: [
       { label: "Mon calendrier", icon: "📅", route: "calendrier", desc: "Tes matchs, tes résultats" },
       { label: "Ligues eFootball", icon: "🏆", route: "ligues", desc: "Les clubs du jeu" },
-      { label: "Classements & coupes", icon: "📊", route: "monde", param: "coupes", desc: "Championnats, coupes simulés" },
+      { label: "Classements & coupes", icon: "📊", route: "monde", param: "coupes", desc: "Coupes simulées, ta ligue réelle" },
       { label: "Tirages & Europe", icon: "🎲", route: "tirage", desc: "Tirages et résultats" },
-      { label: "Résultats", icon: "⚽", route: "calendrier", desc: "Scores saisis et révélés" },
+      { label: "Résultats", icon: "⚽", route: "calendrier", desc: "Tes scores saisis" },
       { label: "Bilan de saison", icon: "🏁", route: "bilan-saison", desc: "Champions, montées, descentes" },
     ],
   },
@@ -61,7 +61,7 @@ export const NAV_SECTIONS = [
   {
     id: "monde", label: "Monde", icon: "🌍",
     items: [
-      { label: "Monde vivant", icon: "🌍", route: "monde", param: "classement", desc: "Classements, coupes, Europe" },
+      { label: "Monde vivant", icon: "🌍", route: "monde", param: "classement", desc: "Ta ligue réelle, reste simulé" },
       { label: "Sélections", icon: "🏳️", route: "monde", param: "selections", desc: "Tes sélectionnés, les tournois" },
       { label: "Coupes internationales", icon: "🎲", route: "tirage", desc: "Tirages internationaux" },
       { label: "Europe", icon: "⭐", route: "tirage", desc: "Champions, Europa, Conférence" },
@@ -72,7 +72,7 @@ export const NAV_SECTIONS = [
     id: "recompenses", label: "Récompenses", icon: "🎖️",
     items: [
       { label: "Cérémonie du mois", icon: "🎉", route: "ceremonie", desc: "Lauréats du mois" },
-      { label: "Joueur du mois", icon: "🏅", route: "monde", param: "buteurs", desc: "Tops buteurs et passeurs" },
+      { label: "Joueur du mois", icon: "🏅", route: "monde", param: "buteurs", desc: "Top 20 réel modifiable" },
       { label: "Ballon d'Or", icon: "🏆", route: "ballon-or", desc: "La grande cérémonie" },
       { label: "Fin de saison", icon: "🎖️", route: "ballon-or", desc: "Équipe et joueurs de l'année" },
       { label: "Palmarès", icon: "🏛️", route: "palmares", desc: "Tes titres, saison après saison" },

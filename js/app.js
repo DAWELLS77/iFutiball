@@ -24,7 +24,7 @@ import { NAV_SECTIONS, navItemIsSoon, navSectionForRoute, navItemHref } from "./
 // cérémonie arrivent quand on ouvre l'écran, ou au repos après
 // l'accueil pour les résumés. Bindings mutables assignés par
 // ensureLogic(), exportés pour les modules d'écran.
-export let formatEUR, clubBudgetEUR, startingBudgetEUR, seasonEnvelopeEUR, playerValueEUR, askingPriceEUR, isStar, windowState, windowId, evaluateOffer, analyzeSquad, directionPriority, generateIncomingOffers, generateEvents, applyEventChoice, MAX_NEGOTIATION_ROUNDS, collectionFeeEUR, affordableStaffTargets, createWorld, advanceWorldDay, adjustWorldUserResult, prepareSeasonReview, applySeasonReview, standings, clubLeagueId, userLeaguePosition, NATIONAL_TEAMS, LEAGUE_PAIRS, ensureInternationalWorld, teamMorale, nextInternationalEvent, internationalClashForMatch, monthOfRound, nextCeremonyRound, ROUNDS_PER_MONTH, ensureMonthlyAwardsData, computeScorers, parseScorersText, COACH_STYLES_TERRAIN, COACH_STYLES_HORS, SUB_TACTICS, SUB_PHILOSOPHIES, findStyleTerrain, findStyleHors, findSubTactic, findSubPhilosophy, coachStyleModifiers, playerMatchesStyle, playerMatchesCoachProfile, styleRecruitmentBonus, suggestedShirt, shirtCoherence, validateDossards, OWNER_TYPES, findOwnerType, defaultOwners, ownerObjectives, updateOwnerPatience, contractDemandsDefault, evaluateContract, applyCoachVote, applyRoleChoices, jealousyAfterMatch, mortPool, gateReceiptsEUR, gpCostForCollection, directionShirtChangeDecision, pickBalanced23;
+export let formatEUR, clubBudgetEUR, startingBudgetEUR, seasonEnvelopeEUR, playerValueEUR, askingPriceEUR, isStar, windowState, windowId, evaluateOffer, analyzeSquad, directionPriority, generateIncomingOffers, generateEvents, applyEventChoice, MAX_NEGOTIATION_ROUNDS, collectionFeeEUR, affordableStaffTargets, createWorld, advanceWorldDay, adjustWorldUserResult, prepareSeasonReview, applySeasonReview, standings, clubLeagueId, userLeaguePosition, ensureRealLeagueData, realLeagueStatus, setRealLeagueScore, restoreRealLeagueFixtures, standingsAdjustmentWindow, applyStandingsAdjustment, cancelStandingsAdjustment, saveRealScorers, NATIONAL_TEAMS, LEAGUE_PAIRS, ensureInternationalWorld, teamMorale, nextInternationalEvent, internationalClashForMatch, monthOfRound, nextCeremonyRound, ROUNDS_PER_MONTH, ensureMonthlyAwardsData, computeScorers, parseScorersText, COACH_STYLES_TERRAIN, COACH_STYLES_HORS, SUB_TACTICS, SUB_PHILOSOPHIES, findStyleTerrain, findStyleHors, findSubTactic, findSubPhilosophy, coachStyleModifiers, playerMatchesStyle, playerMatchesCoachProfile, styleRecruitmentBonus, suggestedShirt, shirtCoherence, validateDossards, OWNER_TYPES, findOwnerType, defaultOwners, ownerObjectives, updateOwnerPatience, contractDemandsDefault, evaluateContract, applyCoachVote, applyRoleChoices, jealousyAfterMatch, mortPool, gateReceiptsEUR, gpCostForCollection, directionShirtChangeDecision, pickBalanced23;
 // Étape 11 : les camps vivants (presse, direction, fans), module
 // chargé à la demande comme les autres logiques, rien au démarrage.
 export let ensureCamps, campsAfterMatch, campsBeforeMatch, buildConference, applyConferenceAnswers, applyCampDecision, blockProgress, mediaCredibility, journalistForMedia, FAN_ARCHETYPES, JOURNALIST_STYLES;
@@ -49,7 +49,11 @@ export function ensureLogic() {
         collectionFeeEUR, affordableStaffTargets } = mercato);
       ({ createWorld, advanceWorldDay, adjustWorldUserResult,
         prepareSeasonReview, applySeasonReview, standings, clubLeagueId,
-        userLeaguePosition, NATIONAL_TEAMS, LEAGUE_PAIRS,
+        userLeaguePosition, ensureRealLeagueData, realLeagueStatus,
+        setRealLeagueScore, restoreRealLeagueFixtures,
+        standingsAdjustmentWindow, applyStandingsAdjustment,
+        cancelStandingsAdjustment, saveRealScorers,
+        NATIONAL_TEAMS, LEAGUE_PAIRS,
         ensureInternationalWorld, teamMorale, nextInternationalEvent,
         internationalClashForMatch, monthOfRound, nextCeremonyRound,
         ROUNDS_PER_MONTH } = world);
@@ -911,10 +915,18 @@ export function seasonMatchesChronological() {
   return played.slice(career.mercato.seasonStartPlayed || 0);
 }
 export function userResultOf(match) {
-  return match ? {
+  if (!match) return null;
+  // Championnat ou coupe/libre ? Un match de coupe joué dans
+  // eFootball compte pour la coupe avec son score saisi, jamais
+  // dans le classement de la ligue (règle Dawells 2026-12-23).
+  const comp = String(match.competition || "").toLowerCase();
+  const cupLike = /coupe|cup|champions|europa|conférence|conference|trophée|trophee/.test(comp);
+  const isLeagueMatch = match.kind === "championnat" && !cupLike;
+  return {
     opponentClubId: match.opponentClubId, venue: match.venue,
     scoreFor: match.scoreFor, scoreAgainst: match.scoreAgainst,
-  } : null;
+    isLeagueMatch,
+  };
 }
 // Monde vivant : initialisé si absent (migration), puis synchronisé sur
 // les matchs joués cette saison. Chaque résultat saisi = une journée
@@ -927,6 +939,7 @@ export function ensureWorld() {
     changed = true;
   }
   if (ensureInternationalWorld(career)) changed = true;
+  ensureRealLeagueData(career);
   const target = Math.min(20, playedThisSeason());
   const seasonMatches = seasonMatchesChronological();
   // Étape 9 : suppression / remise « à venir » / saisie hors ordre
@@ -955,7 +968,10 @@ export function ensureWorld() {
         compositions: old.compositions, history: old.history,
         internationalHistory: old.internationalHistory,
         nationalForm: old.nationalForm,
+        monthlyAwards: old.monthlyAwards || [],
+        realLeague: old.realLeague || null,
       });
+      career._oldRealResults = old.resultsByRound || {};
       for (const m of seasonMatches) m.worldApplied = false;
       changed = true;
       // Rejeu ci-dessous, puis restauration des effets de bord.
@@ -975,6 +991,13 @@ export function ensureWorld() {
       match.worldOpponentClubId = match.opponentClubId;
       match.worldVenue = match.venue;
     }
+    changed = true;
+  }
+  if (career._oldRealResults) {
+    // Scores réels / anciens simulés de sa ligue restaurés dans le
+    // monde rejoué, sans double comptage (2026-12-23).
+    restoreRealLeagueFixtures(career, LEAGUES, career._oldRealResults);
+    delete career._oldRealResults;
     changed = true;
   }
   if (career._worldRebuilt) {
@@ -1037,8 +1060,10 @@ export async function ensureAnnualAwards() {
   // garder un palmarès devenu faux.
   const fingerprint = (career.matches || [])
     .filter((m) => m.played)
-    .map((m) => `${m.id}:${m.scoreFor}-${m.scoreAgainst}:${m.scorersText || ""}`)
-    .join("|");
+    .map((m) => `${m.id}:${m.scoreFor}-${m.scoreAgainst}:${m.scorers || ""}`)
+    .join("|") + "||" +
+    JSON.stringify(career.world?.realLeague || {}) + "||" +
+    JSON.stringify(career.world?.resultsByRound || {});
   const stored = (career.annualAwards || [])
     .find((a) => a.season === career.season);
   if (stored && stored.fingerprint === fingerprint) {
@@ -1164,6 +1189,9 @@ export function worldSummaryHtml() {
       <span class="chip">${scenario.icon} ${esc(scenario.nom)}</span>
       <span class="chip chip--gold">🎉 Cérémonie dans ${inCeremony} match${inCeremony > 1 ? "s" : ""}</span>
       ${pos ? `<span class="chip chip--blue">${pos.points} pts · ${pos.wins}V ${pos.draws}N ${pos.losses}D</span>` : ""}
+      ${(() => { const st = realLeagueStatus(career);
+        return st && st.pending
+          ? `<span class="chip chip--gold">📋 ${st.pending} score(s) réel(s) de ta ligue à saisir</span>` : ""; })()}
     </div>
     ${details ? dashFoldHtml("Détails du monde", details) : ""}
     <div class="match-actions">

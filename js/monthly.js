@@ -7,11 +7,12 @@
 // jeune joueur du mois (21 ans et moins), entraîneur du mois.
 // L'historique des lauréats est conservé dans world.monthlyAwards.
 //
-// Les buteurs des matchs simulés sont attribués de façon déterministe
-// (graine carrière + journée + match) aux vrais joueurs des effectifs,
-// pondérés par poste : un avant-centre marque plus qu'un défenseur.
-// Les buts de Dawells viennent de ses buteurs saisis quand il les
-// écrit, sinon de son effectif. Aucune note de jeu utilisée.
+// Règle Dawells 2026-12-23 : les buteurs/passeurs de SA ligue ne
+// sont plus aléatoires. Seuls comptent les noms qu'il saisit (ses
+// buteurs, les adverses, les buteurs/passeurs de chaque vrai score
+// de la journée) ou son instantané top 20 réel. Les anciennes
+// journées simulées gardent leur attribution déterministe, marquée
+// « ancien simulé » et remplaçable. Aucune note de jeu utilisée.
 
 import { LEAGUES, findLeague } from "./data-leagues.js";
 import { COACHES } from "./data-coaches.js";
@@ -113,7 +114,7 @@ function pickScorer(mod, clubId, rng, weights = POS_WEIGHT, excludeKey = null,
 // fromRound..toRound incluses. Scores finaux uniquement, comme
 // demandé : rien n'existe avant la fin de son match, puisque la
 // journée simulée naît de sa saisie.
-export function computeScorers(career, mod, fromRound, toRound) {
+function computeScorersBase(career, mod, fromRound, toRound) {
   const world = career.world;
   const leagueId = career.club.clubId
     ? clubLeagueId(world, career.club.clubId) : null;
@@ -136,7 +137,7 @@ export function computeScorers(career, mod, fromRound, toRound) {
     return poolCache.get(clubId);
   };
   const tally = new Map();
-  const add = (player, clubId, goals, assists = 0) => {
+  const add = (player, clubId, goals, assists = 0, simulated = false) => {
     if (!player || (!goals && !assists)) return;
     const key = player.key || `${clubId}|${player.name.toLowerCase()}`;
     const row = tally.get(key) || {
@@ -144,9 +145,19 @@ export function computeScorers(career, mod, fromRound, toRound) {
       age: player.age || null, shirt: player.shirt || null,
       nat: player.nat || "", pos: player.pos ?? null,
       portrait: player.portrait ?? null, goals: 0, assists: 0,
+      simulatedGoals: 0, simulatedAssists: 0, source: "reel",
     };
     row.goals += goals;
     row.assists += assists;
+    if (simulated) {
+      row.simulatedGoals += goals;
+      row.simulatedAssists += assists;
+      if (row.simulatedGoals >= row.goals &&
+          row.simulatedAssists >= row.assists) row.source = "ancien-simule";
+    } else if (row.goals > row.simulatedGoals ||
+               row.assists > row.simulatedAssists) {
+      row.source = "reel";
+    }
     tally.set(key, row);
   };
   // ~3 buts sur 4 ont un passeur décisif.
@@ -154,7 +165,27 @@ export function computeScorers(career, mod, fromRound, toRound) {
     if (rng() > 0.75) return;
     const passer = pickScorer(mod, clubId, rng, ASSIST_WEIGHT, scorerKey,
       poolFor(clubId));
-    if (passer) add(passer, clubId, 0, 1);
+    if (passer) add(passer, clubId, 0, 1, true);
+  };
+  // Noms saisis pour un vrai score : « Domicile x2 | Extérieur »
+  // pour les buteurs, même format pour les passeurs.
+  const writtenSide = (text, isHome) => {
+    const parts = String(text || "").split("|");
+    return parseScorersText(isHome ? parts[0] : parts[1] || "");
+  };
+  const addWritten = (clubId, list, kind, cap) => {
+    let left = cap;
+    for (const sc of list) {
+      if (left <= 0) break;
+      const inSquad = findWrittenScorer(poolFor(clubId), sc.name);
+      const counted = Math.min(sc.goals, left);
+      const player = inSquad ||
+        { name: sc.name, key: `${clubId}|${sc.name.toLowerCase()}` };
+      if (kind === "goals") add(player, clubId, counted);
+      else add(player, clubId, 0, counted);
+      left -= counted;
+    }
+    return cap - left;
   };
   const myMatches = (career.matches || [])
     .filter((m) => m.played && m.worldSeason === career.season &&
@@ -162,6 +193,9 @@ export function computeScorers(career, mod, fromRound, toRound) {
   for (let round = fromRound; round <= toRound; round++) {
     const results = ((world.resultsByRound || {})[round] || {})[leagueId] || [];
     for (const m of results) {
+      if (m.hg == null || m.ag == null) continue; // score réel à saisir
+      const legacy = m.source === "ancien-simule" ||
+        (!m.source && !m.mine);
       const rng = seededRng(`${career.id}-buteurs-${career.season}-${round}-${m.h}-${m.a}`);
       const sides = [
         { clubId: m.h, goals: m.hg },
@@ -178,9 +212,11 @@ export function computeScorers(career, mod, fromRound, toRound) {
             const scorer = inSquad ||
               { name: s.name, key: `collection|${s.name.toLowerCase()}` };
             add(scorer, side.clubId, counted);
-            for (let g = 0; g < counted; g++) addAssist(side.clubId, rng, scorer.key);
             remaining -= counted;
           }
+          const mineMatch = myMatches.find((x) => x.worldRound === round);
+          addWritten(side.clubId,
+            parseScorersText(mineMatch && mineMatch.assists), "assists", side.goals);
         }
         // Étape 10 : buteurs adverses écrits par Dawells. Le joueur qui
         // marque contre nous voit son compteur actualisé immédiatement
@@ -193,20 +229,34 @@ export function computeScorers(career, mod, fromRound, toRound) {
             const scorer = inSquad ||
               { name: sc.name, key: `${side.clubId}|${sc.name.toLowerCase()}` };
             add(scorer, side.clubId, counted);
-            for (let g = 0; g < counted; g++) addAssist(side.clubId, rng, scorer.key);
             remaining -= counted;
           }
+          const mineMatch = myMatches.find((x) => x.worldRound === round);
+          addWritten(side.clubId,
+            parseScorersText(mineMatch && mineMatch.opponentAssists),
+            "assists", side.goals);
+        }
+        if (!legacy) {
+          // Vrai score : seuls les buteurs/passeurs saisis comptent.
+          const isHome = side.clubId === m.h;
+          if (!m.mine) {
+            addWritten(side.clubId, writtenSide(m.scorersText, isHome),
+              "goals", side.goals);
+            addWritten(side.clubId, writtenSide(m.assistsText, isHome),
+              "assists", side.goals);
+          }
+          remaining = 0;
         }
         for (let g = 0; g < remaining; g++) {
           const scorer = pickScorer(mod, side.clubId, rng, POS_WEIGHT, null,
             poolFor(side.clubId));
           if (scorer) {
-            add(scorer, side.clubId, 1);
+            add(scorer, side.clubId, 1, 0, true);
             addAssist(side.clubId, rng, scorer.key);
           } else {
             const found = clubOf(side.clubId);
             add({ name: `Buteur de ${found ? found.club.nom : "l'équipe"}`,
-              key: `${side.clubId}|buteur` }, side.clubId, 1);
+              key: `${side.clubId}|buteur` }, side.clubId, 1, 0, true);
           }
         }
       }
@@ -220,6 +270,70 @@ export function computeScorers(career, mod, fromRound, toRound) {
   return { leagueId, scorers, assisters };
 }
 
+// Instantané top 20 réel saisi par Dawells : il fait foi pour la
+// saison à sa journée ; les noms saisis des journées suivantes
+// s'ajoutent par-dessus. Pour une période mensuelle, la différence
+// entre deux instantanés (début/fin) donne le mois, sinon on garde
+// le calcul par noms saisis / anciens simulés marqués.
+export function computeScorers(career, mod, fromRound, toRound) {
+  const base = computeScorersBase(career, mod, fromRound, toRound);
+  const snapshots = career.world?.realLeague?.scorers?.snapshots || {};
+  const rounds = Object.keys(snapshots).map(Number)
+    .filter((r) => r >= 1 && r <= toRound).sort((a, b) => a - b);
+  if (!rounds.length || !base.leagueId) return base;
+  const latestRound = rounds[rounds.length - 1];
+  let snapshotEntries = null;
+  let baseFrom = null;
+  if (fromRound <= 1) {
+    snapshotEntries = snapshots[String(latestRound)] || [];
+    baseFrom = latestRound + 1;
+  } else if (snapshots[String(fromRound - 1)] && latestRound >= fromRound) {
+    const before = new Map((snapshots[String(fromRound - 1)] || [])
+      .map((e) => [e.key, e]));
+    snapshotEntries = (snapshots[String(latestRound)] || []).map((e) => {
+      const prev = before.get(e.key);
+      return { ...e,
+        goals: Math.max(0, e.goals - (prev ? prev.goals : 0)),
+        assists: Math.max(0, e.assists - (prev ? prev.assists : 0)) };
+    }).filter((e) => e.goals || e.assists);
+    baseFrom = latestRound + 1;
+  }
+  if (!snapshotEntries) return base;
+  const tally = new Map();
+  const enrich = (entry) => {
+    const known = [...(base.scorers || []), ...(base.assisters || [])]
+      .find((x) => x.key === entry.key ||
+        (x.clubId === entry.clubId &&
+         x.name.toLowerCase() === entry.name.toLowerCase()));
+    return { age: null, shirt: null, nat: "", pos: null, portrait: null,
+      simulatedGoals: 0, simulatedAssists: 0, source: "reel",
+      ...(known || {}), ...entry,
+      simulatedGoals: 0, simulatedAssists: 0, source: "reel" };
+  };
+  for (const e of snapshotEntries) tally.set(e.key, enrich(e));
+  if (baseFrom <= toRound) {
+    const extra = computeScorersBase(career, mod, baseFrom, toRound);
+    for (const row of extra.scorers || []) {
+      const cur = tally.get(row.key) ||
+        [...tally.values()].find((x) => x.clubId === row.clubId &&
+          x.name.toLowerCase() === row.name.toLowerCase());
+      if (cur) {
+        cur.goals += row.goals; cur.assists += row.assists;
+        cur.simulatedGoals += row.simulatedGoals || 0;
+        cur.simulatedAssists += row.simulatedAssists || 0;
+      } else tally.set(row.key, { ...row });
+    }
+  }
+  const all = [...tally.values()].filter((x) => x.goals || x.assists);
+  const scorers = [...all].sort((a, b) =>
+    b.goals - a.goals || b.assists - a.assists || a.name.localeCompare(b.name));
+  const assisters = [...all].filter((x) => x.assists > 0).sort((a, b) =>
+    b.assists - a.assists || b.goals - a.goals || a.name.localeCompare(b.name));
+  return { leagueId: base.leagueId, scorers, assisters,
+    manualSnapshotRound: latestRound };
+}
+
+
 function periodPoints(career, leagueId, fromRound, toRound) {
   const table = new Map();
   const row = (clubId) => {
@@ -231,6 +345,7 @@ function periodPoints(career, leagueId, fromRound, toRound) {
   for (let round = fromRound; round <= toRound; round++) {
     const results = ((career.world.resultsByRound || {})[round] || {})[leagueId] || [];
     for (const m of results) {
+      if (m.hg == null || m.ag == null) continue;
       const home = row(m.h), away = row(m.a);
       home.gf += m.hg; home.ga += m.ag;
       away.gf += m.ag; away.ga += m.hg;
@@ -287,6 +402,7 @@ export function computeMonthlyAward(career, mod, round) {
     for (let r = fromRound; r <= round; r++) {
       const res = ((career.world.resultsByRound || {})[r] || {})[period.leagueId] || [];
       for (const m of res) {
+        if (m.hg == null || m.ag == null) continue;
         if (m.h !== career.club.clubId && m.a !== career.club.clubId) continue;
         const gf = m.h === career.club.clubId ? m.hg : m.ag;
         const ga = m.h === career.club.clubId ? m.ag : m.hg;
@@ -344,13 +460,24 @@ function awardFingerprint(career, round) {
   const parts = [career.season, round, leagueId || ""];
   for (let r = 1; r <= round; r++) {
     const results = ((career.world.resultsByRound || {})[r] || {})[leagueId] || [];
-    for (const m of results) parts.push(`${m.h}:${m.hg}-${m.ag}:${m.a}`);
+    for (const m of results) {
+      parts.push(`${m.h}:${m.hg}-${m.ag}:${m.a}:${m.source || ""}:` +
+        `${m.scorersText || ""}|${m.assistsText || ""}`);
+    }
   }
   for (const m of career.matches || []) {
     if (m.played && m.worldSeason === career.season &&
         m.worldRound >= 1 && m.worldRound <= round) {
       parts.push(`mine:${m.worldRound}:${m.scoreFor}-${m.scoreAgainst}:` +
-        `${m.scorers || ""}|${m.opponentScorers || ""}`);
+        `${m.scorers || ""}|${m.opponentScorers || ""}|` +
+        `${m.assists || ""}|${m.opponentAssists || ""}`);
+    }
+  }
+  const snapshots = career.world?.realLeague?.scorers?.snapshots || {};
+  for (const [r, entries] of Object.entries(snapshots)) {
+    if (Number(r) <= round) {
+      parts.push(`top20:${r}:` + (entries || [])
+        .map((e) => `${e.key}:${e.goals}/${e.assists}`).join(","));
     }
   }
   // L'effectif n'entre pas dans l'empreinte : un transfert ne réécrit
