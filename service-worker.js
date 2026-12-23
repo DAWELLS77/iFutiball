@@ -50,8 +50,11 @@
 // v41 : guide intégré nouveaux joueurs (surlignage du vrai menu,
 // activable/désactivable, chargé à la demande) + correctif menu
 // Plus (entrée de rubrique appartenant à la rubrique).
+// v42 : correctif accueil au démarrage (bindings paresseux).
+// v43 : plein écran exact / verrouillage de l'agrandissement,
+// désactivable dans Réglages (zoom libre pour l'accessibilité).
 // Garder CACHE_VERSION en accord avec js/version.js.
-const CACHE_VERSION = "ifutiball-v42";
+const CACHE_VERSION = "ifutiball-v43";
 // Cache données PERSISTANT (étape 7, lenteur A15) : les gros fichiers
 // de données (atlas logos/portraits, base joueurs) vivent ici et ne
 // sont PAS purgés à chaque nouvelle version. Servis en
@@ -73,6 +76,8 @@ const OPTIONAL = [
   // v40 anti-bugs : filet erreur/journal, sauvegardes auto,
   // validation de carrière au chargement.
   "js/error-journal.js",
+  // v43 : plein écran exact, au démarrage.
+  "js/display-mode.js",
   "js/backups-auto.js",
   "js/career-validation.js",
   // Refonte FM : rubriques horizontales + Bientôt disponible.
