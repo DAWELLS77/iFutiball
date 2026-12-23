@@ -33,8 +33,11 @@
 // seulement, route périlleuse authentique ou volontaires, demande
 // de contrat joueur par joueur, refus définitif, négociation après
 // la première saison).
+// v37 : menus séparés (principal / sous-menu / contenu, panneau
+// overlay), Monde et Presse en onglets, atlas logos découpé par
+// championnat et chargé quand visible seulement (patch en place).
 // Garder CACHE_VERSION en accord avec js/version.js.
-const CACHE_VERSION = "ifutiball-v36";
+const CACHE_VERSION = "ifutiball-v37";
 // Cache données PERSISTANT (étape 7, lenteur A15) : les gros fichiers
 // de données (atlas logos/portraits, base joueurs) vivent ici et ne
 // sont PAS purgés à chaque nouvelle version. Servis en
