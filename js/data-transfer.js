@@ -32,12 +32,22 @@ export class ImportDataError extends Error {
   }
 }
 
+// Portrait accepté : uniquement une image raster encodée base64.
+// Avant, tout ce qui commençait par « data:image/ » passait, y compris
+// `data:image/" onerror="…` : un fichier importé pouvait injecter du
+// HTML/JS via l'attribut src des avatars. Le SVG est refusé aussi
+// (scriptable), l'app ne produit que du WebP/JPEG.
+const PORTRAIT_DATA_URL = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
+export function isSafePortraitDataUrl(value) {
+  return typeof value === "string" && value.length <= 600000 &&
+    PORTRAIT_DATA_URL.test(value);
+}
 export function sanitizePortraits(portraits) {
   const out = {};
   if (!portraits || typeof portraits !== "object" || Array.isArray(portraits)) return out;
   for (const [k, v] of Object.entries(portraits)) {
-    if (typeof k === "string" && k.length <= 200 &&
-        typeof v === "string" && v.startsWith("data:image/") && v.length <= 600000) {
+    if (Object.keys(out).length >= 1000) break;
+    if (typeof k === "string" && k.length <= 200 && isSafePortraitDataUrl(v)) {
       out[k] = v;
     }
   }
@@ -50,9 +60,20 @@ function sanitizeSettings(settings) {
   // Marché des entraîneurs (refus/état local) : seule préférence
   // locale hors carrière aujourd'hui. Les futures préférences
   // s'ajouteront ici, explicitement, jamais en vrac.
-  if (settings.coachMarket && typeof settings.coachMarket === "object" &&
-      !Array.isArray(settings.coachMarket)) {
-    out.coachMarket = JSON.parse(JSON.stringify(settings.coachMarket));
+  const market = settings.coachMarket;
+  if (market && typeof market === "object" && !Array.isArray(market)) {
+    // Forme exacte du marché des entraîneurs, rien d'autre : avant,
+    // l'objet entier était recopié tel quel (un fichier importé
+    // pouvait y glisser des Mo de données ou des types qui cassent
+    // les calculs, ex. simulatedSeasons en chaîne).
+    const refused = (Array.isArray(market.refused) ? market.refused : [])
+      .filter((k) => typeof k === "string" && k.length <= 120)
+      .slice(0, 500);
+    const seasons = Number.isFinite(market.simulatedSeasons)
+      ? Math.max(0, Math.min(100, Math.trunc(market.simulatedSeasons))) : 0;
+    const yearOffset = Number.isFinite(market.yearOffset)
+      ? Math.max(0, Math.min(100, Math.trunc(market.yearOffset))) : 0;
+    out.coachMarket = { refused, simulatedSeasons: seasons, yearOffset };
   }
   return out;
 }
@@ -94,13 +115,18 @@ export function dataChecksum(data) {
 
 export function buildExportPayload({ career = null, customPortraits = {},
   customManagers = [], settings = {} } = {}) {
-  const data = {
+  // Normalisation JSON avant checksum : le fichier ne contient que du
+  // JSON, donc le checksum doit porter sur exactement ce qui sera
+  // relu. Avant, un champ `undefined` dans la carrière (perdu à
+  // l'écriture du fichier) faisait échouer le contrôle d'intégrité
+  // à l'import de son propre export.
+  const data = JSON.parse(JSON.stringify({
     career: career || null,
     customPortraits: sanitizePortraits(customPortraits),
     customManagers: sanitizeCustomManagers(customManagers),
     collection: collectionOfCareer(career),
     settings: sanitizeSettings(settings),
-  };
+  }));
   return {
     app: "iFutiball",
     kind: EXPORT_KIND,
@@ -201,8 +227,13 @@ export function parseImportedBundle(text) {
     throw new ImportDataError("no-data",
       "Ce fichier ne contient aucune donnée de joueur. Rien n'a été importé.");
   }
-  if (raw.integrity && raw.integrity.checksum) {
-    if (raw.integrity.algorithm !== "fnv1a-32" ||
+  if (raw.integrity !== undefined && raw.integrity !== null) {
+    // Un bloc d'intégrité présent mais malformé (checksum absent ou
+    // algorithme inconnu) est un fichier modifié, pas un fichier
+    // sans contrôle : on refuse au lieu d'accepter en silence.
+    if (typeof raw.integrity !== "object" ||
+        raw.integrity.algorithm !== "fnv1a-32" ||
+        typeof raw.integrity.checksum !== "string" ||
         raw.integrity.checksum !== dataChecksum(data)) {
       throw new ImportDataError("checksum",
         "Contrôle d'intégrité échoué : le fichier semble corrompu ou modifié. Rien n'a été importé.");

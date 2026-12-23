@@ -247,11 +247,12 @@ function applyToStats(stats, gf, ga) {
 }
 function removeFromStats(stats, gf, ga) {
   stats[0] = Math.max(0, stats[0] - 1);
-  stats[4] -= gf; stats[5] -= ga;
+  stats[4] = Math.max(0, stats[4] - gf);
+  stats[5] = Math.max(0, stats[5] - ga);
   const r = gf > ga ? "V" : gf < ga ? "D" : "N";
-  if (r === "V") { stats[1]--; stats[6] -= 3; }
-  else if (r === "N") { stats[2]--; stats[6] -= 1; }
-  else stats[3]--;
+  if (r === "V") { stats[1] = Math.max(0, stats[1] - 1); stats[6] = Math.max(0, stats[6] - 3); }
+  else if (r === "N") { stats[2] = Math.max(0, stats[2] - 1); stats[6] = Math.max(0, stats[6] - 1); }
+  else stats[3] = Math.max(0, stats[3] - 1);
   const i = stats[7].lastIndexOf(r);
   if (i >= 0) stats[7] = stats[7].slice(0, i) + stats[7].slice(i + 1);
 }
@@ -1095,6 +1096,12 @@ export function internationalClashForMatch(career, leagues, match) {
 export function advanceWorldDay(career, leagues, userResult = null) {
   const world = career.world;
   if (!world || world.completed) return world;
+  // Un match contre soi-même (saisie libre) ne compte pas comme un
+  // résultat de championnat : la journée se simule normalement.
+  if (userResult && career.club.clubId &&
+      userResult.opponentClubId === career.club.clubId) {
+    userResult = null;
+  }
   const clubs = clubMap(leagues);
   world.round++;
   const round = world.round;
@@ -1164,10 +1171,44 @@ export function advanceWorldDay(career, leagues, userResult = null) {
 // la journée des autres clubs.
 export function adjustWorldUserResult(career, leagues, oldResult, newResult) {
   const world = career.world;
-  if (!world || !career.club.clubId) return;
+  if (!world || !career.club.clubId) return false;
   const leagueId = clubLeagueId(world, career.club.clubId);
-  if (!leagueId) return;
+  if (!leagueId) return false;
   const table = world.tables[leagueId];
+  if (!table || !table[career.club.clubId]) return false;
+  // Retrouve l'entrée « mine » du résultat dans les scores finaux de
+  // la journée : elle doit suivre la correction, sinon le classement
+  // des buteurs et les scores dévoilés gardent l'ancien score alors
+  // que le tableau a le nouveau. Elle sert aussi de garde idempotente :
+  // réappliquer la même correction (double tap) ne recompte rien.
+  const mineEntries = [];
+  for (const [round, byLeague] of Object.entries(world.resultsByRound || {})) {
+    const entry = ((byLeague || {})[leagueId] || []).find((m) => m.mine);
+    if (entry) mineEntries.push({ round: Number(round), entry,
+      list: byLeague[leagueId] });
+  }
+  const expectedEntry = (result) => {
+    if (!result) return null;
+    const oppId = result.opponentClubId;
+    if (!oppId || oppId === career.club.clubId || !table[oppId]) return null;
+    return result.venue === "exterieur"
+      ? { h: oppId, a: career.club.clubId,
+          hg: result.scoreAgainst, ag: result.scoreFor }
+      : { h: career.club.clubId, a: oppId,
+          hg: result.scoreFor, ag: result.scoreAgainst };
+  };
+  const oldEntry = expectedEntry(oldResult);
+  const wantedRound = oldResult && Number.isInteger(oldResult.round)
+    ? oldResult.round : null;
+  const found = oldEntry ? mineEntries.find(({ round, entry }) =>
+    (wantedRound === null || round === wantedRound) &&
+    entry.h === oldEntry.h && entry.a === oldEntry.a &&
+    entry.hg === oldEntry.hg && entry.ag === oldEntry.ag) : null;
+  if (oldEntry && mineEntries.length && !found) {
+    // L'ancien score n'est plus dans les résultats : correction déjà
+    // appliquée (ou monde reconstruit avec le nouveau score).
+    return false;
+  }
   const apply = (result, sign) => {
     if (!result) return;
     const mine = table[career.club.clubId];
@@ -1181,6 +1222,25 @@ export function adjustWorldUserResult(career, leagues, oldResult, newResult) {
   };
   apply(oldResult, -1);
   apply(newResult, 1);
+  // Scores finaux synchronisés avec le tableau corrigé.
+  const newEntry = expectedEntry(newResult);
+  if (found) {
+    if (newEntry) Object.assign(found.entry, newEntry);
+    else found.list.splice(found.list.indexOf(found.entry), 1);
+    const last = (world.lastResults || {})[leagueId] || [];
+    const lastMine = last.find((m) => m.mine);
+    if (lastMine && found.round === world.round) {
+      if (newEntry) Object.assign(lastMine, newEntry);
+      else last.splice(last.indexOf(lastMine), 1);
+    }
+  }
+  // Un bilan déjà préparé ne reflète plus les classements corrigés :
+  // il sera recalculé à la prochaine ouverture du bilan.
+  if (world.pendingReview &&
+      JSON.stringify(oldResult) !== JSON.stringify(newResult)) {
+    world.pendingReview = null;
+  }
+  return true;
 }
 
 export function maxLeagueRounds(world) {
@@ -1266,7 +1326,8 @@ export function prepareSeasonReview(career, leagues) {
     : null;
   const mySeasonMatches = (career.matches || []).filter((m) =>
     m.played && m.scoreFor != null && m.scoreAgainst != null &&
-    (m.worldSeason === world.season || m.season === world.season));
+    (m.worldSeason === world.season ||
+      (m.worldSeason == null && m.season === world.season)));
   const mySeasonStats = mySeasonMatches.length ? {
     season: world.season,
     played: mySeasonMatches.length,
@@ -1326,8 +1387,12 @@ export function prepareSeasonReview(career, leagues) {
 // régénéré, qualifications européennes selon les classements finaux.
 export function applySeasonReview(career, leagues, promotedOverride = null) {
   const world = career.world;
-  const review = prepareSeasonReview(career, leagues);
-  if (!review) return null;
+  // Garde anti-saut de saison : on ne valide que le bilan préparé de
+  // la saison en cours. Un second appel (double tap, re-rendu) sur le
+  // monde frais de la nouvelle saison ne la termine plus en silence.
+  if (!world || !world.pendingReview ||
+      world.pendingReview.season !== world.season) return null;
+  const review = world.pendingReview;
   const compositions = JSON.parse(JSON.stringify(world.compositions));
   const clubs = clubMap(leagues);
   const movements = [];
@@ -1336,7 +1401,10 @@ export function applySeasonReview(career, leagues, promotedOverride = null) {
     let promoted = pair.promoted;
     const isMyPair = review.myLeagueId === pair.d1 || review.myLeagueId === pair.d2;
     if (isMyPair && Array.isArray(promotedOverride)) {
-      const valid = promotedOverride.filter((id) => pair.candidates.includes(id));
+      // Promus choisis dédupliqués : le même club coché trois fois ne
+      // monte pas trois fois (composition D1 avec doublons avant).
+      const valid = [...new Set(promotedOverride)]
+        .filter((id) => pair.candidates.includes(id));
       if (valid.length === pair.count) promoted = valid;
     }
     compositions[pair.d1] = compositions[pair.d1]

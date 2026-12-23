@@ -164,5 +164,16 @@ export function presseVoteReason(media, row) {
   const favori = media.biaisClubs.includes(row.clubId)
     ? " Et c'est un joueur de son club de cœur, ça compte dans sa rédaction."
     : "";
-  return `${media.nom} (${media.ton}) vote selon sa ligne : ${stats}.${favori}`;
+  // Formulation variée selon le média et le joueur (déterministe) :
+  // plus la même phrase à chaque cérémonie. Le vote, lui, ne change pas.
+  const seed = `${media.id}|${row.name}|${row.goals || 0}|${row.assists || 0}`;
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  const variants = [
+    `${media.nom} (${media.ton}) vote selon sa ligne : ${stats}.${favori}`,
+    `${media.nom} a tranché, fidèle à son ton ${media.ton} : ${stats}.${favori}`,
+    `Dans la rédaction de ${media.nom}, on assume ce choix : ${stats}.${favori}`,
+    `${media.nom} (${media.ton}) met en avant les chiffres qui comptent pour elle : ${stats}.${favori}`,
+  ];
+  return variants[hash % variants.length];
 }

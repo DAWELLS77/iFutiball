@@ -44,6 +44,11 @@ body {
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   min-height: 100dvh;
   -webkit-tap-highlight-color: transparent;
+  /* Aucun débordement horizontal ne doit faire défiler la page de
+     côté sur mobile. « clip » (pas « hidden ») ne crée pas de
+     conteneur de défilement : les barres sticky continuent de
+     fonctionner. */
+  overflow-x: clip;
 }
 a { color: var(--electrique); }
 button { font: inherit; cursor: pointer; }
@@ -77,10 +82,10 @@ button { font: inherit; cursor: pointer; }
   background: rgba(7, 20, 38, .97);
   border-bottom: 1px solid var(--line);
 }
-.brand { display: flex; align-items: center; gap: 9px; text-decoration: none; color: var(--text); min-height: 44px; }
+.brand { display: flex; align-items: center; gap: 9px; text-decoration: none; color: var(--text); min-height: 44px; flex: none; }
 .brand-logo { width: 42px; height: 42px; object-fit: contain; flex: none; }
 /* Nom droit, jamais couche/italique (Dawells, 2026-12-22). */
-.brand-name { font-size: 1.25rem; font-weight: 800; letter-spacing: .2px; font-style: normal; }
+.brand-name { font-size: 1.25rem; font-weight: 800; letter-spacing: .2px; font-style: normal; white-space: nowrap; }
 .brand-name span { color: var(--jaune); }
 .save-indicator { margin-left: auto; font-size: .8rem; color: var(--muted); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Navigation horizontale FM (refonte Dawells 2026-12-22).
@@ -89,13 +94,16 @@ button { font: inherit; cursor: pointer; }
    écran). Desktop : barre centrée, panneau déroulant large.
    Aucun backdrop-filter ni fond fixe : fluidité A15 (v26). */
 .fm-nav {
-  position: sticky; top: 59px; z-index: 29;
+  /* 61px = hauteur réelle de la topbar (8 + 44 + 8 + bordure).
+     À 59px, la topbar recouvrait le haut de la barre de rubriques. */
+  position: sticky; top: 61px; z-index: 29;
   background: rgba(7, 20, 38, .97);
   border-bottom: 1px solid var(--line);
 }
 .fm-nav-bar {
   display: flex; gap: 6px; padding: 8px 10px;
   overflow-x: auto; scrollbar-width: none;
+  overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
 }
 .fm-nav-bar::-webkit-scrollbar { display: none; }
@@ -142,7 +150,12 @@ button { font: inherit; cursor: pointer; }
 .fm-nav-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .fm-nav-item-text strong { font-size: 1rem; }
 .fm-nav-item-text small { color: var(--muted); }
-.fm-nav-item.is-soon { opacity: .72; }
+.fm-nav-item.is-soon { opacity: .72; flex-wrap: wrap; }
+@media (max-width: 520px) {
+  /* Le badge passe sous le libellé au lieu d'écraser le texte en
+     colonne étroite illisible. */
+  .fm-nav-item.is-soon .soon-badge { margin-left: 40px; }
+}
 .fm-nav-item.is-soon strong { color: var(--gris); }
 
 /* Badge + écran « Bientôt disponible » */
@@ -182,6 +195,9 @@ button { font: inherit; cursor: pointer; }
 .dash-quick .btn + .btn { margin-top: 0; }
 
 .app { max-width: 640px; margin: 0 auto; padding: 18px 14px 48px; }
+/* Ancres de sous-catégories : la section visée ne doit pas passer
+   sous la topbar + la barre de rubriques collantes (61 + ~61). */
+.app [id] { scroll-margin-top: 132px; }
 h1 { font-size: 1.6rem; margin: 6px 0 4px; font-weight: 800; letter-spacing: -.01em; }
 h2 { font-size: 1.2rem; margin: 22px 0 10px; font-weight: 800; }
 .lead { color: var(--muted); margin: 0 0 18px; line-height: 1.45; }
@@ -234,6 +250,7 @@ h2 { font-size: 1.2rem; margin: 22px 0 10px; font-weight: 800; }
 /* Boutons : principal jaune texte bleu nuit, secondaire bleu profond */
 .btn {
   display: block; width: 100%; border: 0; border-radius: 14px;
+  overflow-wrap: anywhere;
   padding: 16px; font-size: 1.05rem; font-weight: 800; text-align: center;
   text-decoration: none; min-height: 56px;
   transition: transform .15s var(--ease), filter .15s var(--ease), opacity .15s var(--ease);
@@ -332,6 +349,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--jaune); outline:
 .sheet {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 41;
   max-width: 640px; margin: 0 auto; max-height: 92dvh; overflow: auto;
+  overscroll-behavior: contain;
   background: var(--fond-2); border: 1px solid var(--line); border-bottom: 0;
   border-radius: 22px 22px 0 0; padding: 12px 18px calc(20px + env(safe-area-inset-bottom));
   animation: sheet-in .28s var(--ease) both;
@@ -369,6 +387,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--jaune); outline:
   background: var(--profond); color: var(--blanc); border: 1px solid var(--jaune);
   border-radius: 999px; padding: 12px 20px; font-weight: 700;
   box-shadow: 0 10px 30px rgba(0,0,0,.5); max-width: 92vw; text-align: center;
+  pointer-events: none; /* ne bloque jamais un bouton en bas d'écran */
   animation: toast-in .25s var(--ease) both;
 }
 @keyframes toast-in {

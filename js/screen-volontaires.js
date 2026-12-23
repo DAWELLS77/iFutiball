@@ -20,6 +20,10 @@ import {
 import { playerAvatarHtml, positionChipsHtml } from "./screen-players.js";
 
 const RESULT_CAP = 30;
+// Génération par conteneur : un montage lent (chargement base) ne
+// doit jamais écraser un montage plus récent du même conteneur
+// après un changement rapide de club/scénario.
+const mountGenerations = new WeakMap();
 let eligibleIndex = null;
 let eligibleTotal = 0;
 
@@ -66,6 +70,7 @@ function summaryHtml(state, mod) {
   const line = (label, count, target) =>
     `<span class="vol-line${count >= target ? " ok" : ""}">${label} <strong>${count}</strong></span>`;
   const positionCounts = Object.entries(validation.byPosition)
+    .filter(([pos]) => mod.POSITIONS[pos])
     .sort((a, b) => Number(a[0]) - Number(b[0]))
     .map(([pos, count]) => `${mod.POSITIONS[pos].code} ${count}`).join(" · ");
   return `<div class="vol-summary-head">
@@ -91,7 +96,7 @@ function acceptedHtml(state, mod, canRemove) {
     <div class="vol-accepted-row">
       ${playerAvatarHtml(record, { couleur: "#123b68" }, record.leagueId, 42)}
       <span class="club-info"><strong>${esc(record.name)}</strong>
-      <small>${esc(mod.POSITIONS[record.pos].code)} · ${record.age || "?"} ans · venu de ${esc(record.volunteer?.fromClubName || "")} · ${esc(formatEUR(record.volunteer?.contract?.salaryEUR || 0))}/an · ${esc(volunteerRoleLabel(record.volunteer?.contract?.role))}</small></span>
+      <small>${esc((mod.POSITIONS[record.pos] || {}).code || "?")} · ${record.age || "?"} ans · venu de ${esc(record.volunteer?.fromClubName || "")} · ${esc(formatEUR(record.volunteer?.contract?.salaryEUR || 0))}/an · ${esc(volunteerRoleLabel(record.volunteer?.contract?.role))}</small></span>
       ${canRemove ? `<button class="btn btn-ghost btn-small" type="button" data-vol-remove="${esc(record.key)}">Retirer</button>` : ""}
     </div>`).join("")}</div>`;
 }
@@ -106,12 +111,15 @@ export async function mountVolunteerPicker(container, options) {
   }));
   const canRemove = options.canRemoveAccepted !== false;
   const existingSquadKeys = options.existingSquadKeys || new Set();
-  const filters = { q: "", pos: "", age: "", leagueId: "", clubId: "",
+  const filters = { q: "", pos: "", line: "", age: "", leagueId: "", clubId: "",
     maxValue: "", profile: "" };
+  const generation = (mountGenerations.get(container) || 0) + 1;
+  mountGenerations.set(container, generation);
+  const isCurrent = () => mountGenerations.get(container) === generation;
 
   container.innerHTML = `<section class="card empty">⏳ Chargement des joueurs volontaires éligibles…</section>`;
   const index = await loadEligibleIndex();
-  if (!container.isConnected) return null;
+  if (!container.isConnected || !isCurrent()) return null;
   if (!index) {
     container.innerHTML = `<section class="card empty">La base joueurs n'a pas pu se charger. Vérifie ta connexion puis rouvre cet écran.</section>`;
     return null;
@@ -186,12 +194,20 @@ export async function mountVolunteerPicker(container, options) {
 
   const fillClubs = () => {
     const league = playerLeagues.find((l) => l.id === filters.leagueId);
-    const clubs = league ? league.clubs
-      : playerLeagues.flatMap((l) => l.clubs.map((c) => ({ ...c, leagueNom: l.nom })));
-    $("vol-club").innerHTML = `<option value="">Tous les clubs</option>` +
-      clubs.map((c) => `<option value="${esc(c.id)}">${esc(c.nom)}${c.leagueNom ? ` · ${esc(c.leagueNom)}` : ""}</option>`).join("");
-    if (!clubs.some((c) => c.id === filters.clubId)) filters.clubId = "";
-    $("vol-club").value = filters.clubId;
+    const clubSelect = $("vol-club");
+    if (!league) {
+      // Avant : les 416 clubs de la base dans un seul <select>,
+      // lourd sur A15. On choisit d'abord le championnat.
+      filters.clubId = "";
+      clubSelect.disabled = true;
+      clubSelect.innerHTML = `<option value="">Choisis d'abord un championnat</option>`;
+      return;
+    }
+    clubSelect.disabled = false;
+    clubSelect.innerHTML = `<option value="">Tous les clubs du championnat</option>` +
+      league.clubs.map((c) => `<option value="${esc(c.id)}">${esc(c.nom)}</option>`).join("");
+    if (!league.clubs.some((c) => c.id === filters.clubId)) filters.clubId = "";
+    clubSelect.value = filters.clubId;
   };
 
   const refreshSummary = () => {
@@ -237,6 +253,7 @@ export async function mountVolunteerPicker(container, options) {
         const pos = Number(filters.pos);
         if (p.pos !== pos && !(p.alt || []).includes(pos)) continue;
       }
+      if (filters.line && volunteerLineOf(p.pos) !== filters.line) continue;
       if (filters.age === "u21" && !(p.age <= 21)) continue;
       if (filters.age === "22-24" && !(p.age >= 22 && p.age <= 24)) continue;
       if (filters.age === "25-31" && !(p.age >= 25 && p.age <= 31)) continue;
@@ -265,10 +282,9 @@ export async function mountVolunteerPicker(container, options) {
     return rows;
   };
 
-  const cardHtml = ({ entry, profile }) => {
+  const cardHtml = ({ entry, profile }, validation) => {
     const p = entry.player;
     const status = statusOf(p.key);
-    const validation = validateVolunteerSelection(state.accepted);
     const full = validation.count >= VOLUNTEER_MAX;
     const gkFull = p.pos === 0 && validation.byLine.Gardiens >= 2;
     let action = "";
@@ -305,8 +321,9 @@ export async function mountVolunteerPicker(container, options) {
     const visible = rows.slice(0, RESULT_CAP);
     countEl.textContent = `${rows.length.toLocaleString("fr-FR")} volontaires éligibles avec ces filtres` +
       (rows.length > visible.length ? ` · ${visible.length} affichés, affine la recherche` : "");
+    const validation = validateVolunteerSelection(state.accepted);
     resultsEl.innerHTML = visible.length
-      ? `<section class="card club-list vol-results">${visible.map(cardHtml).join("")}</section>`
+      ? `<section class="card club-list vol-results">${visible.map((row) => cardHtml(row, validation)).join("")}</section>`
       : `<section class="card empty">Aucun volontaire éligible avec ces filtres. Élargis la recherche.</section>`;
     for (const leagueId of new Set(visible.map((r) => r.entry.league.id))) {
       ensurePortraitAtlas(leagueId);
@@ -320,6 +337,14 @@ export async function mountVolunteerPicker(container, options) {
       b.addEventListener("click", () => {
         const record = state.removedAccepted.find((r) => r.key === b.dataset.volRetake);
         if (!record) return;
+        const validation = validateVolunteerSelection(state.accepted);
+        if (state.accepted.some((r) => r.key === record.key) ||
+            validation.count >= VOLUNTEER_MAX ||
+            (record.pos === 0 && validation.byLine.Gardiens >= 2)) {
+          showToast("Impossible de le reprendre : groupe plein, déjà 2 gardiens ou déjà dans le groupe");
+          refreshAll();
+          return;
+        }
         state.removedAccepted = state.removedAccepted.filter((r) => r.key !== record.key);
         state.accepted.push(record);
         showToast(`✅ ${record.name} reprend sa place de volontaire`);
@@ -394,14 +419,28 @@ export async function mountVolunteerPicker(container, options) {
     });
     refreshAdvantage();
     document.getElementById("vol-ask-cancel").addEventListener("click", closeSheet);
+    let askSubmitting = false;
     document.getElementById("vol-ask-form").addEventListener("submit", async (event) => {
       event.preventDefault();
-      if (state.askedKeys.includes(p.key) || statusOf(p.key) !== "available") {
+      if (askSubmitting) return;
+      // askedKeys garde la trace, mais une acceptation effacée par
+      // un changement de club/scénario/manager peut être redemandée
+      // pour le nouveau projet (le bouton l'annonce). Seuls un refus
+      // définitif, une acceptation en cours ou l'effectif bloquent.
+      if (statusOf(p.key) !== "available") {
         showToast("Demande déjà faite à ce joueur : pas de harcèlement");
         closeSheet();
         return;
       }
       const validation = validateVolunteerSelection(state.accepted);
+      if (validation.count >= VOLUNTEER_MAX ||
+          (p.pos === 0 && validation.byLine.Gardiens >= 2)) {
+        showToast(validation.count >= VOLUNTEER_MAX
+          ? "Groupe plein (23/23) : retire un volontaire avant de demander à un autre"
+          : "Déjà 2 gardiens : retire-en un avant de demander à un autre gardien");
+        return;
+      }
+      askSubmitting = true;
       const verdict = evaluateVolunteerRequest({
         entry,
         targetClub: target.club,
@@ -411,7 +450,7 @@ export async function mountVolunteerPicker(container, options) {
         selectedCount: validation.count,
         positionCount: validation.byPosition[p.pos] || 0,
       });
-      state.askedKeys.push(p.key);
+      if (!state.askedKeys.includes(p.key)) state.askedKeys.push(p.key);
       let record = null;
       if (verdict.accepted) {
         record = volunteerSquadRecord(entry, verdict.contract, scenarioId,
@@ -453,7 +492,9 @@ export async function mountVolunteerPicker(container, options) {
   $("vol-q").addEventListener("paste", () => setTimeout(onSearch, 0));
   $("vol-q").addEventListener("change", onSearch);
   $("vol-q").addEventListener("search", onSearch);
-  $("vol-pos").addEventListener("change", (e) => { filters.pos = e.target.value; refreshResults(); });
+  $("vol-pos").addEventListener("change", (e) => {
+    filters.pos = e.target.value; filters.line = ""; refreshResults();
+  });
   $("vol-age").addEventListener("change", (e) => { filters.age = e.target.value; refreshResults(); });
   $("vol-profile").addEventListener("change", (e) => { filters.profile = e.target.value; refreshResults(); });
   $("vol-value").addEventListener("change", (e) => { filters.maxValue = e.target.value; refreshResults(); });
@@ -467,10 +508,12 @@ export async function mountVolunteerPicker(container, options) {
   container.querySelectorAll("[data-vol-quick]").forEach((b) =>
     b.addEventListener("click", () => {
       const quick = b.dataset.volQuick;
-      if (quick === "def") { filters.pos = "2"; }
-      else if (quick === "mid") { filters.pos = "5"; }
-      else if (quick === "att") { filters.pos = "12"; }
-      else filters.pos = quick;
+      // Défense/Milieu/Attaque filtrent la ligne entière, pas un
+      // seul poste (avant : Défense = DC seulement, Attaque = BU).
+      if (quick === "def") { filters.line = "Défense"; filters.pos = ""; }
+      else if (quick === "mid") { filters.line = "Milieu"; filters.pos = ""; }
+      else if (quick === "att") { filters.line = "Attaque"; filters.pos = ""; }
+      else { filters.line = ""; filters.pos = quick; }
       $("vol-pos").value = filters.pos;
       refreshResults();
     }));
@@ -520,8 +563,16 @@ export function openVolunteerRenewalSheet(player, options) {
       <button class="btn btn-ghost" id="vol-renew-cancel" type="button">Plus tard</button>
     </form>`);
   document.getElementById("vol-renew-cancel").addEventListener("click", closeSheet);
+  let renewalSettled = false;
+  const settleOnce = async (fn) => {
+    if (renewalSettled) return;
+    renewalSettled = true;
+    await fn();
+    closeSheet();
+  };
   document.getElementById("vol-renew-form").addEventListener("submit", (event) => {
     event.preventDefault();
+    if (renewalSettled) return;
     const offer = normalizeVolunteerContract({
       salaryEUR: Math.round((Number(document.getElementById("vol-renew-salary").value) || 0) * 1000),
       years: Number(document.getElementById("vol-renew-years").value),
@@ -541,10 +592,8 @@ export function openVolunteerRenewalSheet(player, options) {
       openSheet(`✅ ${player.name} prolonge`, `
         ${verdict.reasons.map((r) => `<p style="margin:6px 0">• ${esc(r)}</p>`).join("")}
         <button class="btn btn-primary" id="vol-renew-ok" type="button">Valider la prolongation</button>`);
-      document.getElementById("vol-renew-ok").addEventListener("click", async () => {
-        await options.onAccept(verdict.contract);
-        closeSheet();
-      });
+      document.getElementById("vol-renew-ok").addEventListener("click", () =>
+        settleOnce(() => options.onAccept(verdict.contract)));
       return;
     }
     if (verdict.outcome === "contre") {
@@ -554,22 +603,18 @@ export function openVolunteerRenewalSheet(player, options) {
           Accepter ${esc(formatEUR(verdict.counterEUR))}/an</button>
         <button class="btn btn-ghost" id="vol-renew-leave" type="button">
           Refuser : il part libre</button>`);
-      document.getElementById("vol-renew-counter").addEventListener("click", async () => {
-        await options.onAccept({ ...verdict.contract, salaryEUR: verdict.counterEUR });
-        closeSheet();
-      });
-      document.getElementById("vol-renew-leave").addEventListener("click", async () => {
-        await options.onDepart("Contre-proposition refusée après la première saison");
-        closeSheet();
-      });
+      document.getElementById("vol-renew-counter").addEventListener("click", () =>
+        settleOnce(() => options.onAccept(
+          { ...verdict.contract, salaryEUR: verdict.counterEUR })));
+      document.getElementById("vol-renew-leave").addEventListener("click", () =>
+        settleOnce(() => options.onDepart(
+          "Contre-proposition refusée après la première saison")));
       return;
     }
     openSheet(`🚪 ${player.name} part libre`, `
       ${verdict.reasons.map((r) => `<p style="margin:6px 0">• ${esc(r)}</p>`).join("")}
       <button class="btn btn-primary" id="vol-renew-depart" type="button">Acter son départ</button>`);
-    document.getElementById("vol-renew-depart").addEventListener("click", async () => {
-      await options.onDepart("Négociation de prolongation refusée");
-      closeSheet();
-    });
+    document.getElementById("vol-renew-depart").addEventListener("click", () =>
+      settleOnce(() => options.onDepart("Négociation de prolongation refusée")));
   });
 }

@@ -1,11 +1,11 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
-import { clubBudgetEUR, playerValueEUR, askingPriceEUR, CLUB_HONOURS, LEAGUES, PLAYER_LEAGUE_IDS, addTarget, app, career, closeSheet, clubAnywhere, confirmSheet, clubSubLabel, currentLeagueOfClub, customPortraits, dataCrestHtml, deleteCustomPortrait, ensureBudget, ensurePlayers, ensurePortraitAtlas, esc, findClub, formatEUR, honoursHtml, inMySquad, initialsFromName, isTarget, moneyHtml, openSheet, playersFilter, playersLoadError, playersModule, portraitAtlases, render, saveCustomPortrait, setPlayersLoadError, setPlayersModule, setSelectedLeagueId, showToast } from "./app.js";
+import { clubBudgetEUR, playerValueEUR, askingPriceEUR, CLUB_HONOURS, LEAGUES, PLAYER_LEAGUE_IDS, addTarget, app, career, closeSheet, clubAnywhere, confirmSheet, clubSubLabel, currentLeagueOfClub, customPortraits, dataCrestHtml, deleteCustomPortrait, ensureBudget, ensurePlayers, ensurePortraitAtlas, esc, findClub, formatEUR, honoursHtml, inMySquad, initialsFromName, isTarget, moneyHtml, openSheet, playersFilter, playersLoadError, playersModule, portraitAtlases, render, safeColor, saveCustomPortrait, setPlayersLoadError, setPlayersModule, setSelectedLeagueId, showToast } from "./app.js";
 
 export function playerAvatarHtml(player, club, leagueId, size) {
   const px = size || 52;
   const custom = customPortraits[player.key];
   if (custom) {
-    return `<img class="player-avatar" src="${custom}" width="${px}" height="${px}" alt="Portrait de ${esc(player.name)}">`;
+    return `<img class="player-avatar" src="${esc(custom)}" width="${px}" height="${px}" alt="Portrait de ${esc(player.name)}">`;
   }
   const atlas = portraitAtlases.get(leagueId);
   if (player.portrait !== null && player.portrait !== undefined && atlas && atlas.ready && atlas.url) {
@@ -19,7 +19,7 @@ export function playerAvatarHtml(player, club, leagueId, size) {
   // data-portrait-* permettent de le poser EN PLACE à l'arrivée de
   // l'atlas (patchPortraitsInPlace), sans re-rendre l'écran —
   // correctif clignotement du 2026-12-22.
-  const style = `background:linear-gradient(150deg, ${club ? club.couleur : "#0066ff"}, #05070d 170%);width:${px}px;height:${px}px`;
+  const style = `background:linear-gradient(150deg, ${safeColor(club && club.couleur)}, #05070d 170%);width:${px}px;height:${px}px`;
   const waiting = player.portrait !== null && player.portrait !== undefined && leagueId;
   const data = waiting
     ? ` data-portrait-league="${esc(leagueId)}" data-portrait-index="${player.portrait}" data-portrait-size="${px}" data-portrait-name="${esc(player.name)}"`
@@ -146,26 +146,44 @@ export function pickCustomPortrait(mod, entry) {
 
 // Recadrage carré centré + redimensionnement 256 px, compression WebP/JPEG.
 export async function processPortraitImage(file) {
-  const bitmap = await createImageBitmap(file).catch(() => null);
+  // Garde-fou mémoire A15 : une photo de 50 Mo décodée en pleine
+  // résolution peut tuer l'onglet. On refuse l'absurde et on demande
+  // au décodeur une version réduite quand il sait le faire.
+  if (file && file.size > 30 * 1024 * 1024) throw new Error("image trop grosse");
+  let bitmap = null;
+  try {
+    bitmap = await createImageBitmap(file,
+      { resizeWidth: 1024, resizeQuality: "high" });
+  } catch (_) {
+    bitmap = await createImageBitmap(file).catch(() => null);
+  }
   let source = bitmap;
+  let objectUrl = null;
   if (!source) {
     source = await new Promise((resolve, reject) => {
       const img = new Image();
+      objectUrl = URL.createObjectURL(file);
       img.onload = () => resolve(img);
       img.onerror = reject;
-      img.src = URL.createObjectURL(file);
+      img.src = objectUrl;
     });
   }
-  const w = source.width, h = source.height;
-  const side = Math.min(w, h);
-  const sx = Math.round((w - side) / 2);
-  const sy = Math.round((h - side * 0.92) / 2); // léger biais vers le haut (visage)
-  const canvas = document.createElement("canvas");
-  canvas.width = 256; canvas.height = 256;
-  const ctx = canvas.getContext("2d");
-  ctx.drawImage(source, sx, Math.max(0, sy), side, side, 0, 0, 256, 256);
-  const webp = canvas.toDataURL("image/webp", 0.85);
-  return webp.startsWith("data:image/webp") ? webp : canvas.toDataURL("image/jpeg", 0.85);
+  try {
+    const w = source.width, h = source.height;
+    if (!w || !h) throw new Error("image illisible");
+    const side = Math.min(w, h);
+    const sx = Math.round((w - side) / 2);
+    const sy = Math.round((h - side * 0.92) / 2); // léger biais vers le haut (visage)
+    const canvas = document.createElement("canvas");
+    canvas.width = 256; canvas.height = 256;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(source, sx, Math.max(0, sy), side, side, 0, 0, 256, 256);
+    const webp = canvas.toDataURL("image/webp", 0.85);
+    return webp.startsWith("data:image/webp") ? webp : canvas.toDataURL("image/jpeg", 0.85);
+  } finally {
+    if (bitmap && bitmap.close) bitmap.close();
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  }
 }
 
 export function playersLoadingHtml(title) {
@@ -293,7 +311,8 @@ export function viewSquad(param) {
       Effectif 2026/27 · ${squad.length} joueurs · poste, sous-postes, âge, dossard<br>
       Budget mercato estimé : ${esc(formatEUR(clubBudgetEUR(club, league)))}</div></div>
     </div>
-    ${honoursHtml(league, club, 40) ? `<section class="card"><h2 style="margin-top:0">🏆 Palmarès${CLUB_HONOURS[club.id] ? ` de ${esc(CLUB_HONOURS[club.id].name || club.nom)}` : ""}</h2>${honoursHtml(league, club, 40)}<p class="club-meta">Championnat, coupe nationale, LDC, Europa et Conférence League. Les trophées gagnés pendant ta carrière s'ajoutent au palmarès réel.</p></section>` : ""}
+    ${(() => { const honours = honoursHtml(league, club, 40);
+      return honours ? `<section class="card"><h2 style="margin-top:0">🏆 Palmarès${CLUB_HONOURS[club.id] ? ` de ${esc(CLUB_HONOURS[club.id].name || club.nom)}` : ""}</h2>${honours}<p class="club-meta">Championnat, coupe nationale, LDC, Europa et Conférence League. Les trophées gagnés pendant ta carrière s'ajoutent au palmarès réel.</p></section>` : ""; })()}
     ${squad.length ? lines.map((line) => {
       const players = squad.filter((pl) => (mod.POSITIONS[pl.pos] || {}).line === line);
       if (!players.length) return "";

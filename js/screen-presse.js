@@ -133,7 +133,7 @@ function decisionHtml(camps) {
     </div>
     <div class="field">
       <label for="decision-free">Ou ta réponse libre</label>
-      <input id="decision-free" type="text" placeholder="Écris ta ligne, avec tes mots">
+      <input id="decision-free" type="text" maxlength="240" placeholder="Écris ta ligne, avec tes mots">
     </div>
     <button class="btn btn-primary" type="button" id="decision-free-send">Envoyer ma réponse</button>
     <button class="btn btn-ghost" type="button" id="decision-postpone">Reporter la décision</button>
@@ -170,7 +170,7 @@ export function viewPresse() {
     ${directionHtml(camps)}
     <h2>🗞️ Le fil presse</h2>
     ${activeRumors.length ? `<p class="club-meta">Rumeur${activeRumors.length > 1 ? "s" : ""} en cours :
-      ${activeRumors.map((r) => `« ${esc(r.titre)} » (${esc(r.mediaNom)}, crédibilité ${mediaCredibility(camps, r.mediaId)}/100)`).join(" · ")}
+      ${activeRumors.slice(0, 3).map((r) => `« ${esc(r.titre)} » (${esc(r.mediaNom)}, crédibilité ${mediaCredibility(camps, r.mediaId)}/100)`).join(" · ")}${activeRumors.length > 3 ? ` · +${activeRumors.length - 3} autre${activeRumors.length > 4 ? "s" : ""}` : ""}
       — la vérité sortira dans quelques matchs.</p>` : ""}
     ${feedHtml(camps)}
     <h2>📣 Les fans sur les réseaux</h2>
@@ -213,8 +213,16 @@ export function viewPresse() {
     </section>`;
 
   const round = career.world ? career.world.round : 0;
+  // Anti-double-clic : dès qu'une action part, tous les boutons de
+  // décision se désactivent (pas de double application ni de
+  // re-rendu en cascade sur A15).
+  const lockDecision = () => {
+    app.querySelectorAll("[data-decision], #decision-free-send, #decision-postpone")
+      .forEach((b) => { b.disabled = true; });
+  };
   app.querySelectorAll("[data-decision]").forEach((btn) =>
     btn.addEventListener("click", async () => {
+      lockDecision();
       const res = applyCampDecision(career, { choiceId: btn.dataset.decision }, round);
       await persist();
       render();
@@ -224,6 +232,7 @@ export function viewPresse() {
   if (freeSend) freeSend.addEventListener("click", async () => {
     const text = document.getElementById("decision-free").value.trim();
     if (!text) { showToast("Écris ta réponse, ou choisis une des trois lignes"); return; }
+    lockDecision();
     const res = applyCampDecision(career, { freeText: text }, round);
     await persist();
     render();
@@ -231,6 +240,7 @@ export function viewPresse() {
   });
   const postpone = document.getElementById("decision-postpone");
   if (postpone) postpone.addEventListener("click", async () => {
+    lockDecision();
     const res = applyCampDecision(career, null, round);
     await persist();
     render();

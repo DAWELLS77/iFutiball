@@ -200,12 +200,13 @@ export async function viewMercato() {
 
     <h2>🎯 Mes cibles (${m.targets.length})</h2>
     ${m.targets.length ? `<section class="card club-list">
-      ${m.targets.map((t) => mercatoRowHtml(mod, t, `
+      ${m.targets.slice(0, 60).map((t) => mercatoRowHtml(mod, t, `
         ${(win.open || (t.source === "collection" && career.squad.length < 23)) ? (t.source === "collection"
           ? `<button class="btn btn-primary btn-small" type="button" data-sign-collection="${esc(t.key)}">${career.scenarioId === "mort" ? "Signer en GP" : "Signer"}</button>`
           : `<button class="btn btn-primary btn-small" type="button" data-negotiate="${esc(t.key)}">Négocier</button>`)
           : `<span class="club-meta">🔒 fenêtre fermée</span>`}
         <button class="btn btn-ghost btn-small" type="button" data-untarget="${esc(t.key)}">Retirer</button>`)).join("")}
+      ${m.targets.length > 60 ? `<p class="club-meta" style="padding:8px 12px">… et ${m.targets.length - 60} cibles plus anciennes (conservées dans ta sauvegarde).</p>` : ""}
     </section>` : `<section class="card empty">Aucune cible préparée. Cherche un joueur ci-dessous${win.open ? "" : " — même fenêtre fermée, tu peux préparer tes cibles"}.</section>`}
 
     <h2>🃏 Puiser dans ta collection</h2>
@@ -251,7 +252,10 @@ export async function viewMercato() {
       position: mercatoFilter.pos === "" ? null : Number(mercatoFilter.pos),
       limit: 30,
     });
-    const visible = entries.filter((e) => e.club.id !== myClub.id && !inMySquad(e.player.key));
+    // Un joueur vendu cette saison n'est pas rachetable tout de suite,
+    // même via la recherche (avant, seul le staff le filtrait).
+    const visible = entries.filter((e) => e.club.id !== myClub.id &&
+      !inMySquad(e.player.key) && !m.unavailableKeys.includes(e.player.key));
     resultsEl.innerHTML = visible.length
       ? `<p class="club-meta">${total.toLocaleString("fr-FR")} joueurs sur le marché · ${visible.length} affichés</p>
          <section class="card club-list">${visible.map((e) => mercatoRowHtml(mod, snapshotOf(e), `
@@ -334,6 +338,10 @@ export async function viewMercato() {
           confidence: evaluateMissions(career).confidence,
           fans: m.fans,
           onAccept: async (contract) => {
+            if (contract.salaryEUR > (m.budgetEUR || 0)) {
+              showToast(`Pas assez d'euros pour ce contrat : il faut ${formatEUR(contract.salaryEUR)}, ton budget est de ${formatEUR(m.budgetEUR || 0)}`);
+              return;
+            }
             m.budgetEUR = (m.budgetEUR || 0) - contract.salaryEUR;
             player.volunteer.contract = contract;
             player.volunteer.salaryEUR = contract.salaryEUR;
@@ -370,6 +378,7 @@ export async function viewMercato() {
       (career.mort && career.mort.departed) || []);
     const available = pool.filter((r) => !inMySquad(r.key));
     const signMort = async (record) => {
+      if (inMySquad(record.key)) return; // double tap : pas de doublon
       const costGP = record.coutGP || 0;
       if (costGP > (m.gpBalance || 0)) {
         showToast(`Pas assez de GP : il faut ${costGP.toLocaleString("fr-FR")} GP`);
@@ -377,7 +386,11 @@ export async function viewMercato() {
       }
       m.gpBalance = (m.gpBalance || 0) - costGP;
       career.squad.push({ ...record, transferListed: false, morale: 62,
-        salaryFree: true, shirtPreferred: null });
+        salaryFree: true, shirtPreferred: null,
+        shirt: record.shirt && !career.squad.some((pl) => pl.shirt === record.shirt)
+          ? record.shirt
+          : suggestedShirt(record,
+              new Set(career.squad.map((pl) => pl.shirt).filter(Boolean))) });
       if (career.mort) {
         career.mort.promises.push({ playerName: record.name,
           promesse: record.promesse || "Salaire gratuit et promesse de prime si les résultats montent",
@@ -412,9 +425,13 @@ export async function viewMercato() {
     loansEl.querySelectorAll("[data-mort-loan]").forEach((b) =>
       b.addEventListener("click", async () => {
         const pl = departed.find((x) => x.key === b.dataset.mortLoan);
-        if (!pl) return;
+        if (!pl || inMySquad(pl.key)) return; // double tap
         career.squad.push({ ...pl, source: "pret-ancien", transferListed: false,
-          loanMatchesLeft: 10, morale: 60 });
+          loanMatchesLeft: 10, morale: 60,
+          shirt: pl.shirt && !career.squad.some((x) => x.shirt === pl.shirt)
+            ? pl.shirt
+            : suggestedShirt(pl,
+                new Set(career.squad.map((x) => x.shirt).filter(Boolean))) });
         if (career.mort) career.mort.loansUsed += 1;
         await persist();
         showToast(`↩️ ${pl.name} revient en prêt pour 10 matchs`);
@@ -424,6 +441,8 @@ export async function viewMercato() {
       let added = 0;
       for (const record of available) {
         if (career.squad.length >= 23) break;
+        if (inMySquad(record.key)) continue; // double tap du bouton
+
         const costGP = record.coutGP || 0;
         if (costGP > (m.gpBalance || 0)) continue;
         m.gpBalance = (m.gpBalance || 0) - costGP;
@@ -453,6 +472,10 @@ export async function viewMercato() {
     b.addEventListener("click", async () => {
       const offer = m.offers.find((o) => o.id === b.dataset.offerAccept);
       if (!offer || offer.status !== "pending") return;
+      if (!currentWindow().open) {
+        showToast("🔒 Fenêtre fermée : vente impossible pour l'instant");
+        return;
+      }
       if (m.protectedPlayerKey === offer.playerKey) {
         showToast("👔 Le propriétaire interdit cette vente !");
         return;
@@ -462,7 +485,15 @@ export async function viewMercato() {
       const wasStar = isStar(player, myClub);
       m.budgetEUR += offer.feeEUR;
       career.squad = career.squad.filter((p) => p.key !== player.key);
-      m.unavailableKeys.push(player.key);
+      // Le vendu sort aussi du vrai 23 (avant, le compteur restait
+      // à 23/23 avec un joueur parti).
+      if (career.vestiaire) {
+        career.vestiaire.vrai23 = (career.vestiaire.vrai23 || [])
+          .filter((key) => key !== player.key);
+      }
+      if (!m.unavailableKeys.includes(player.key)) {
+        m.unavailableKeys.push(player.key);
+      }
       m.transfers.unshift({
         id: `tr-${Date.now()}`, season: career.season, window: win.phase,
         type: "vente", playerName: player.name, fromClub: career.club.name,
@@ -480,7 +511,7 @@ export async function viewMercato() {
   app.querySelectorAll("[data-offer-refuse]").forEach((b) =>
     b.addEventListener("click", async () => {
       const offer = m.offers.find((o) => o.id === b.dataset.offerRefuse);
-      if (!offer) return;
+      if (!offer || offer.status !== "pending") return; // double tap
       offer.status = "refused";
       m.fans = Math.min(100, m.fans + 2);
       await persist();
@@ -529,7 +560,12 @@ export function bindMercatoActions(mod, records) {
     b.dataset.bound = "1";
     b.addEventListener("click", async () => {
       const record = career.mercato.targets.find((t) => t.key === b.dataset.signCollection);
-      if (!record) return;
+      if (!record || inMySquad(record.key)) return; // double tap : pas de GP perdu
+      if (career.scenarioId !== "mort" && !currentWindow().open &&
+          career.squad.length >= 23) {
+        showToast("🔒 Fenêtre fermée : signature collection à la prochaine fenêtre");
+        return;
+      }
       // Étape 10 : dans le parcours de la mort, les joueurs de base de
       // ta collection s'achètent en GP, pas en euros.
       if (career.scenarioId === "mort") {
@@ -557,6 +593,14 @@ export function bindMercatoActions(mod, records) {
 }
 
 export function negotiationSheet(mod, record) {
+  if (career.mercato.unavailableKeys.includes(record.key)) {
+    showToast("Ce joueur a été vendu cette saison : pas de rachat immédiat");
+    return;
+  }
+  if (inMySquad(record.key)) {
+    showToast("Il est déjà dans ton effectif");
+    return;
+  }
   const { club: sellerClub, league: sellerLeague } = recordEntry(record);
   const { club: myClub, league: myLeague } = myClubInfo();
   const m = career.mercato;
@@ -574,6 +618,7 @@ export function negotiationSheet(mod, record) {
   // ne se vident plus à chaque tour (test du 2026-12-22).
   let offerValue = Math.round(Math.min(m.budgetEUR, asking * 0.85) / 100000) / 10;
   let shirtValue = "";
+  let negoBusy = false; // anti double tap envoi / acceptation
   const draw = () => {
     const blocked = nego.blockedWindow === wid ||
       nego.attempts >= MAX_NEGOTIATION_ROUNDS;
@@ -621,8 +666,15 @@ export function negotiationSheet(mod, record) {
     document.getElementById("n-close").addEventListener("click", closeSheet);
     const acceptCounter = document.getElementById("n-accept-counter");
     if (acceptCounter) acceptCounter.addEventListener("click", async () => {
-      const promisedShirt = Number(shirtValue) || null;
+      if (negoBusy) return;
       const fee = nego.counterEUR;
+      if (!fee || inMySquad(record.key)) return;
+      if (fee > m.budgetEUR) {
+        showToast(`Pas assez d'euros : il faut ${formatEUR(fee)}`);
+        return;
+      }
+      negoBusy = true;
+      const promisedShirt = Number(shirtValue) || null;
       nego.counterEUR = null;
       await signPlayer(record, fee, sellerClub.nom, promisedShirt);
       closeSheet();
@@ -640,11 +692,13 @@ export function negotiationSheet(mod, record) {
     if (offerInput) offerInput.addEventListener("input", () => { offerValue = offerInput.value; });
     const send = document.getElementById("n-send");
     if (send) send.addEventListener("click", async () => {
+      if (negoBusy) return;
+      negoBusy = true;
       offerValue = document.getElementById("n-offer").value;
       shirtValue = document.getElementById("n-shirt")?.value || "";
       const offer = Math.round((Number(offerValue) || 0) * 1000000 / 100000) * 100000;
-      if (offer <= 0) { showToast("Entre une offre en millions d'euros"); return; }
-      if (offer > m.budgetEUR) { showToast(`Pas assez d'euros : ton budget est de ${formatEUR(m.budgetEUR)}`); return; }
+      if (offer <= 0) { negoBusy = false; showToast("Entre une offre en millions d'euros"); return; }
+      if (offer > m.budgetEUR) { negoBusy = false; showToast(`Pas assez d'euros : ton budget est de ${formatEUR(m.budgetEUR)}`); return; }
       const promisedShirt = Number(shirtValue) || null;
       const verdict = evaluateOffer({
         offerEUR: offer, player: record, sellerClub, sellerLeague,
@@ -671,6 +725,7 @@ export function negotiationSheet(mod, record) {
       }
       message = verdict.message;
       await persist();
+      negoBusy = false;
       draw();
     });
   };
@@ -701,8 +756,11 @@ export function collectionFormSheet(mod) {
       dans Mon effectif. Signature pendant une fenêtre ouverte : 20 % de sa valeur.</p>
     </form>`);
   document.getElementById("c-cancel").addEventListener("click", closeSheet);
+  let collectionBusy = false;
   document.getElementById("collection-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (collectionBusy) return;
+    collectionBusy = true;
     const name = document.getElementById("c-name").value.trim();
     if (!name) return;
     const alt = document.getElementById("c-alt").value;
@@ -718,6 +776,7 @@ export function collectionFormSheet(mod) {
       source: "collection", transferListed: false,
     };
     if (inMySquad(record.key) || isTarget(record.key)) {
+      collectionBusy = false;
       showToast("Ce joueur est déjà dans ton effectif ou tes cibles");
       return;
     }
@@ -752,8 +811,10 @@ export async function viewMySquad() {
     <p class="lead">${esc(career.club.name)} · effectif complet : ${career.squad.length} joueurs · vrai 23 de match : ${(career.vestiaire.vrai23 || []).length}/23 ·
     Budget mercato : ${moneyHtml(career.mercato.budgetEUR)}<br>
     ${win.open ? "🟢 " + esc(win.label) : "🔒 " + esc(win.label) + " — " + esc(win.detail)}</p>
-    ${career.squad.length ? lines.map((line) => {
-      const players = career.squad.filter((pl) => (mod.POSITIONS[pl.pos] || {}).line === line);
+    ${career.squad.length ? [...lines, "Autres"].map((line) => {
+      const players = line === "Autres"
+        ? career.squad.filter((pl) => !lines.includes((mod.POSITIONS[pl.pos] || {}).line))
+        : career.squad.filter((pl) => (mod.POSITIONS[pl.pos] || {}).line === line);
       if (!players.length) return "";
       return `<h2 class="division-title">${line} <small>(${players.length})</small></h2>
         <section class="card club-list">${players.map((player) => `

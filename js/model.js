@@ -3,10 +3,8 @@
 // Les étapes suivantes (joueurs, effectif, moteur de match) s'ajouteront ici
 // sans casser les sauvegardes : schemaVersion + migrations.
 
-import { defaultMercato, formatEUR } from "./mercato.js";
-import { defaultVestiaire, defaultOwners, findStyleTerrain, findStyleHors, findSubTactic, findSubPhilosophy } from "./vestiaire.js";
+import { defaultMercato, formatEUR, defaultVestiaire, defaultOwners, defaultCamps, ensureCamps, STYLE_TERRAIN_IDS, STYLE_HORS_IDS, SUB_TACTIC_IDS, SUB_PHILOSOPHY_IDS, normalizeStyleId } from "./defaults.js";
 import { findCoach, coachProfile, coachFromProfile } from "./data-coaches.js";
-import { defaultCamps, ensureCamps } from "./camps.js";
 
 export const SCHEMA_VERSION = 6;
 
@@ -271,11 +269,11 @@ export function createCareer({ manager, clubName, color, difficulty, seasonStart
     // vestiaire (préféré, capitaine, tireurs, jalousie, dossards, vrai 23),
     // propriétaires (parcours « L'argent va gagner »), reconstruction mort.
     coachStyle: {
-      terrain: findStyleTerrain(baseTerrain).id,
-      horsTerrain: findStyleHors(baseHors).id,
+      terrain: normalizeStyleId(STYLE_TERRAIN_IDS, baseTerrain),
+      horsTerrain: normalizeStyleId(STYLE_HORS_IDS, baseHors),
       // Couche personnelle du joueur, par-dessus la base du manager.
-      subTactic: findSubTactic(coachStyle && coachStyle.subTactic).id,
-      subPhilosophy: findSubPhilosophy(coachStyle && coachStyle.subPhilosophy).id,
+      subTactic: normalizeStyleId(SUB_TACTIC_IDS, coachStyle && coachStyle.subTactic),
+      subPhilosophy: normalizeStyleId(SUB_PHILOSOPHY_IDS, coachStyle && coachStyle.subPhilosophy),
     },
     contract: contract && typeof contract === "object" ? { ...contract } : null,
     vestiaire: defaultVestiaire(),
@@ -480,7 +478,8 @@ export function archiveAccomplishedMissions(career) {
 // redonne des objectifs adaptés au parcours et à la difficulté.
 export function renewMissions(career) {
   archiveAccomplishedMissions(career);
-  const nextSeason = Math.max(1, ...((career.missions || []).map((m) => m.season || 1))) + 1;
+  const nextSeason = Math.max(career.season || 1,
+    Math.max(1, ...((career.missions || []).map((m) => m.season || 1))) + 1);
   // Nouvelle série = nouveau compteur : on repart des matchs déjà joués.
   if (career.mercato) {
     career.mercato.missionStartPlayed =

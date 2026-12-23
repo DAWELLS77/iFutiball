@@ -1,5 +1,5 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
-import { monthProgressHtml, adjustWorldUserResult, ROUNDS_PER_MONTH, setSelectedLeagueId, LEAGUES, PLAYER_LEAGUE_IDS, app, applyMatchEffects, career, closeSheet, clubAnywhere, clubSubLabel, compLogoHtml, compTitleHtml, confirmSheet, createMatch, crestHtml, currentLeagueOfClub, dataCrestHtml, dossardsReady, effectiveLeague, ensureBudget, ensurePreseason, ensureSquad, ensureWorld, esc, findClub, findLeague, honoursHtml, initialsFromName, internationalClashHtml, leaguesByDivision, leaguesQuery, matchMeta, matchTitle, openSheet, persist, preseasonSummaryHtml, render, searchClubs, seasonMatchesChronological, selectedLeagueId, setLeaguesQuery, setPendingClub, sheetBody, showToast, starsLabel, totalClubs, userResultOf, viewNeedCareer, campsBeforeMatch, myClubInfo, buildLeagueFixtures, cleanUpcomingOrder, moveUpcomingMatch, searchSameLeague, SEASON_TARGET_MATCHES } from "./app.js";
+import { monthProgressHtml, adjustWorldUserResult, ROUNDS_PER_MONTH, setSelectedLeagueId, LEAGUES, PLAYER_LEAGUE_IDS, app, applyMatchEffects, career, closeSheet, clubAnywhere, clubSubLabel, compLogoHtml, compTitleHtml, confirmSheet, createMatch, crestHtml, currentLeagueOfClub, dataCrestHtml, dossardsReady, effectiveLeague, ensureBudget, ensurePreseason, ensureSquad, ensureWorld, esc, findClub, findLeague, honoursHtml, initialsFromName, internationalClashHtml, leaguesByDivision, leaguesQuery, matchMeta, matchTitle, openSheet, persist, playedThisSeason, preseasonSummaryHtml, render, searchClubs, seasonMatchesChronological, selectedLeagueId, setLeaguesQuery, setPendingClub, sheetBody, showToast, starsLabel, totalClubs, userResultOf, viewNeedCareer, campsBeforeMatch, myClubInfo, buildLeagueFixtures, cleanUpcomingOrder, moveUpcomingMatch, searchSameLeague, SEASON_TARGET_MATCHES } from "./app.js";
 
 export function scheduleRowHtml(match, journee, isNext) {
   const home = match.venue !== "exterieur";
@@ -106,10 +106,18 @@ export function generateCalendarSheet() {
     <button class="btn btn-primary" id="gen-confirm" type="button">✅ Ajouter ces ${fixtures.length} matchs</button>
     <button class="btn btn-ghost" id="gen-cancel" type="button">Annuler</button>`);
   document.getElementById("gen-cancel").addEventListener("click", closeSheet);
+  let genBusy = false;
   document.getElementById("gen-confirm").addEventListener("click", async () => {
-    for (const f of fixtures) career.matches.push(createMatch(f));
+    if (genBusy) return; // double tap : pas de calendrier en double
+    genBusy = true;
+    // Re-vérifie au moment de l'ajout : la saison a pu se compléter
+    // entre l'aperçu et la confirmation.
+    const room = Math.max(0, SEASON_TARGET_MATCHES -
+      seasonCalendarMatches().length);
+    const toAdd = fixtures.slice(0, room);
+    for (const f of toAdd) career.matches.push(createMatch(f));
     await persist(); closeSheet(); render();
-    showToast(`⚡ ${fixtures.length} matchs de championnat ajoutés, dans l'ordre ✓`);
+    showToast(`⚡ ${toAdd.length} matchs de championnat ajoutés, dans l'ordre ✓`);
   });
 }
 
@@ -119,8 +127,10 @@ export function viewCalendar() {
   ensureWorld();
   if (ensurePreseason()) persist();
   // Chronologique, comme le Schedule d'eFootball : journées jouées
-  // puis à venir, uniquement les matchs de son équipe.
-  const chrono = [...career.matches].sort((a, b) =>
+  // puis à venir, uniquement les matchs de son équipe ET de la saison
+  // en cours (avant, toutes les saisons passées s'affichaient aussi,
+  // modifiables, et la liste grossissait sans fin sur l'A15).
+  const chrono = seasonCalendarMatches().sort((a, b) =>
     String(a.date || "9999").localeCompare(String(b.date || "9999")) ||
     (Number.parseInt(a.matchday, 10) || 999) -
       (Number.parseInt(b.matchday, 10) || 999));
@@ -194,7 +204,12 @@ export function viewCalendar() {
       });
     }
     card.querySelector('[data-act="edit"]').addEventListener("click", () => matchFormSheet(match));
-    card.querySelector('[data-act="delete"]').addEventListener("click", () => confirmSheet(
+    card.querySelector('[data-act="delete"]').addEventListener("click", () => {
+      if (match.played && career.world && career.world.pendingReview) {
+        showToast("🏁 Bilan de saison déjà préparé : les résultats de la saison sont figés");
+        return;
+      }
+      confirmSheet(
       "Supprimer ce match ?",
       `${matchTitle(match).replace(/<[^>]+>/g, "")} sera retiré de ton calendrier.`,
       async () => {
@@ -203,12 +218,13 @@ export function viewCalendar() {
           adjustWorldUserResult(career, LEAGUES, {
             opponentClubId: match.worldOpponentClubId, venue: match.worldVenue,
             scoreFor: match.worldScoreFor, scoreAgainst: match.worldScoreAgainst,
+            round: match.worldRound,
           }, null);
         }
         career.matches = career.matches.filter((m) => m.id !== match.id);
         await persist(); closeSheet(); render(); showToast("Match supprimé");
-      }
-    ));
+      });
+    });
   });
 }
 
@@ -314,8 +330,20 @@ export function matchFormSheet(existing, preset) {
   // Liste de son championnat affichée d'emblée : un tap suffit.
   if (searchScope === "championnat" && !existing) renderOpponentResults();
   document.getElementById("m-cancel").addEventListener("click", closeSheet);
+  let matchFormBusy = false;
   document.getElementById("match-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (matchFormBusy) return;
+    if (opponentClubId && opponentClubId === career.club.clubId) {
+      showToast("Tu ne peux pas jouer contre ton propre club");
+      return;
+    }
+    if (existing && existing.played && career.world &&
+        career.world.pendingReview) {
+      showToast("🏁 Bilan de saison déjà préparé : les résultats de la saison sont figés");
+      return;
+    }
+    matchFormBusy = true;
     const values = {
       opponent: document.getElementById("m-opponent").value,
       venue,
@@ -386,14 +414,35 @@ export function resultSheet(match) {
       document.getElementById("score-against").textContent = scoreAgainst;
     }));
   document.getElementById("r-cancel").addEventListener("click", closeSheet);
+  let resultBusy = false; // anti double tap validation
   document.getElementById("r-save").addEventListener("click", async () => {
+    if (resultBusy) return;
+    resultBusy = true;
+    const unlock = () => { resultBusy = false; };
     // Étape 10 : pas de match avant le vrai 23 et ses dossards,
     // et plus de match après un licenciement.
     if (!match.played && career.fired) {
+      unlock();
       showToast("🚪 Tu as été licencié : cherche un nouveau club dans le Vestiaire.");
       return;
     }
+    if (match.played && career.world && career.world.pendingReview) {
+      unlock();
+      showToast("🏁 Bilan de saison déjà préparé : les résultats de la saison sont figés");
+      return;
+    }
+    // Saison de 20 matchs : au-delà, direction le bilan. Avant, un
+    // 21e résultat redévoilait les scores de la journée 20 et
+    // relançait la cérémonie du mois.
+    if (!match.played && playedThisSeason() >= SEASON_TARGET_MATCHES) {
+      unlock();
+      closeSheet();
+      showToast("🏁 Saison de 20 matchs terminée : direction le bilan de saison");
+      location.hash = "#/bilan-saison";
+      return;
+    }
     if (!match.played && !dossardsReady()) {
+      unlock();
       closeSheet();
       showToast("👕 Donne d'abord ton vrai 23 et ses dossards dans le Vestiaire.");
       location.hash = "#/vestiaire";
@@ -403,6 +452,7 @@ export function resultSheet(match) {
     const oldResult = wasApplied ? {
       opponentClubId: match.worldOpponentClubId, venue: match.worldVenue,
       scoreFor: match.worldScoreFor, scoreAgainst: match.worldScoreAgainst,
+      round: match.worldRound,
     } : null;
     match.played = true;
     match.scoreFor = scoreFor;
@@ -411,7 +461,14 @@ export function resultSheet(match) {
     match.opponentScorers = document.getElementById("r-opp-scorers").value.trim();
     await ensureSquad();
     ensureWorld();
-    if (wasApplied && (oldResult.scoreFor !== scoreFor || oldResult.scoreAgainst !== scoreAgainst)) {
+    // Correction d'un score déjà intégré : ensureWorld a pu reconstruire
+    // le monde avec le NOUVEAU score (détection d'écart dans app.js) et
+    // mettre worldScore à jour. Dans ce cas, ajuster encore compterait
+    // l'écart deux fois dans le classement. On n'ajuste que si le monde
+    // porte encore l'ancien score.
+    if (wasApplied && (oldResult.scoreFor !== scoreFor || oldResult.scoreAgainst !== scoreAgainst) &&
+        (match.worldScoreFor !== scoreFor ||
+         match.worldScoreAgainst !== scoreAgainst)) {
       adjustWorldUserResult(career, LEAGUES, oldResult, userResultOf(match));
       match.worldScoreFor = scoreFor;
       match.worldScoreAgainst = scoreAgainst;
@@ -430,11 +487,19 @@ export function resultSheet(match) {
   });
   const unplay = document.getElementById("r-unplay");
   if (unplay) unplay.addEventListener("click", async () => {
+    if (resultBusy) return;
+    resultBusy = true;
+    if (career.world && career.world.pendingReview) {
+      resultBusy = false;
+      showToast("🏁 Bilan de saison déjà préparé : les résultats de la saison sont figés");
+      return;
+    }
     if (match.worldApplied && match.worldSeason === career.season) {
       ensureWorld();
       adjustWorldUserResult(career, LEAGUES, {
         opponentClubId: match.worldOpponentClubId, venue: match.worldVenue,
         scoreFor: match.worldScoreFor, scoreAgainst: match.worldScoreAgainst,
+        round: match.worldRound,
       }, null);
       match.worldApplied = false;
     }

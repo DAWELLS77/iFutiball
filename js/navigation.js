@@ -27,8 +27,8 @@ export const NAV_SECTIONS = [
       { label: "Entraîneurs", icon: "🧠", route: "entraineurs", desc: "Les coachs du jeu, par parcours" },
       { label: "Mon manager personnalisé", icon: "⭐", route: "manager-personnalise", desc: "Créer un manager verrouillé, avec portrait local" },
       { label: "Vestiaire", icon: "🗳️", route: "vestiaire", desc: "Jalousie, votes, identité d'entraîneur" },
-      { label: "Capitaine, préféré & tireurs", icon: "©️", route: "vestiaire", desc: "Tes choix dans le vestiaire" },
-      { label: "Numéros de maillot", icon: "👕", route: "vestiaire", desc: "Dossards et vrai 23" },
+      { label: "Capitaine, préféré & tireurs", icon: "©️", route: "vestiaire", param: "role-captain", desc: "Tes choix dans le vestiaire" },
+      { label: "Numéros de maillot", icon: "👕", route: "vestiaire", param: "dossards-list", desc: "Dossards et vrai 23" },
       { label: "Tactiques & stratégies", icon: "♟️", soon: true, desc: "Ton plan de jeu, formation par formation" },
       { label: "Centre de formation", icon: "🌱", soon: true, desc: "Tes jeunes, de la formation à l'équipe première" },
     ],
@@ -143,5 +143,8 @@ export function navSectionForRoute(route, param) {
 }
 
 export function navItemHref(item) {
+  // Un item « bientôt disponible » n'a pas de route : ne jamais
+  // produire « #/undefined » si un rendu l'utilise comme lien.
+  if (!item || !item.route) return "#/accueil";
   return `#/${item.route}${item.param ? `?${item.param}` : ""}`;
 }

@@ -1,3 +1,5 @@
+import { formatEUR, defaultMercato } from "./defaults.js";
+export { formatEUR, defaultMercato };
 // iFutiball — mercato (étape 7, demande de Dawells : « un vrais système
 // de transfert », fenêtres mi-saison et fin de saison, acheter avec des
 // euros, comme un vrai directeur sportif, staff qui dit quel poste renforcer,
@@ -22,22 +24,6 @@ const DIFFICULTY_BUDGET_FACTOR = { Amateur: 1.15, Pro: 1, "Légende": 0.85 };
 
 function roundEUR(n, step = 100000) {
   return Math.max(step, Math.round(n / step) * step);
-}
-
-export function formatEUR(n) {
-  const v = Number(n) || 0;
-  const sign = v < 0 ? "-" : "";
-  const abs = Math.abs(v);
-  if (abs >= 1000000) {
-    const m = abs / 1000000;
-    // Montant exact à 0,1 M€ près, même au-delà de 100 M€ : une
-    // contre-proposition de 166,6 M€ ne doit jamais s'afficher
-    // « 167 M€ » (test mercato du 2026-12-22).
-    const text = m.toFixed(1).replace(".", ",").replace(/,0$/, "");
-    return `${sign}${text} M€`;
-  }
-  if (abs >= 1000) return `${sign}${Math.round(abs / 1000)} k€`;
-  return `${sign}${Math.round(abs)} €`;
 }
 
 // Budget mercato de référence d'un club : dérivé de sa force estimée
@@ -65,8 +51,11 @@ export function startingBudgetEUR(club, league, pathId, difficulty, scenarioFact
 // Enveloppe de nouvelle saison : 60 % du budget de référence du club,
 // bonifiée si la direction est contente (confiance > 50).
 export function seasonEnvelopeEUR(club, league, confidence, scenarioFactor = 1) {
-  const base = clubBudgetEUR(club, league) * 0.6 * (scenarioFactor || 1);
-  const bonus = 1 + Math.max(0, (confidence || 50) - 50) / 200; // +25 % max
+  const factor = Number.isFinite(scenarioFactor) && scenarioFactor > 0
+    ? scenarioFactor : 1;
+  const base = clubBudgetEUR(club, league) * 0.6 * factor;
+  const conf = Math.max(0, Math.min(100, confidence ?? 50));
+  const bonus = 1 + Math.max(0, conf - 50) / 200; // +25 % max, jamais plus
   return roundEUR(base * bonus, 500000);
 }
 
@@ -76,7 +65,7 @@ export function seasonEnvelopeEUR(club, league, confidence, scenarioFactor = 1) 
 const POSITION_FACTOR = [0.7, 0.95, 0.9, 0.95, 1.0, 1.05, 1.25, 1.1, 1.1, 1.3, 1.3, 1.35, 1.5];
 
 function ageFactor(age) {
-  if (!age) return 0.85;
+  if (!age || age < 15 || age > 60) return 0.85; // âge inconnu ou aberrant
   // Courbe continue, année par année : deux stars de 24 et 25 ans ne
   // valent plus exactement pareil (test du 2026-12-22 : Doku,
   // Rodrygo et Kvaratskhelia tous à 141 M€).
@@ -119,7 +108,9 @@ export function playerValueEUR(player, club, league) {
   value *= shirtFactor(player.shirt);
   // Polyvalence : chaque sous-poste compte, mais un sous-poste de
   // buteur ou de meneur vaut plus qu'un dépannage latéral.
-  const altBonus = (player.alt || []).slice(0, 3).reduce((sum, pos) =>
+  const altBonus = (player.alt || [])
+    .filter((pos) => Number.isInteger(pos) && pos >= 0 && pos <= 12)
+    .slice(0, 3).reduce((sum, pos) =>
     sum + (pos === 12 ? 0.07 : pos === 6 || pos === 11 ? 0.06
       : pos >= 9 ? 0.05 : 0.035), 0);
   value *= 1 + altBonus;
@@ -236,6 +227,13 @@ export function evaluateOffer({ offerEUR, player, sellerClub, sellerLeague,
       message: `${sellerClub.nom} en a assez des allers-retours : négociations rompues pour cette fenêtre.` };
   }
   const ratio = offerEUR / asking;
+  // Payer le prix demandé (ou plus) conclut toujours : avant, une
+  // star pouvait « refuser » 101 % du prix demandé en contre-proposant
+  // le prix demandé, moins que l'offre reçue (incohérent).
+  if (ratio >= 1) {
+    return { outcome: "accepte", askingEUR: asking,
+      message: `${sellerClub.nom} accepte ton offre de ${formatEUR(offerEUR)} pour ${player.name} : le prix demandé est atteint !` };
+  }
   // Le vendeur a déjà contre-proposé ce montant : l'atteindre, c'est
   // conclure. Il ne peut pas déplacer les poteaux ensuite.
   if (previousCounterEUR && offerEUR >= previousCounterEUR - 200000) {
@@ -347,9 +345,11 @@ export function directionPriority(missionsEvaluation) {
 export function affordableStaffTargets(entries, { budgetEUR, myClubId,
   inSquadKeys = new Set(), unavailableKeys = [], limit = 3 } = {}) {
   const seen = new Set();
+  const unavailable = unavailableKeys instanceof Set
+    ? unavailableKeys : new Set(unavailableKeys || []);
   return (entries || [])
     .filter((e) => e.club.id !== myClubId && !inSquadKeys.has(e.player.key) &&
-      !unavailableKeys.includes(e.player.key) && !seen.has(e.player.key) &&
+      !unavailable.has(e.player.key) && !seen.has(e.player.key) &&
       seen.add(e.player.key))
     .map((e) => ({ e, asking: askingPriceEUR(e.player, e.club, e.league) }))
     .filter((x) => x.asking <= budgetEUR)
@@ -367,8 +367,11 @@ export function generateIncomingOffers({ squad, myClub, myLeague, allClubs,
   positions, seed, maxOffers = 3 }) {
   if (!squad || !squad.length) return [];
   const rng = seededRng(seed);
-  const listed = squad.filter((p) => p.transferListed);
-  const pool = [...listed, ...squad.filter((p) => !p.transferListed)];
+  // Un effectif corrompu avec un joueur en double ne génère pas deux
+  // offres pour le même joueur.
+  const uniqueSquad = [...new Map(squad.map((p) => [p.key, p])).values()];
+  const listed = uniqueSquad.filter((p) => p.transferListed);
+  const pool = [...listed, ...uniqueSquad.filter((p) => !p.transferListed)];
   // Mélange déterministe, joueurs listés d'abord.
   for (let i = pool.length - 1; i > listed.length; i--) {
     const j = listed.length + Math.floor(rng() * (i - listed.length + 1));
@@ -414,7 +417,8 @@ export function generateIncomingOffers({ squad, myClub, myLeague, allClubs,
 // Chaque choix a des conséquences : euros, humeur des fans, confiance de
 // la direction, poste cible imposé par le propriétaire…
 export function generateEvents({ seed, phase, squad, myClub, positions,
-  staffNeeds = [], count = 2, budgetEUR = 20000000, scenarioId = "normal" }) {
+  staffNeeds = [], count = 2, budgetEUR: budgetInput = 20000000, scenarioId = "normal" }) {
+  const budgetEUR = Math.max(0, budgetInput || 0);
   const rng = seededRng(seed);
   const star = (squad || []).find((p) => p.shirt && p.shirt <= 11) || (squad || [])[0];
   const needPos = staffNeeds.length ? staffNeeds[0].pos : 12;
@@ -552,7 +556,15 @@ export function generateEvents({ seed, phase, squad, myClub, positions,
 export function applyEventChoice(mercato, event, choiceId, career = null) {
   const choice = (event.choices || []).find((c) => c.id === choiceId);
   if (!choice) return "";
+  // Idempotent : un double tap (ou un re-rendu) ne réapplique jamais
+  // les effets d'un événement déjà résolu.
+  if (event.status === "resolved") return "";
   const fx = choice.effects || {};
+  // Une prime qu'on ne peut pas payer ne s'obtient pas gratuitement :
+  // l'événement reste en attente, aucun effet n'est appliqué.
+  if (fx.eur && fx.eur < 0 && (mercato.budgetEUR || 0) < -fx.eur) {
+    return `Pas assez d'euros : il faut ${formatEUR(-fx.eur)}, ton budget est de ${formatEUR(mercato.budgetEUR || 0)}.`;
+  }
   const parts = [];
   if (fx.eur) {
     mercato.budgetEUR = Math.max(0, (mercato.budgetEUR || 0) + fx.eur);
@@ -590,27 +602,3 @@ export function applyEventChoice(mercato, event, choiceId, career = null) {
 // État mercato par défaut d'une carrière (migration douce : les
 // carrières d'avant l'étape 7 reçoivent cet état, budget attribué par
 // app.js selon le club).
-export function defaultMercato() {
-  return {
-    budgetEUR: null,        // null = pas encore attribué (selon le club)
-    fans: 55,               // humeur des fans, 0-100
-    confidenceDelta: 0,     // bonus/malus de confiance (événements)
-    seasonStartPlayed: 0,   // matchs joués au début de la saison mercato
-    squadInitialized: false,
-    targets: [],            // cibles préparées (snapshots joueurs)
-    transfers: [],          // historique des transferts
-    offers: [],             // offres reçues de clubs IA
-    events: [],             // scénarios propriétaire/fans
-    negotiations: {},       // playerKey -> { attempts, blockedWindow }
-    generatedWindows: [],   // fenêtres pour lesquelles offres/événements générés
-    unavailableKeys: [],    // joueurs vendus cette saison (pas de rachat immédiat)
-    ownerTargetPos: null,
-    fanPromisePos: null,
-    protectedPlayerKey: null,
-    // Étape 10 : GP de collection (joueurs de base du parcours de la
-    // mort) et billetterie cumulée. Les GP restent la monnaie de la
-    // collection eFootball ; les transferts du club sont en euros.
-    gpBalance: 150000,
-    gateTotalEUR: 0,
-  };
-}

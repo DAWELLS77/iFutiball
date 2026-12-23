@@ -332,7 +332,7 @@ export async function viewAnnualAwards() {
       .map((category) => categoryHtml(category, true)).join("")}
     ${revealed < total ? categoryHtml(nextCategory, false) : ""}
     ${history.length ? `<h2>🏛️ Palmarès des cérémonies passées</h2>
-    <section class="card">${history.map((a) => `
+    <section class="card">${history.slice(0, 12).map((a) => `
       <p style="margin:8px 0"><strong>Saison ${esc(seasonLabel({ ...career, season: a.season }))}</strong><br>
       <small class="club-meta">${a.categories
         .filter((c) => c.winner)

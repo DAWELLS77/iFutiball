@@ -165,7 +165,7 @@ export function viewPalmares() {
           `<p class="palmares-line">${m.type === "promotion" ? "⬆️" : "⬇️"} <strong>${m.type === "promotion" ? "Montée" : "Descente"} — ${esc(m.label)}</strong><br>
            <small class="club-meta">${esc(m.clubName)} : ${esc(m.fromLeagueName)} → ${esc(m.toLeagueName)}</small></p>`).join("")}` : ""}
       <h3>🏟️ Clubs dirigés</h3>
-      ${p.clubs.map((club) => `
+      ${p.clubs.slice(0, LIMIT).map((club) => `
         <div class="palmares-season">
           ${crestFor(club.clubId, club.clubName, 36)}
           <div><strong>${esc(club.clubName)}</strong>${club.current ? " · club actuel" : ""}

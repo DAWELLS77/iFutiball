@@ -74,6 +74,28 @@ function defaultDraft() {
   };
 }
 
+// Pré-remplissage brouillon depuis un manager : parcours, club
+// actuel s'il est connu, contrat à recalculer, volontaires effacés
+// (ils avaient accepté pour l'ancien projet/manager). Utilisé après
+// effacement d'un manager créé et en défense si le brouillon pointe
+// sur un manager disparu.
+function applyCoachPrefillToDraft(draft, coach) {
+  draft.coachId = coach.id;
+  draft.pathId = coach.parcours[0];
+  const current = coachCurrentClub(coach, LEAGUES);
+  if (current) {
+    draft.mode = "efootball";
+    draft.leagueId = current.league.id;
+    draft.clubId = current.club.id;
+  }
+  draft.contractTouched = false;
+  if (draft.volunteers) {
+    draft.volunteers.accepted = [];
+    draft.volunteers.removedAccepted = [];
+  }
+  draft.volunteerSignature = "";
+}
+
 let customManagerDraft = null;
 function defaultCustomManagerDraft() {
   return {
@@ -231,6 +253,14 @@ export function openCustomManagerSheet(onCreated) {
     $("cm-hors-info").textContent = `${h.desc} Effet : ${h.effet}`;
   };
   fillClubs(); fillStyleInfo();
+  const syncStyle2 = () => {
+    if ($("cm-style2").value && $("cm-style2").value === $("cm-style1").value) {
+      $("cm-style2").value = "";
+      showToast("Style secondaire retiré : c'est déjà ton style principal");
+    }
+  };
+  $("cm-style1").addEventListener("change", syncStyle2);
+  $("cm-style2").addEventListener("change", syncStyle2);
   $("cm-league").addEventListener("change", () => { read(); draft.currentClubId = ""; fillClubs(); });
   $("cm-club").addEventListener("change", read);
   $("cm-terrain").addEventListener("change", () => { read(); fillStyleInfo(); });
@@ -330,6 +360,10 @@ export function viewCustomManager() {
         `${coach.nom} sera retiré de ta liste de managers choisissables. Une carrière en cours qui l'incarne gardera son identité verrouillée. Cette action est définitive.`,
         async () => {
           if (await deleteCustomManager(coach.id)) {
+            if (createDraft && createDraft.coachId === coach.id) {
+              applyCoachPrefillToDraft(createDraft,
+                findCoach("guardiola") || COACHES[0]);
+            }
             closeSheet(); render(); showToast(`${coach.nom} effacé`);
           } else showToast("Effacement impossible sur cet appareil");
         }, "Oui, effacer ce manager");
@@ -364,11 +398,28 @@ export function viewCreate() {
       draft.volunteers.accepted = [];
       draft.volunteers.removedAccepted = [];
     }
+    draft.volunteerSignature = "";
   }
   if (!draft.volunteers) {
     draft.volunteers = { accepted: [], removedAccepted: [], askedKeys: [], refused: [] };
   }
   if (!draft.teamMode) draft.teamMode = "authentique";
+  // Défense brouillon : manager effacé depuis un autre écran,
+  // saison hors options affichées, scénario/mode inconnus. Sans ça,
+  // l'écran affiche un manager/une saison et en soumet un autre.
+  if (!findCoach(draft.coachId)) {
+    applyCoachPrefillToDraft(draft, findCoach("guardiola") || COACHES[0]);
+  }
+  if (!SCENARIOS.some((sc) => sc.id === draft.scenarioId)) draft.scenarioId = "normal";
+  if (!["efootball", "libre"].includes(draft.mode)) draft.mode = "efootball";
+  const currentYear = new Date().getFullYear();
+  if (![currentYear - 1, currentYear, currentYear + 1].includes(draft.season)) {
+    draft.season = currentYear;
+  }
+  if (!findLeague(draft.leagueId)) {
+    draft.leagueId = LEAGUES[0].id;
+    draft.clubId = null;
+  }
   const year = new Date().getFullYear();
   const mappedLeagueIds = [...new Set(allCoaches()
     .map((coach) => coachCurrentClub(coach, LEAGUES))
@@ -522,11 +573,11 @@ export function viewCreate() {
         <p class="hint" style="margin-top:0">Plus le club est prestigieux, plus les exigences et objectifs sont grands et les négociations dures.
         Ta réputation de manager compte aussi. La carrière commence seulement si un club te donne un contrat.</p>
         <label for="f-salaire">Salaire annuel demandé (millions d'euros)</label>
-        <input id="f-salaire" type="number" inputmode="decimal" min="0" step="0.1">
+        <input id="f-salaire" type="number" inputmode="decimal" min="0" step="0.01">
         <label for="f-annees" style="margin-top:10px">Années de contrat</label>
         <input id="f-annees" type="number" inputmode="numeric" min="1" max="6" step="1">
         <label for="f-budget-garanti" style="margin-top:10px">Budget mercato garanti minimum (millions d'euros)</label>
-        <input id="f-budget-garanti" type="number" inputmode="decimal" min="0" step="1">
+        <input id="f-budget-garanti" type="number" inputmode="decimal" min="0" step="0.1">
         <label for="f-pouvoir" style="margin-top:10px">Pouvoir sur les transferts</label>
         <select id="f-pouvoir">
           <option value="total">Total : je décide de tout</option>
@@ -534,7 +585,7 @@ export function viewCreate() {
           <option value="direction">La direction décide, je coache</option>
         </select>
         <label for="f-clause" style="margin-top:10px">Clause de départ (millions d'euros)</label>
-        <input id="f-clause" type="number" inputmode="decimal" min="0" step="1">
+        <input id="f-clause" type="number" inputmode="decimal" min="0" step="0.1">
         <div class="hint" id="f-contract-info"></div>
         <button class="btn btn-ghost btn-small" id="f-contract-reasonable" type="button">Exigences raisonnables pour ce club et ce manager</button>
       </fieldset>
@@ -554,7 +605,7 @@ export function viewCreate() {
         <div id="f-preview"></div>
         <div><strong id="f-preview-name">Ton club</strong><div class="club-meta" id="f-preview-meta">Aperçu de l'écusson</div></div>
       </div>
-      <button class="btn btn-primary" type="submit">📝 Proposer mon contrat au club</button>
+      <button class="btn btn-primary" id="f-submit" type="submit">📝 Proposer mon contrat au club</button>
     </form>`;
 
   const $ = (id) => document.getElementById(id);
@@ -602,7 +653,7 @@ export function viewCreate() {
       `${coach.nom} sera retiré de ta liste de managers choisissables. Cette action est définitive.`,
       async () => {
         if (await deleteCustomManager(coach.id)) {
-          draft.coachId = "guardiola";
+          applyCoachPrefillToDraft(draft, findCoach("guardiola") || COACHES[0]);
           closeSheet(); render(); showToast(`${coach.nom} effacé`);
         } else showToast("Effacement impossible sur cet appareil");
       }, "Oui, effacer ce manager"));
@@ -735,6 +786,7 @@ export function viewCreate() {
       draft.volunteers.removedAccepted = [];
     }
     draft.volunteers.accepted = [];
+    draft.volunteerSignature = "";
     volunteerPickerKey = "";
     if (had && reason) showToast(reason);
   };
@@ -796,6 +848,10 @@ export function viewCreate() {
         const target = contractClubLeague();
         return { club: target.club, league: target.league };
       },
+      onChange: (state) => {
+        draft.volunteerSignature = state.accepted.length
+          ? volunteerSignature() : "";
+      },
     });
   }
 
@@ -808,13 +864,26 @@ export function viewCreate() {
              league: { id: null, nom: "Club libre", division: 1 }, clubId: null };
   };
 
+  // Signature du projet pour lequel les volontaires ont accepté :
+  // scénario + manager + club (id ou nom libre). Tout changement
+  // de signature invalide les acceptations.
+  const volunteerSignature = () => [
+    draft.scenarioId, draft.coachId, draft.mode,
+    draft.mode === "efootball"
+      ? `${draft.leagueId}|${draft.clubId || ""}`
+      : draft.clubName.trim().toLowerCase(),
+  ].join("|");
+
   const writeContractInputs = () => {
     if (!draft.contract) return;
-    $("f-salaire").value = Math.round(draft.contract.salaireEUR / 100000) / 10;
+    // Précision exacte des défauts (salaire 10 k€, budget/clause
+    // 100 k€) : avant, 60 k€ de salaire mort s'affichaient 0,1 M€
+    // et repartaient à 100 k€ à la soumission sans y toucher.
+    $("f-salaire").value = Math.round(draft.contract.salaireEUR / 10000) / 100;
     $("f-annees").value = draft.contract.annees;
-    $("f-budget-garanti").value = Math.round(draft.contract.budgetGarantiEUR / 1000000);
+    $("f-budget-garanti").value = Math.round(draft.contract.budgetGarantiEUR / 100000) / 10;
     $("f-pouvoir").value = draft.contract.pouvoirTransferts;
-    $("f-clause").value = Math.round(draft.contract.clauseDepartEUR / 1000000);
+    $("f-clause").value = Math.round(draft.contract.clauseDepartEUR / 100000) / 10;
   };
 
   const fillContract = (force = false) => {
@@ -835,7 +904,17 @@ export function viewCreate() {
   const selectCoach = (coachId) => {
     const coach = findCoach(coachId);
     if (!coach) return;
+    const coachChanged = draft.coachId !== coach.id;
+    // Re-cliquer le manager déjà sélectionné ne doit pas écraser
+    // le parcours/club choisis depuis.
+    if (!coachChanged) return;
     draft.coachId = coach.id;
+    if (coachChanged) {
+      // Même club, autre manager = autre projet pour les
+      // volontaires, et autre réputation pour le contrat.
+      resetVolunteerAccepted("Manager changé : les volontaires avaient accepté pour l'ancien projet, il faut redemander aux autres");
+      draft.contractTouched = false;
+    }
     // Parcours pré-rempli après le choix du manager, puis libre.
     draft.pathId = coach.parcours[0];
     $("f-path").value = draft.pathId;
@@ -850,7 +929,7 @@ export function viewCreate() {
         x.setAttribute("aria-pressed", String(x.dataset.mode === draft.mode)));
       $("panel-efootball").hidden = false;
       $("panel-libre").hidden = true;
-      if (clubChanged) {
+      if (clubChanged && !coachChanged) {
         resetVolunteerAccepted("Club changé : les volontaires avaient accepté pour l'ancien projet, il faut redemander aux autres");
       }
       fillClubs();
@@ -880,9 +959,11 @@ export function viewCreate() {
       $("f-filter-path").value = ""; $("f-filter-style").value = ""; $("f-filter-league").value = "";
       selectCoach(manager.id);
     }));
+  let managerSearchDebounce = null;
   $("f-manager-search").addEventListener("input", (e) => {
     draft.query = e.target.value;
-    fillManagers(); // seule la liste change : pas de clignotement
+    clearTimeout(managerSearchDebounce);
+    managerSearchDebounce = setTimeout(fillManagers, 140);
   });
   $("f-filter-path").addEventListener("change", (e) => {
     draft.filterPath = e.target.value; fillManagers();
@@ -914,6 +995,7 @@ export function viewCreate() {
         x.setAttribute("aria-pressed", String(x === b)));
       $("panel-efootball").hidden = draft.mode !== "efootball";
       $("panel-libre").hidden = draft.mode !== "libre";
+      draft.contractTouched = false;
       resetVolunteerAccepted("Club changé : les volontaires avaient accepté pour l'ancien projet, il faut redemander aux autres");
       preview();
       fillContract();
@@ -922,22 +1004,35 @@ export function viewCreate() {
   $("f-league").addEventListener("change", (e) => {
     draft.leagueId = e.target.value;
     draft.clubId = null;
+    draft.contractTouched = false;
     resetVolunteerAccepted("Club changé : les volontaires avaient accepté pour l'ancien projet, il faut redemander aux autres");
     fillClubs(); preview(); fillContract(); fillTeamConstruction();
   });
   $("f-club-select").addEventListener("change", (e) => {
     draft.clubId = e.target.value;
+    draft.contractTouched = false;
     resetVolunteerAccepted("Club changé : les volontaires avaient accepté pour l'ancien projet, il faut redemander aux autres");
     preview(); fillContract(); fillTeamConstruction();
   });
+  const libreClubRenamed = () => {
+    if (draft.volunteers.accepted.length && draft.volunteerSignature &&
+        draft.volunteerSignature !== volunteerSignature()) {
+      resetVolunteerAccepted("Club renommé : les volontaires avaient accepté pour l'ancien projet, il faut redemander aux autres");
+      fillTeamConstruction();
+    }
+    draft.contractTouched = false;
+    fillContract();
+  };
   $("f-club").addEventListener("input", (e) => {
     draft.clubName = e.target.value; preview();
   });
+  $("f-club").addEventListener("change", libreClubRenamed);
   app.querySelectorAll("[data-club]").forEach((b) =>
     b.addEventListener("click", () => {
       draft.clubName = b.dataset.club;
       $("f-club").value = draft.clubName;
       preview();
+      libreClubRenamed();
     }));
   app.querySelectorAll("[data-color]").forEach((b) =>
     b.addEventListener("click", () => {
@@ -948,6 +1043,9 @@ export function viewCreate() {
     }));
   $("f-scenario").addEventListener("change", (e) => {
     draft.scenarioId = e.target.value;
+    // Mort/argent/périlleux n'ont pas les mêmes défauts : garder
+    // d'anciennes exigences peut fermer définitivement le club.
+    draft.contractTouched = false;
     if (draft.scenarioId === "perilleux" && draft.teamMode !== "volontaires") {
       draft.teamMode = "authentique";
     }
@@ -971,12 +1069,14 @@ export function viewCreate() {
   });
 
   const readContractInputs = () => {
+    const eur = (id) => Math.max(0,
+      Math.round((Number($(id).value) || 0) * 1000000));
     draft.contract = {
-      salaireEUR: Math.round((Number($("f-salaire").value) || 0) * 1000000),
-      annees: Math.max(1, Math.min(6, Number($("f-annees").value) || 1)),
-      budgetGarantiEUR: Math.round((Number($("f-budget-garanti").value) || 0) * 1000000),
+      salaireEUR: eur("f-salaire"),
+      annees: Math.max(1, Math.min(6, Math.round(Number($("f-annees").value) || 1))),
+      budgetGarantiEUR: eur("f-budget-garanti"),
       pouvoirTransferts: $("f-pouvoir").value,
-      clauseDepartEUR: Math.round((Number($("f-clause").value) || 0) * 1000000),
+      clauseDepartEUR: eur("f-clause"),
     };
     draft.contractTouched = true;
   };
@@ -998,14 +1098,31 @@ export function viewCreate() {
     render();
   });
 
+  let creating = false;
   const attemptCreate = async () => {
+    if (creating) return;
+    // Club libre sans nom : valider AVANT le contrat, sinon un
+    // refus définitif pouvait être enregistré pour « Ton club ».
+    if (draft.mode === "libre" && !draft.clubName.trim()) {
+      $("f-club").focus();
+      showToast("Donne un nom à ton club");
+      return;
+    }
+    if (draft.mode === "efootball" && !currentDataClub()) {
+      showToast("Choisis un club dans la liste");
+      return;
+    }
+    creating = true;
+    const submitBtn = $("f-submit");
+    if (submitBtn) submitBtn.disabled = true;
+    try {
     const coach = selectedCoach();
     const profile = selectedProfile();
     const { club: contractClub, league: contractLeague, clubId: contractClubId } =
       contractClubLeague();
     const refusedKey = marketKeyOf(contractClubId || contractClub.nom, draft.scenarioId);
     if (market.refused.includes(refusedKey)) {
-      showToast(`🚪 ${contractClub.nom} a déjà refusé tes exigences : renégociation impossible. Choisis un autre club ou simule une saison.`);
+      showToast(`🚪 ${contractClub.nom} a déjà refusé tes exigences : renégociation impossible, même après une saison simulée. Choisis un autre club.`);
       return;
     }
     readContractInputs();
@@ -1023,7 +1140,7 @@ export function viewCreate() {
         Pas de renégociation avec ce club : tu restes sur le marché des entraîneurs.</p>
         ${verdict.reasons.map((r) => `<p style="margin:6px 0">• ${esc(r)}</p>`).join("")}
         <p class="club-meta">Prestige du club : ${verdict.prestige}/100. Choisis un autre club,
-        ajuste tes exigences pour lui, ou simule une saison en attendant.</p>
+        ajuste tes exigences pour un autre club : celui-ci ne renégociera pas, même après une saison simulée.</p>
         <button class="btn btn-primary" id="refused-ok" type="button">Retour au marché</button>`);
       $("refused-ok").addEventListener("click", () => { closeSheet(); render(); });
       return;
@@ -1061,11 +1178,6 @@ export function viewCreate() {
       setCareer(createCareer({ ...base, clubName: found.club.nom, color: found.club.couleur,
         leagueId: found.league.id, clubId: found.club.id }));
     } else {
-      if (!draft.clubName.trim()) {
-        $("f-club").focus();
-        showToast("Donne un nom à ton club");
-        return;
-      }
       setCareer(createCareer({ ...base, clubName: draft.clubName, color: draft.color }));
     }
     createDraft = null;
@@ -1079,11 +1191,22 @@ export function viewCreate() {
       ? `📝 ${coach.nom} signe avec ${career.club.name} ! ${career.squad.length} volontaires construisent l'équipe. Donne ton vrai 23 et tes dossards dans le Vestiaire avant de jouer.`
       : `📝 ${coach.nom} signe avec ${career.club.name} ! Donne ton vrai 23 et tes dossards dans le Vestiaire avant de jouer.`);
     location.hash = "#/vestiaire";
+    } finally {
+      creating = false;
+      const btn = document.getElementById("f-submit");
+      if (btn) btn.disabled = false;
+    }
   };
 
   $("create-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (volunteerMode()) {
+      if (draft.volunteers.accepted.length && draft.volunteerSignature &&
+          draft.volunteerSignature !== volunteerSignature()) {
+        resetVolunteerAccepted("Projet changé depuis les acceptations : il faut redemander aux volontaires pour ce club, ce scénario et ce manager");
+        fillTeamConstruction();
+        return;
+      }
       const validation = validateVolunteerSelection(draft.volunteers.accepted);
       if (!validation.canStart) {
         showToast(`🙋 ${validation.errors[0]}`);

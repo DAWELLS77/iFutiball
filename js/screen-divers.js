@@ -1,5 +1,5 @@
 // iFutiball — module d'écran chargé à la demande (v17 découpage).
-import { APP_VERSION } from "./version.js";
+import { APP_CACHE_VERSION, APP_VERSION } from "./version.js";
 import { checkForAppUpdate, currentCacheVersion, UPDATE_STATES } from "./app-update.js";
 import { COACHES, LEAGUES, PATHS, TROPHY_TARGETS, app, career, closeSheet, coachAvatarHtml, coachCurrentClub, coachInfoHtml, coachProfile, coachesByPath, computeStats, confirmSheet, customManagers, customPortraits, deleteCareer, deleteCustomManager, esc, evaluateMissions, exportCareerJson, exportableSettings, findCoach, findPath, findScenario, importCareerFlow, persist, playstyleLabel, render, renewMissions, replaceCustomPortraits, saveIndicator, managerIdentityHtml, searchCoaches, seasonLabel, setCareer, setCustomPortraits, showToast, statsRow, viewNeedCareer } from "./app.js";
 
@@ -80,7 +80,14 @@ export function viewCoaches() {
       }));
   };
   renderList("");
-  document.getElementById("coach-q").addEventListener("input", (e) => renderList(e.target.value.trim()));
+  // Recherche débouncée comme joueurs/mercato : avant, chaque frappe
+  // reconstruisait les 64+ cartes entraîneurs sur le fil principal.
+  let coachDebounce = null;
+  document.getElementById("coach-q").addEventListener("input", (e) => {
+    const q = e.target.value.trim();
+    clearTimeout(coachDebounce);
+    coachDebounce = setTimeout(() => renderList(q), 180);
+  });
 }
 
 export function viewMissions() {
@@ -136,19 +143,26 @@ export function viewMissions() {
     mPath.addEventListener("change", fill);
     mCoach.addEventListener("change", fill);
     fill();
-    document.getElementById("m-apply").addEventListener("click", async () => {
+    document.getElementById("m-apply").addEventListener("click", () => {
       const coach = findCoach(mCoach.value);
       if (!coach) return;
-      const profile = coachProfile(coach, LEAGUES);
-      Object.assign(career, { pathId: mPath.value, coachId: coach.id,
-        formation: coach.formation, playstyle: coach.styles[0], manager: coach.nom,
-        managerProfile: profile,
-        coachStyle: { terrain: profile.baseTerrain, horsTerrain: profile.baseHorsTerrain,
-          subTactic: "aucune", subPhilosophy: "aucune" } });
-      renewMissions(career);
-      await persist();
-      showToast(`${coach.nom} prend l'équipe 🧠`);
-      render();
+      // Remplacement destructif (missions et identité actuelles
+      // écrasées) : code de confirmation comme partout ailleurs.
+      confirmSheet("Valider cet entraîneur ?",
+        `${coach.nom} deviendra ton entraîneur et ses missions remplaceront les missions actuelles de ta carrière.`,
+        async () => {
+          const profile = coachProfile(coach, LEAGUES);
+          Object.assign(career, { pathId: mPath.value, coachId: coach.id,
+            formation: coach.formation, playstyle: coach.styles[0], manager: coach.nom,
+            managerProfile: profile,
+            coachStyle: { terrain: profile.baseTerrain, horsTerrain: profile.baseHorsTerrain,
+              subTactic: "aucune", subPhilosophy: "aucune" } });
+          renewMissions(career);
+          await persist();
+          closeSheet();
+          showToast(`${coach.nom} prend l'équipe 🧠`);
+          render();
+        }, "Oui, valider cet entraîneur");
     });
   }
 }
@@ -164,7 +178,7 @@ export function viewSettings() {
     <section class="card settings-row">
       <strong>🔄 Mise à jour de l'app</strong>
       <small>Version installée : <strong>iFutiball ${APP_VERSION}</strong>
-      · cache <span id="s-cache-version">…</span>. Si une nouvelle version
+      · cache <span id="s-cache-version">${APP_CACHE_VERSION}</span>. Si une nouvelle version
       ne veut pas apparaître, force la vérification ici. Ta carrière et tes
       données ne sont jamais effacées par une mise à jour.</small>
       <small id="s-update-state" role="status" aria-live="polite"></small>
@@ -200,7 +214,7 @@ export function viewSettings() {
     <section class="card settings-row">
       <strong>Connexion Google</strong>
       <small>Bientôt : synchroniser ta carrière entre tes appareils. Pour l'instant, tout reste sur ton téléphone.</small>
-      <button class="btn btn-ghost" type="button" disabled>Bientôt disponible</button>
+      <span class="soon-badge" style="align-self:flex-start">Bientôt disponible</span>
     </section>
     ${career ? `
     <section class="card settings-row">
@@ -223,31 +237,41 @@ export function viewSettings() {
     const final = await checkForAppUpdate({
       onState: (state) => { updateState.textContent = UPDATE_STATES[state] || ""; },
     });
-    if (final !== "available") updateBtn.disabled = false;
+    // « applying » : installation en cours, le bouton reste bloqué
+    // jusqu'au rechargement pour éviter les doubles vérifications.
+    if (final !== "available" && final !== "applying") updateBtn.disabled = false;
   });
   const exportFile = () => {
     const json = exportCareerJson(career, customPortraits, customManagers,
       exportableSettings());
-    const slug = career ? career.club.name.toLowerCase()
+    const slug = (career ? career.club.name.toLowerCase()
       .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-z0-9]+/g, "-") : "mes-donnees";
+      .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") : "") || "mes-donnees";
     const name = `ifutiball-${slug}-${new Date().toISOString().slice(0, 10)}.json`;
     return new File([json], name, { type: "application/json" });
   };
   const download = () => {
-    const file = exportFile();
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(file);
-    a.download = file.name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    showToast("Données exportées ✓");
+    try {
+      const file = exportFile();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(file);
+      a.download = file.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      showToast("Données exportées ✓");
+    } catch (_) {
+      showToast("Export impossible sur cet appareil");
+    }
   };
   const exp = document.getElementById("s-export");
   if (exp) exp.addEventListener("click", download);
   const share = document.getElementById("s-share");
   if (share) share.addEventListener("click", async () => {
-    const file = exportFile();
+    let file;
+    try { file = exportFile(); } catch (_) {
+      showToast("Export impossible sur cet appareil");
+      return;
+    }
     try {
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({ files: [file], title: "Mes données iFutiball",
@@ -316,6 +340,9 @@ export function viewSoutenir() {
   const copyBtn = document.getElementById("soutenir-natcash-copy");
   copyBtn.addEventListener("click", async () => {
     try {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) {
+        throw new Error("clipboard indisponible");
+      }
       await navigator.clipboard.writeText("41583397");
       copyBtn.textContent = "Copié ✓";
     } catch (e) {

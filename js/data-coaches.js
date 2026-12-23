@@ -1,4 +1,5 @@
-// iFutiball — entraîneurs disponibles dans eFootball (étape 3).
+
+import { STYLE_TERRAIN_IDS, STYLE_HORS_IDS } from "./defaults.js";// iFutiball — entraîneurs disponibles dans eFootball (étape 3).
 //
 // RÈGLE DE DAWELLS : uniquement les entraîneurs réellement présents dans
 // le jeu (cartes manager / entraîneurs sous licence), pas les faux noms
@@ -435,8 +436,11 @@ export const MANAGER_PHILOSOPHIES = [
 ];
 
 const cleanText = (value, max) => String(value || "").trim().slice(0, max);
+// Portrait strict : raster base64 seulement (jamais de SVG ni de
+// data:image/" onerror=… injectable dans un src), comme l'import.
 const cleanPortrait = (value) =>
-  typeof value === "string" && value.startsWith("data:image/") && value.length <= 600000
+  typeof value === "string" && value.length <= 600000 &&
+  /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(value)
     ? value : null;
 
 export function sanitizeCustomManager(raw) {
@@ -465,8 +469,8 @@ export function sanitizeCustomManager(raw) {
     philosophy: cleanText(raw.philosophy, 160) ||
       "Identité de jeu propre au manager",
     reputation: Math.max(40, Math.min(100, Math.round(Number(raw.reputation) || 70))),
-    baseTerrain: cleanText(raw.baseTerrain, 60) || "polyvalent",
-    baseHorsTerrain: cleanText(raw.baseHorsTerrain, 60) || "travailleur",
+    baseTerrain: STYLE_TERRAIN_IDS.includes(raw.baseTerrain) ? raw.baseTerrain : "polyvalent",
+    baseHorsTerrain: STYLE_HORS_IDS.includes(raw.baseHorsTerrain) ? raw.baseHorsTerrain : "travailleur",
     currentClubLeagueId: cleanText(raw.currentClubLeagueId, 40) || null,
     currentClubId: cleanText(raw.currentClubId, 80) || null,
     portrait: cleanPortrait(raw.portrait),

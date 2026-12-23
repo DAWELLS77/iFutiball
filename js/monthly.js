@@ -48,11 +48,41 @@ export function parseScorersText(text) {
   if (!text) return [];
   let current = null;
   for (const part of String(text).split(/[,;]/)) {
-    const cleaned = part.replace(/\d+\s*['’]?\s*(\+\d+)?/g, " ").trim();
+    // Segment vide (double virgule, virgule finale) : aucun but.
+    // Avant, « Pépé 23', , 67' » comptait 3 buts au lieu de 2.
+    if (!part.trim()) continue;
+    // « Pépé x2 » / « Pépé ×2 » : doublé explicite.
+    const multiplier = part.match(/[x×]\s*(\d+)\s*$/i);
+    const cleaned = part
+      .replace(/\([^)]*\)/g, " ")          // (pen.), (csc)…
+      .replace(/[x×]\s*\d+\s*$/i, " ")
+      .replace(/\d+\s*(\+\s*\d+)?\s*['’]?/g, " ") // 23', 45+2'
+      .replace(/\s+/g, " ").trim();
     if (cleaned) current = cleaned;
-    if (current) out.set(current, (out.get(current) || 0) + 1);
+    if (current) {
+      const goals = multiplier
+        ? Math.max(1, Math.min(10, Number(multiplier[1]) || 1)) : 1;
+      out.set(current, (out.get(current) || 0) + goals);
+    }
   }
   return [...out.entries()].map(([name, goals]) => ({ name, goals }));
+}
+
+function foldName(s) {
+  return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().trim();
+}
+// Retrouve un buteur écrit à la main dans un effectif : nom complet,
+// nom de famille seul, ou inclusion franche (accents ignorés). Évite
+// qu'un « Pépé 45+2' » crée un deuxième compteur fantôme.
+function findWrittenScorer(squad, written) {
+  const q = foldName(written);
+  if (!q) return null;
+  const rows = (squad || []).map((pl) => ({ pl, name: foldName(pl.name) }));
+  return (rows.find((r) => r.name === q) ||
+    rows.find((r) => r.name.split(" ").pop() === q) ||
+    (q.length >= 4 ? rows.find((r) => r.name.includes(q) || q.includes(r.name)) : null) ||
+    {}).pl || null;
 }
 
 function clubOf(clubId) {
@@ -63,8 +93,9 @@ function clubOf(clubId) {
   return null;
 }
 
-function pickScorer(mod, clubId, rng, weights = POS_WEIGHT, excludeKey = null) {
-  const squad = mod.squadOf(clubId) || [];
+function pickScorer(mod, clubId, rng, weights = POS_WEIGHT, excludeKey = null,
+  pool = null) {
+  const squad = pool || mod.squadOf(clubId) || [];
   const weighted = squad
     .map((pl) => ({ pl, w: weights[(mod.POSITIONS[pl.pos] || {}).code] || 0 }))
     .filter((x) => x.w > 0 && x.pl.key !== excludeKey);
@@ -87,6 +118,23 @@ export function computeScorers(career, mod, fromRound, toRound) {
   const leagueId = career.club.clubId
     ? clubLeagueId(world, career.club.clubId) : null;
   if (!leagueId || !mod) return { leagueId, scorers: [] };
+  // Pool de buteurs simulés cohérent avec le mercato : ton club
+  // marque avec TON effectif actuel (recrues comprises, vendus partis),
+  // et un joueur que tu as acheté ne marque plus pour son ancien club.
+  // Avant, tout venait de la base statique : un vendu continuait de
+  // marquer pour toi, une recrue jamais, et un acheté marquait des
+  // deux côtés. Cache par club pour la fluidité (A15).
+  const myKeys = new Set((career.squad || []).map((pl) => pl.key));
+  const poolCache = new Map();
+  const poolFor = (clubId) => {
+    if (!poolCache.has(clubId)) {
+      poolCache.set(clubId, clubId === career.club.clubId &&
+          (career.squad || []).length
+        ? career.squad
+        : (mod.squadOf(clubId) || []).filter((pl) => !myKeys.has(pl.key)));
+    }
+    return poolCache.get(clubId);
+  };
   const tally = new Map();
   const add = (player, clubId, goals, assists = 0) => {
     if (!player || (!goals && !assists)) return;
@@ -104,7 +152,8 @@ export function computeScorers(career, mod, fromRound, toRound) {
   // ~3 buts sur 4 ont un passeur décisif.
   const addAssist = (clubId, rng, scorerKey) => {
     if (rng() > 0.75) return;
-    const passer = pickScorer(mod, clubId, rng, ASSIST_WEIGHT, scorerKey);
+    const passer = pickScorer(mod, clubId, rng, ASSIST_WEIGHT, scorerKey,
+      poolFor(clubId));
     if (passer) add(passer, clubId, 0, 1);
   };
   const myMatches = (career.matches || [])
@@ -124,9 +173,7 @@ export function computeScorers(career, mod, fromRound, toRound) {
           // Les buteurs écrits par Dawells comptent d'abord.
           const mine = myMatches.find((x) => x.worldRound === round);
           for (const s of parseScorersText(mine && mine.scorers)) {
-            const inSquad = (career.squad || []).find((pl) =>
-              pl.name.toLowerCase().includes(s.name.toLowerCase()) ||
-              s.name.toLowerCase().includes(pl.name.toLowerCase()));
+            const inSquad = findWrittenScorer(career.squad, s.name);
             const counted = Math.min(s.goals, remaining);
             const scorer = inSquad ||
               { name: s.name, key: `collection|${s.name.toLowerCase()}` };
@@ -141,9 +188,7 @@ export function computeScorers(career, mod, fromRound, toRound) {
         if (m.mine && side.clubId !== career.club.clubId) {
           const mine = myMatches.find((x) => x.worldRound === round);
           for (const sc of parseScorersText(mine && mine.opponentScorers)) {
-            const inSquad = (mod.squadOf(side.clubId) || []).find((pl) =>
-              pl.name.toLowerCase().includes(sc.name.toLowerCase()) ||
-              sc.name.toLowerCase().includes(pl.name.toLowerCase()));
+            const inSquad = findWrittenScorer(poolFor(side.clubId), sc.name);
             const counted = Math.min(sc.goals, remaining);
             const scorer = inSquad ||
               { name: sc.name, key: `${side.clubId}|${sc.name.toLowerCase()}` };
@@ -153,7 +198,8 @@ export function computeScorers(career, mod, fromRound, toRound) {
           }
         }
         for (let g = 0; g < remaining; g++) {
-          const scorer = pickScorer(mod, side.clubId, rng);
+          const scorer = pickScorer(mod, side.clubId, rng, POS_WEIGHT, null,
+            poolFor(side.clubId));
           if (scorer) {
             add(scorer, side.clubId, 1);
             addAssist(side.clubId, rng, scorer.key);
@@ -287,36 +333,83 @@ export function computeMonthlyAward(career, mod, round) {
   };
 }
 
-// Crée les cérémonies des mois terminés pas encore célébrés.
-// Retourne le nombre ajouté (l'appelant sauvegarde).
+// Empreinte des données qui nourrissent une cérémonie : scores finaux
+// du championnat jusqu'à sa journée, buteurs écrits, effectif actuel.
+// Si Dawells corrige un résultat ou un buteur après la cérémonie,
+// l'empreinte change et la cérémonie est actualisée au lieu de garder
+// les anciens chiffres (le vote déjà appliqué, lui, est conservé).
+function awardFingerprint(career, round) {
+  const leagueId = career.club.clubId
+    ? clubLeagueId(career.world, career.club.clubId) : null;
+  const parts = [career.season, round, leagueId || ""];
+  for (let r = 1; r <= round; r++) {
+    const results = ((career.world.resultsByRound || {})[r] || {})[leagueId] || [];
+    for (const m of results) parts.push(`${m.h}:${m.hg}-${m.ag}:${m.a}`);
+  }
+  for (const m of career.matches || []) {
+    if (m.played && m.worldSeason === career.season &&
+        m.worldRound >= 1 && m.worldRound <= round) {
+      parts.push(`mine:${m.worldRound}:${m.scoreFor}-${m.scoreAgainst}:` +
+        `${m.scorers || ""}|${m.opponentScorers || ""}`);
+    }
+  }
+  // L'effectif n'entre pas dans l'empreinte : un transfert ne réécrit
+  // pas les cérémonies passées, seule une correction de résultat le fait.
+  return hashSeed(parts.join(";")).toString(36);
+}
+
+// Crée les cérémonies des mois terminés pas encore célébrés, et
+// actualise celles dont les données ont changé (édition de résultat).
+// La saison fait 20 matchs : jamais de cérémonie au-delà de la
+// journée 20, même si le monde simule ses journées restantes au bilan
+// (avant, une cérémonie fantôme de journée 25 apparaissait).
+// Retourne le nombre ajouté/actualisé (l'appelant sauvegarde).
 export function ensureMonthlyAwardsData(career, mod) {
   if (!career || !career.world || !mod) return 0;
   if (!Array.isArray(career.world.monthlyAwards)) {
     career.world.monthlyAwards = [];
   }
   let added = 0;
+  const before = career.world.monthlyAwards.length;
+  career.world.monthlyAwards = career.world.monthlyAwards.filter((a) =>
+    !(a.season === career.season && a.round > 20));
+  if (career.world.monthlyAwards.length !== before) added++;
+  const lastRound = Math.min(career.world.round, 20);
   for (let round = ROUNDS_PER_MONTH;
-       round <= career.world.round;
+       round <= lastRound;
        round += ROUNDS_PER_MONTH) {
     const idx = career.world.monthlyAwards.findIndex((a) =>
       a.season === career.season && a.round === round);
+    const fingerprint = awardFingerprint(career, round);
     if (idx === -1) {
-      career.world.monthlyAwards.push(computeMonthlyAward(career, mod, round));
+      const award = computeMonthlyAward(career, mod, round);
+      award.fingerprint = fingerprint;
+      career.world.monthlyAwards.push(award);
       added++;
-    } else if (!career.world.monthlyAwards[idx].votes &&
-               career.world.monthlyAwards[idx].season === career.season) {
-      // Cérémonie d'avant l'étape 10 : on ajoute le vote à 5 voix,
-      // en attente du vote de l'entraîneur, sans changer les lauréats
-      // déjà affichés tant qu'il n'a pas voté.
+    } else if (career.world.monthlyAwards[idx].fingerprint !== fingerprint ||
+               !career.world.monthlyAwards[idx].votes ||
+               !career.world.monthlyAwards[idx].topAssists) {
       const old = career.world.monthlyAwards[idx];
       const fresh = computeMonthlyAward(career, mod, round);
-      career.world.monthlyAwards[idx] = { ...fresh,
-        player: old.player || fresh.player, young: old.young || fresh.young,
-        coach: old.coach || fresh.coach };
-      added++;
-    } else if (!career.world.monthlyAwards[idx].topAssists) {
-      // Cérémonie d'avant les passeurs : on la complète (top 20 + assists).
-      career.world.monthlyAwards[idx] = computeMonthlyAward(career, mod, round);
+      fresh.fingerprint = fingerprint;
+      if (old.votesApplied) {
+        // Le vote a eu lieu : lauréats et voix figés, seuls les
+        // classements et chiffres du mois sont actualisés.
+        fresh.votes = old.votes;
+        fresh.votesApplied = true;
+        fresh.player = old.player || fresh.player;
+        fresh.teamPlayer = old.teamPlayer || null;
+      } else if (!old.votes && old.player) {
+        // Cérémonie d'avant les votes : on ajoute le vote sans changer
+        // les lauréats déjà affichés tant que Dawells n'a pas voté,
+        // sauf si les données ont changé depuis (édition).
+        if (old.fingerprint === fingerprint) {
+          fresh.player = old.player;
+          fresh.young = old.young || fresh.young;
+          fresh.coach = old.coach || fresh.coach;
+        }
+      }
+      career.world.monthlyAwards[idx] = fresh;
       added++;
     }
   }

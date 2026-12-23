@@ -35,6 +35,8 @@
 
 import { clubBudgetEUR, formatEUR, seededRng } from "./mercato.js";
 import { presseVoiceMedia, presseVoteReason, presseVoteWeight } from "./presse.js";
+import { defaultVestiaire, OWNER_TYPES, findOwnerType, defaultOwners } from "./defaults.js";
+export { defaultVestiaire, OWNER_TYPES, findOwnerType, defaultOwners };
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 const roundTo = (v, step) => Math.round(v / step) * step;
@@ -369,8 +371,11 @@ export function findStyleHors(id) {
 }
 export function coachStyleModifiers(career) {
   const style = career && career.coachStyle ? career.coachStyle : {};
+  // Un id hors terrain inconnu (ancienne sauvegarde/import) ne doit
+  // pas hériter silencieusement des mods du repli d'affichage.
+  const hors = COACH_STYLES_HORS.find((x) => x.id === style.horsTerrain);
   return mergeCoachMods(
-    findStyleHors(style.horsTerrain).mods,
+    hors ? hors.mods : {},
     findSubTactic(style.subTactic).mods,
     findSubPhilosophy(style.subPhilosophy).mods,
   );
@@ -394,7 +399,8 @@ export function playerMatchesCoachProfile(career, player) {
 // d'une même famille soient identiques. Poste principal ou sous-poste.
 export function playerMatchesStyle(player, terrainId) {
   if (!player || !Number.isInteger(player.pos)) return false;
-  const style = findStyleTerrain(terrainId);
+  const style = COACH_STYLES_TERRAIN.find((x) => x.id === terrainId);
+  if (!style) return false;
   const alt = Array.isArray(player.alt) ? player.alt : [];
   if (style.polyvalent) {
     return alt.length >= 2 || ([5, 7, 8].includes(player.pos) && alt.length >= 1);
@@ -419,7 +425,8 @@ export function playerMatchesStyle(player, terrainId) {
 // polyvalent, défensif ou créatif), toujours plafonné à 0,05.
 export function styleRecruitmentBonus(career, player) {
   if (!career || !career.coachStyle || !player) return 0;
-  const style = findStyleTerrain(career.coachStyle.terrain);
+  const style = COACH_STYLES_TERRAIN.find((x) => x.id === career.coachStyle.terrain)
+    || { id: null, pos: [] };
   const alt = Array.isArray(player.alt) ? player.alt : [];
   let bonus = 0;
   if (playerMatchesStyle(player, style.id)) {
@@ -597,6 +604,14 @@ export function validateDossards(squad, vrai23Keys) {
   // Unicité dans TOUT l'effectif, pas seulement le vrai 23 : un
   // joueur hors des 23 ne peut pas porter le même numéro qu'un
   // titulaire (doublon n°11 vu au test du 2026-12-22).
+  const squadKeys = new Set();
+  for (const player of squad || []) {
+    if (player && player.key) {
+      if (squadKeys.has(player.key)) {
+        errors.push(`Joueur en double dans l'effectif : ${player.name || player.key}.`);
+      } else squadKeys.add(player.key);
+    }
+  }
   const squadShirtOwner = new Map();
   for (const player of squad || []) {
     if (!Number.isInteger(player.shirt)) continue;
@@ -620,7 +635,13 @@ export function validateDossards(squad, vrai23Keys) {
 // (3 gardiens, couverture de chaque ligne), puis les meilleurs
 // profils restants, jamais plus de 3 gardiens.
 export function pickBalanced23(squad, positions, scoreFn = null) {
-  const players = [...(squad || [])];
+  const seenKeys = new Set();
+  const players = [...(squad || [])].filter((pl) => {
+    if (!pl || !pl.key) return Boolean(pl);
+    if (seenKeys.has(pl.key)) return false;
+    seenKeys.add(pl.key);
+    return true;
+  });
   const profileScore = (pl) => {
     let score = 0;
     if (scoreFn) score += Math.log10(Math.max(100000, scoreFn(pl) || 0));
@@ -683,6 +704,10 @@ export function directionShirtChangeDecision(career, player, newShirt) {
     return { approved: false,
       reason: "La direction refuse : un dossard doit être un entier entre 1 et 99." };
   }
+  if (player.shirt === newShirt) {
+    return { approved: true,
+      reason: `${player.name} porte déjà le n°${newShirt}.` };
+  }
   const holder = ((career && career.squad) || []).find((p) =>
     p.key !== player.key && p.shirt === newShirt);
   if (holder) {
@@ -719,24 +744,6 @@ export function directionShirtChangeDecision(career, player, newShirt) {
 // ---------------------------------------------------------------------
 // État vestiaire par défaut
 // ---------------------------------------------------------------------
-
-export function defaultVestiaire() {
-  return {
-    favoriteKey: null,        // joueur préféré de l'entraîneur
-    captainKey: null,         // capitaine
-    fkKey: null,              // tireur de coups francs
-    cornerKey: null,          // tireur de corners
-    penaltyKey: null,         // tireur de penalties
-    jealousy: 0,              // jalousie du groupe, 0-100
-    relations: {},            // key -> -10..10 (relation avec l'entraîneur)
-    fansFavoriteKey: null,    // chouchou des fans
-    fansFavoriteSinceRound: null,
-    dossardsValidatedSeason: null,
-    vrai23: [],
-    coachVoteStreak: { key: null, count: 0 },
-    setupClubId: null,
-  };
-}
 
 function ensureVestiaire(career) {
   if (!career.vestiaire || typeof career.vestiaire !== "object") {
@@ -784,45 +791,9 @@ function horsStyle(career) {
 // Parcours « L'argent va gagner » : les propriétaires
 // ---------------------------------------------------------------------
 
-export const OWNER_TYPES = [
-  { id: "qatari", icon: "🇶🇦", nom: "Fonds souverain qatari",
-    desc: "Un État derrière le club : budget illimité, image à soigner, Ligue des Champions ou rien.",
-    patienceStart: 70, exigence: 9 },
-  { id: "saoudien", icon: "🇸🇦", nom: "Fonds souverain saoudien",
-    desc: "L'argent coule à flots et les stars doivent suivre. La patience, elle, est très courte.",
-    patienceStart: 65, exigence: 10 },
-  { id: "chinois", icon: "🇨🇳", nom: "Consortium chinois",
-    desc: "Un groupe industriel qui veut des résultats et une vitrine en Asie.",
-    patienceStart: 80, exigence: 7 },
-  { id: "americain", icon: "🇺🇸", nom: "Fonds d'investissement américain",
-    desc: "Des investisseurs qui veulent du spectacle, des chiffres et une marque mondiale.",
-    patienceStart: 85, exigence: 6 },
-  { id: "multinationale", icon: "🏢", nom: "Multinationale",
-    desc: "Un géant mondial qui achète le club comme un panneau publicitaire géant.",
-    patienceStart: 90, exigence: 5 },
-];
-
-export function findOwnerType(id) {
-  return OWNER_TYPES.find((o) => o.id === id) || OWNER_TYPES[0];
-}
-
 // État propriétaires : uniquement pour le scénario « argent ».
 // La jauge de patience est visible, descend vite, et à zéro c'est le
 // licenciement.
-export function defaultOwners(scenarioId, ownerTypeId) {
-  if (scenarioId !== "argent") return null;
-  const type = findOwnerType(ownerTypeId);
-  return {
-    type: type.id,
-    nom: type.nom,
-    patience: type.patienceStart,
-    patienceMax: 100,
-    objectives: [],
-    fired: false,
-    licenciementMessage: null,
-  };
-}
-
 // Trois objectifs absurdes mais réalistes, selon la force du club et
 // sa division : un géant doit tout gagner, un club de D2 racheté
 // doit monter tout de suite et recruter une star quand même.
@@ -1008,8 +979,12 @@ export function evaluateContract({ club, league, scenarioId, pathId, demands, re
   score += salaireRatio * 400; // 1,2 % du budget ≈ 5 pts ; 25 % = 100 pts
   // Garde-fou : même des propriétaires richissimes ne paient pas un
   // salaire délirant face au budget du club d'origine.
-  if (salaireRatioClub > 0.12) {
-    score += (salaireRatioClub - 0.12) * 150;
+  // En « argent », le salaire par défaut d'un petit club racheté
+  // (plancher 1 M€) dépasse déjà 12 % du budget d'origine : le
+  // garde-fou ne doit pas refuser les demandes « raisonnables ».
+  const salaireClubCap = scenarioId === "argent" ? 0.3 : 0.12;
+  if (salaireRatioClub > salaireClubCap) {
+    score += (salaireRatioClub - salaireClubCap) * 150;
   }
   if (salaireRatio > 0.1) {
     reasons.push(`Un salaire de ${formatEUR(salaire)} par an, c'est énorme face au budget du club (${formatEUR(budget)}).`);
@@ -1018,11 +993,16 @@ export function evaluateContract({ club, league, scenarioId, pathId, demands, re
   }
   const garantiRatio = budgetEffectif ? budgetGaranti / budgetEffectif : 0;
   const garantiRatioClub = budget ? budgetGaranti / budget : 0;
-  score += Math.max(0, garantiRatio - 0.8) * 25; // 1,5× ≈ 18 pts ; 3× = 55 pts
-  // Garde-fou : garantir plus de 3× le budget du club reste délirant,
-  // même pour des propriétaires richissimes.
-  if (garantiRatioClub > 3) {
-    score += 10 + (garantiRatioClub - 3) * 40;
+  // Seuil aligné sur le facteur budget du scénario : le garanti par
+  // défaut (défi ×1,35, argent ×3,2 du budget d'origine) ne doit
+  // jamais être puni comme une exigence délirante, sinon le bouton
+  // « exigences raisonnables » peut mener à un refus définitif.
+  const garantiFreeRatio = scenarioId === "defi" ? 1.35
+    : scenarioId === "argent" ? 0.8 : 0.8;
+  score += Math.max(0, garantiRatio - garantiFreeRatio) * 25;
+  const garantiClubCap = scenarioId === "argent" ? 3.5 : 3;
+  if (garantiRatioClub > garantiClubCap) {
+    score += 10 + (garantiRatioClub - garantiClubCap) * 40;
   }
   if (garantiRatio > 2) {
     reasons.push(`Garantir ${formatEUR(budgetGaranti)} de budget mercato, plus de ${garantiRatioClub.toFixed(1).replace(".", ",")}× le budget du club : impossible à promettre.`);
@@ -1030,7 +1010,9 @@ export function evaluateContract({ club, league, scenarioId, pathId, demands, re
     reasons.push(`Le budget garanti demandé (${formatEUR(budgetGaranti)}) dépasse largement le budget habituel du club.`);
   }
   if (scenarioId === "mort" && budgetGaranti > 0) {
-    score += 15 + garantiRatio * 40;
+    // Budget 0 : aucun garanti n'est honorable, même petit. Avant,
+    // 100 k€ garantis étaient acceptés puis jamais honorés.
+    score += 100 + garantiRatio * 40;
     reasons.push("Le club est en train de mourir : il ne peut garantir aucun budget mercato.");
   }
   score += Math.max(0, annees - 3) * 4;
@@ -1151,6 +1133,13 @@ export function computeMonthlyVotes({ career, award, periodScorers, seasonScorer
 
   // Chouchou des fans : désigné après quelques matchs (premier mois
   // terminé), celui qui les a fait vibrer jusque-là.
+  if (vestiaire.fansFavoriteKey &&
+      !(career.squad || []).some((p) => p.key === vestiaire.fansFavoriteKey)) {
+    // Le chouchou a quitté le club : on en désigne un nouveau au
+    // lieu de garder une clé morte qui fausse votes et résumé.
+    vestiaire.fansFavoriteKey = null;
+    vestiaire.fansFavoriteSinceRound = null;
+  }
   if (!vestiaire.fansFavoriteKey && award && (award.round || 0) >= 5) {
     const teamSeason = sortByPeriod(season.filter((r) => r.clubId === myClubId));
     const teamPeriod = sortByPeriod(period.filter((r) => r.clubId === myClubId));
@@ -1179,12 +1168,19 @@ export function computeMonthlyVotes({ career, award, periodScorers, seasonScorer
     }))
     .sort((a, b) => roleRank(b.key) - roleRank(a.key) ||
       (a.shirt || 99) - (b.shirt || 99) || a.name.localeCompare(b.name));
-  const teamCandidates = sortByPeriod(teamRows)
-    .concat(squadFill)
+  const dedupeRows = (rows) => {
+    const seen = new Set();
+    return rows.filter((r) => {
+      if (!r || !r.key || seen.has(r.key)) return false;
+      seen.add(r.key);
+      return true;
+    });
+  };
+  const teamCandidates = dedupeRows(sortByPeriod(teamRows).concat(squadFill))
     .slice(0, 8);
   // Candidats général : top 8 du championnat sur le mois, adversaires
   // compris — Dawells peut voter pour un adversaire affronté.
-  const generalCandidates = sortByPeriod(period).slice(0, 8);
+  const generalCandidates = dedupeRows(sortByPeriod(period)).slice(0, 8);
 
   const seedBase = `${career.id}|${award && award.season}|${award && award.round}`;
   const relation = (key) => Number.isFinite(vestiaire.relations[key])
@@ -1333,6 +1329,11 @@ export function applyCoachVote(career, award, teamKey, generalKey, period) {
     ? teamBlock.candidates.find((r) => r.key === teamKey) : null;
   const generalCandidate = generalBlock
     ? generalBlock.candidates.find((r) => r.key === generalKey) : null;
+  if ((teamBlock && teamBlock.candidates.length && !teamCandidate) ||
+      (generalBlock && generalBlock.candidates.length && !generalCandidate)) {
+    return { messages: ["🗳️ Vote invalide : choisis un candidat de chaque liste."],
+      jealousyDelta: 0, teamWinner: null, generalWinner: null, invalid: true };
+  }
 
   if (teamBlock && teamCandidate) {
     teamBlock.entraineur = { key: teamCandidate.key, name: teamCandidate.name,
@@ -1501,21 +1502,36 @@ export function applyRoleChoices(career, choices) {
   const byKey = new Map(squad.map((p) => [p.key, p]));
   const nameOf = (key) => (byKey.get(key) || {}).name || key;
   const roleNames = ["favoriteKey", "captainKey", "fkKey", "cornerKey", "penaltyKey"];
+  // Une clé qui ne désigne plus un joueur de l'effectif (parti,
+  // import) est une clé morte : elle ne doit ni rester affichée ni
+  // créer une friction de « changement » quand on la nettoie.
+  const cleanKey = (key) => (key && byKey.has(key) ? key : null);
   const old = {};
-  for (const role of roleNames) old[role] = vestiaire[role] || null;
+  for (const role of roleNames) old[role] = cleanKey(vestiaire[role]);
   const firstSetup = roleNames.every((role) => !old[role]);
   const next = { ...old };
   for (const role of roleNames) {
-    if (choices && role in choices) next[role] = choices[role] || null;
+    if (choices && role in choices) next[role] = cleanKey(choices[role]);
+  }
+  const changed = roleNames.filter((role) => next[role] !== old[role]);
+  if (!changed.length) {
+    // Revalider les mêmes choix ne doit rien coûter : avant, chaque
+    // clic sur « Valider » remontait jalousie et relations.
+    for (const role of roleNames) vestiaire[role] = next[role];
+    return { messages: ["⭐ Choix du vestiaire déjà enregistrés, aucun changement."],
+      jealousyDelta: 0 };
   }
 
   let friction = 0;
-  // Concentration des rôles sur un seul joueur.
+  // Concentration des rôles, seulement pour les joueurs dont un
+  // rôle vient de changer (pas de re-facturation à chaque réglage).
+  const changedKeys = new Set(changed.map((role) => next[role]).filter(Boolean));
   const counts = {};
   for (const role of roleNames) {
     if (next[role]) counts[next[role]] = (counts[next[role]] || 0) + 1;
   }
   for (const [key, count] of Object.entries(counts)) {
+    if (!changedKeys.has(key)) continue;
     if (count >= 4) {
       friction += 8;
       messages.push(`😒 ${nameOf(key)} cumule presque tous les rôles : le reste du vestiaire se sent invisible.`);
@@ -1530,27 +1546,25 @@ export function applyRoleChoices(career, choices) {
       friction += 2;
     }
   }
-  // Capitaine très jeune : questionné par les anciens.
   const captain = next.captainKey ? byKey.get(next.captainKey) : null;
-  if (captain && captain.age && captain.age < 23) {
+  if (changed.includes("captainKey") && captain && captain.age && captain.age < 23) {
     friction += 4;
     messages.push(`Capitaine à ${captain.age} ans : les anciens questionnent ton choix, ${captain.name} va devoir prouver.`);
   }
-  // Tireur de penalties non attaquant : surprenant, surtout un
-  // défenseur ou un gardien.
   const penalty = next.penaltyKey ? byKey.get(next.penaltyKey) : null;
-  if (penalty && Number.isInteger(penalty.pos) && penalty.pos < 9) {
+  if (changed.includes("penaltyKey") && penalty &&
+      Number.isInteger(penalty.pos) && penalty.pos < 9) {
     friction += penalty.pos <= 3 ? 6 : 3;
     messages.push(`Les penalties pour ${penalty.name}, qui n'est pas attaquant : le vestiaire est surpris.`);
   }
   for (const role of ["fkKey", "cornerKey"]) {
+    if (!changed.includes(role)) continue;
     const taker = next[role] ? byKey.get(next[role]) : null;
     if (taker && Number.isInteger(taker.pos) && taker.pos <= 3) {
       friction += 2;
       messages.push(`${taker.name} aux ${role === "fkKey" ? "coups francs" : "corners"} : choix défensif assumé, mais discuté.`);
     }
   }
-  // Changements en cours de route : frictions et relations.
   if (!firstSetup) {
     if (old.captainKey && next.captainKey !== old.captainKey) {
       friction += 5;
@@ -1569,23 +1583,29 @@ export function applyRoleChoices(career, choices) {
       }
     }
   }
-  // Relations des choisis.
-  if (next.favoriteKey) bumpRelation(vestiaire, next.favoriteKey, 2);
-  if (next.captainKey) bumpRelation(vestiaire, next.captainKey, 2);
+  // Relations : seuls les rôles nouvellement attribués comptent.
+  if (changed.includes("favoriteKey") && next.favoriteKey) {
+    bumpRelation(vestiaire, next.favoriteKey, 2);
+  }
+  if (changed.includes("captainKey") && next.captainKey) {
+    bumpRelation(vestiaire, next.captainKey, 2);
+  }
   for (const role of ["fkKey", "cornerKey", "penaltyKey"]) {
-    if (next[role]) bumpRelation(vestiaire, next[role], 1);
+    if (changed.includes(role) && next[role]) bumpRelation(vestiaire, next[role], 1);
   }
 
   const style = horsStyle(career);
   const mods = coachStyleModifiers(career);
-  const profileKeys = [...new Set(roleNames.map((role) => next[role]).filter(Boolean))]
+  const profileKeys = [...changedKeys]
     .filter((key) => playerMatchesCoachProfile(career, byKey.get(key)));
   if (profileKeys.length) {
-    const affinity = findStyleTerrain(career.coachStyle && career.coachStyle.terrain).affinity || 1;
+    const terrainStyle = COACH_STYLES_TERRAIN.find(
+      (x) => x.id === (career.coachStyle && career.coachStyle.terrain));
+    const affinity = (terrainStyle && terrainStyle.affinity) || 1;
     friction -= Math.min(2, profileKeys.length * affinity);
     for (const key of profileKeys) bumpRelation(vestiaire, key, affinity);
   }
-  if (captain && captain.age && captain.age < 23 &&
+  if (changed.includes("captainKey") && captain && captain.age && captain.age < 23 &&
       (style === "protecteur-jeunes" || style === "innovateur" || style === "disciplinaire")) {
     friction -= 2;
   }
@@ -1597,7 +1617,7 @@ export function applyRoleChoices(career, choices) {
   if (friction > 0 && mods.frictionFactor) friction = Math.ceil(friction * mods.frictionFactor);
   if (friction > 0 && mods.friction) friction = Math.max(0, friction + mods.friction);
   if (friction > 0 && mods.roleFriction) friction = Math.max(0, friction + mods.roleFriction);
-  if (firstSetup) friction = Math.min(friction, 2); // premier réglage : delta faible
+  if (firstSetup) friction = Math.min(friction, 2);
   const jealousyDelta = applyJealousy(vestiaire, Math.max(0, friction));
 
   for (const role of roleNames) vestiaire[role] = next[role];
@@ -1610,6 +1630,7 @@ export function applyRoleChoices(career, choices) {
 // La jalousie au fil des matchs : une victoire apaise, une défaite
 // aggrave si le groupe est déjà tendu. Le style hors terrain module.
 export function jealousyAfterMatch(career, outcome) {
+  if (!["V", "N", "D"].includes(outcome)) return 0;
   const vestiaire = ensureVestiaire(career);
   const mods = coachStyleModifiers(career);
   let delta = 0;

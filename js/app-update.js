@@ -30,7 +30,10 @@ export function classifyUpdate({ supported, online, waiting, installing }) {
 export async function currentCacheVersion(cachesApi) {
   try {
     const keys = await cachesApi.keys();
-    const versions = keys.filter((k) => /^ifutiball-v\d+$/.test(k)).sort();
+    // Tri numérique : en tri alphabétique, « ifutiball-v9 » et
+    // « ifutiball-v99 » passent après « ifutiball-v34 »/« v100 ».
+    const versions = keys.filter((k) => /^ifutiball-v\d+$/.test(k))
+      .sort((a, b) => Number(a.slice(11)) - Number(b.slice(11)));
     return versions[versions.length - 1] || APP_CACHE_VERSION;
   } catch (_) {
     return APP_CACHE_VERSION;
@@ -89,8 +92,17 @@ export async function checkForAppUpdate({ onState = () => {},
     const installed = await waitForInstalled(worker, timeoutMs);
     reg.removeEventListener("updatefound", onUpdateFound);
     if (!installed && worker.state !== "activated") {
-      onState("error");
-      return "error";
+      if (worker.state === "redundant") {
+        onState("error");
+        return "error";
+      }
+      // Installation toujours en cours après le délai (précache sur
+      // réseau lent, cas typique A15) : ce n'est pas un échec. On
+      // laisse le SW finir ; le script de index.html recharge quand
+      // il prend le contrôle. Dire « échec » ici poussait à réessayer
+      // ou à effacer les données du site, ce qu'on ne demande jamais.
+      onState("applying");
+      return "applying";
     }
     // Demander l'activation immédiate si le SW attend (notre SW fait
     // déjà skipWaiting à l'installation ; ceci couvre les anciens).

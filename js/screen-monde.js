@@ -17,7 +17,8 @@ export function competitionHtml(comp) {
     <div class="match-actions">
       <a class="btn btn-primary btn-small" href="#/tirage?${esc(comp.id)}">🎲 Cérémonie : tirage en direct & résultats</a>
     </div>
-    ${comp.rounds.map((round) => `
+    ${comp.rounds.length > 3 ? `<p class="club-meta">Derniers tours affichés ici ; le tableau complet est dans la cérémonie du tirage.</p>` : ""}
+    ${comp.rounds.slice(-3).map((round) => `
       <h3>${esc(round.label)}</h3>
       <div class="bracket">
       ${round.matches.map((m) => `<div class="bracket-match${m.home === career.club.clubId || m.away === career.club.clubId ? " mine" : ""}">
@@ -47,7 +48,8 @@ export function internationalCompetitionHtml(comp) {
     </div>
     <p class="club-meta">Participants : ${comp.participants.map((n) =>
       myNations.has(n) ? `<strong>${esc(n)}</strong>` : esc(n)).join(" · ")}</p>
-    ${comp.rounds.map((round) => `
+    ${comp.rounds.length > 3 ? `<p class="club-meta">Derniers tours affichés ici ; le tableau complet est dans la cérémonie du tirage.</p>` : ""}
+    ${comp.rounds.slice(-3).map((round) => `
       <h3>${esc(round.label)}</h3>
       <div class="bracket">
       ${round.matches.map((m) => `<div class="bracket-match${myNations.has(m.home) || myNations.has(m.away) ? " mine" : ""}">
@@ -213,7 +215,7 @@ export async function viewCeremony() {
        <strong>${ROUNDS_PER_MONTH - career.world.round} match${ROUNDS_PER_MONTH - career.world.round > 1 ? "s" : ""}</strong> à jouer.</section>
     ${liveTopHtml(mod)}`}
     ${history.length ? `<h2>🏛️ Lauréats des mois passés</h2>
-    <section class="card">${history.map((a) => `
+    <section class="card">${history.slice(0, 24).map((a) => `
       <p style="margin:8px 0"><strong>${esc(a.monthNom)}</strong>
       <small class="club-meta">saison ${esc(seasonLabel({ ...career, season: a.season }))} · journée ${a.round}</small><br>
       ⭐ ${a.player ? `${esc(a.player.name)} (${a.player.goals} ⚽)` : "—"} ·
@@ -298,7 +300,10 @@ export function conferenceSheet(kind, match, options = {}) {
       sheetBody.querySelectorAll(`.conf-choice[data-q="${i}"]`).forEach((b) =>
         b.classList.toggle("btn-primary", b === btn));
     }));
+  let confBusy = false; // anti double tap envoi/passage
   document.getElementById("conf-skip").addEventListener("click", async () => {
+    if (confBusy) return;
+    confBusy = true;
     const res = applyConferenceAnswers(career, conference, [], round);
     await persist();
     closeSheet();
@@ -306,6 +311,8 @@ export function conferenceSheet(kind, match, options = {}) {
     render();
   });
   document.getElementById("conf-send").addEventListener("click", async () => {
+    if (confBusy) return;
+    confBusy = true;
     conference.questions.forEach((q, i) => {
       const free = document.getElementById(`conf-free-${i}`).value.trim();
       if (free) answers[i] = { freeText: free };
@@ -654,6 +661,13 @@ export async function viewSeasonReview() {
     const envelope = seasonEnvelopeEUR(myClub, myLeague, confidence,
       findScenario(career.scenarioId).budgetFactor);
     const result = applySeasonReview(career, LEAGUES, promotedOverride);
+    if (!result) {
+      // Bilan déjà validé (double tap) : ni enveloppe ni saison en plus.
+      seasonValidateBusy = false;
+      showToast("🏁 Saison déjà validée");
+      render();
+      return;
+    }
     m.budgetEUR = (m.budgetEUR || 0) + envelope;
     m.seasonStartPlayed = playedTotal();
     career.squad.forEach((pl) => {

@@ -347,15 +347,28 @@ export function validateVolunteerSelection(selected) {
   const list = Array.isArray(selected) ? selected : [];
   const byLine = { Gardiens: 0, Défense: 0, Milieu: 0, Attaque: 0 };
   const byPosition = {};
+  const warnings = [];
+  const errors = [];
+  const seenKeys = new Set();
   for (const item of list) {
-    const pos = Number.isInteger(item.pos) ? item.pos
-      : item.player && Number.isInteger(item.player.pos) ? item.player.pos : null;
-    if (pos === null) continue;
+    // Un même joueur compté deux fois ou un poste hors base (0-12)
+    // ne doit jamais gonfler artificiellement le groupe : avant,
+    // 10 copies du même milieu + 1 gardien « pouvaient démarrer ».
+    const key = item && (item.key || (item.player && item.player.key));
+    if (key) {
+      if (seenKeys.has(key)) {
+        errors.push(`Joueur en double dans les volontaires : ${(item && item.name) || key}.`);
+      } else seenKeys.add(key);
+    }
+    const pos = item && Number.isInteger(item.pos) ? item.pos
+      : item && item.player && Number.isInteger(item.player.pos) ? item.player.pos : null;
+    if (pos === null || pos < 0 || pos > 12) {
+      errors.push(`Poste invalide pour un volontaire : ${(item && item.name) || "joueur inconnu"}.`);
+      continue;
+    }
     byLine[volunteerLineOf(pos)]++;
     byPosition[pos] = (byPosition[pos] || 0) + 1;
   }
-  const warnings = [];
-  const errors = [];
   if (list.length > VOLUNTEER_MAX) {
     errors.push(`23 volontaires maximum (${list.length} sélectionnés).`);
   }
@@ -379,7 +392,7 @@ export function validateVolunteerSelection(selected) {
   if (byLine.Attaque < 3) warnings.push(`Attaque légère : ${byLine.Attaque} attaquant(s), vise au moins 3.`);
   return { count: list.length, byLine, byPosition, warnings, errors,
     canStart: errors.length === 0,
-    healthy: list.length === VOLUNTEER_MAX && byLine.Gardiens >= 1 &&
+    healthy: errors.length === 0 && list.length === VOLUNTEER_MAX && byLine.Gardiens >= 1 &&
       byLine.Gardiens <= 2 && byLine.Défense >= 6 && byLine.Milieu >= 6 &&
       byLine.Attaque >= 4 };
 }

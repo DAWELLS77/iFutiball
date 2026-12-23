@@ -49,11 +49,22 @@ function clubName(leagues, clubId, fallback) {
 function tableRows(world, leagues, leagueId) {
   const ids = (world && world.compositions && world.compositions[leagueId]) || [];
   const table = (world && world.tables && world.tables[leagueId]) || {};
+  const forceOf = (clubId) => {
+    for (const league of leagues || []) {
+      const club = league.clubs.find((c) => c.id === clubId);
+      if (club) return club.force || 0;
+    }
+    return 0;
+  };
   return ids.map((id) => {
     const s = table[id] || [0, 0, 0, 0, 0, 0, 0, 0];
     return { clubId: id, played: s[0], wins: s[1], draws: s[2],
       losses: s[3], gf: s[4], ga: s[5], gd: s[4] - s[5], points: s[6] };
+  // Même tri que world.standings (points, diff, buts, force, nom) :
+  // avant, à égalité parfaite le palmarès pouvait afficher un rang
+  // différent de celui du Monde vivant.
   }).sort((a, b) => b.points - a.points || b.gd - a.gd || b.gf - a.gf ||
+    forceOf(b.clubId) - forceOf(a.clubId) ||
     clubName(leagues, a.clubId).localeCompare(clubName(leagues, b.clubId)))
     .map((row, i) => ({ ...row, rank: i + 1 }));
 }
@@ -116,7 +127,13 @@ export function computeManagerPalmares(career, leagues) {
 
   const world = career.world || null;
   const myId = career.club ? career.club.clubId : null;
-  const history = (world && Array.isArray(world.history)) ? world.history : [];
+  // Une saison historisée deux fois (double validation ancienne) ne
+  // compte pas ses trophées deux fois : on garde la dernière entrée.
+  const historyBySeason = new Map();
+  for (const h of (world && Array.isArray(world.history)) ? world.history : []) {
+    if (h && h.season != null) historyBySeason.set(h.season, h);
+  }
+  const history = [...historyBySeason.values()];
   const historySeasons = new Set(history.map((h) => h.season));
   const matchStats = matchStatsBySeason(career);
 
@@ -233,7 +250,7 @@ export function computeManagerPalmares(career, leagues) {
       const champions = world.pendingReview
         ? (world.pendingReview.champions || {}) : {};
       if (world.pendingReview) {
-        champion = Object.values(champions).includes(myId);
+        champion = myLeagueId != null && champions[myLeagueId] === myId;
       } else if (rows.length) {
         champion = rows[0].clubId === myId;
       }
@@ -274,32 +291,49 @@ export function computeManagerPalmares(career, leagues) {
   // ---- Distinctions personnelles ----
   const distinctions = [];
   const playerDistinctions = [];
-  const monthly = (world && Array.isArray(world.monthlyAwards))
-    ? world.monthlyAwards : [];
+  const monthlyByKey = new Map();
+  for (const a of (world && Array.isArray(world.monthlyAwards))
+    ? world.monthlyAwards : []) {
+    if (a) monthlyByKey.set(`${a.season}|${a.round}`, a);
+  }
+  const monthly = [...monthlyByKey.values()];
+  // Club dirigé LA saison de la distinction (instantané historique),
+  // pas le club actuel : après un changement de club, les anciennes
+  // distinctions restaient perdues ou faussement attribuées.
+  const myClubIdForSeason = (season) => {
+    const h = historyBySeason.get(season);
+    if (h && h.myClub && h.myClub.clubId) return h.myClub.clubId;
+    return myId;
+  };
   for (const award of monthly) {
     const label = seasonLabelOf(career, award.season);
     const coach = award.coach;
+    const seasonClubId = myClubIdForSeason(award.season);
     const mineCoach = coach && (
       (career.coachId && coach.coachId === career.coachId) ||
-      (coach.clubId && coach.clubId === myId &&
+      (coach.clubId && coach.clubId === seasonClubId &&
         coach.coachNom === career.manager));
     if (mineCoach) {
       distinctions.push({ season: award.season, label, icon: "🧠",
         title: `Entraîneur du mois — ${award.monthNom || ""}`.trim(),
         detail: `${coach.points} pts sur le mois (${coach.wins}V, ${coach.gf} buts pour, ${coach.ga} contre) avec ${clubName(leagues, coach.clubId, career.club.name)}` });
     }
-    if (award.player && award.player.clubId === myId) {
+    if (award.player && award.player.clubId === seasonClubId) {
       playerDistinctions.push({ season: award.season, label, icon: "⭐",
         title: `Joueur du mois du championnat — ${award.monthNom || ""}`.trim(),
         detail: `${award.player.name} (${award.player.goals || 0} buts sur le mois)` });
     }
-    if (award.young && award.young.clubId === myId) {
+    if (award.young && award.young.clubId === seasonClubId) {
       playerDistinctions.push({ season: award.season, label, icon: "🌱",
         title: `Jeune joueur du mois — ${award.monthNom || ""}`.trim(),
         detail: `${award.young.name}${award.young.age ? ` (${award.young.age} ans)` : ""}` });
     }
   }
-  for (const awards of career.annualAwards || []) {
+  const annualBySeason = new Map();
+  for (const a of career.annualAwards || []) {
+    if (a && a.season != null) annualBySeason.set(a.season, a);
+  }
+  for (const awards of annualBySeason.values()) {
     const label = seasonLabelOf(career, awards.season);
     for (const category of awards.categories || []) {
       const winner = category.winner;
@@ -345,8 +379,14 @@ export function computeManagerPalmares(career, leagues) {
   playerDistinctions.sort((a, b) => b.season - a.season);
 
   // ---- Missions & objectifs de direction ----
+  const missionsSeen = new Set();
   const missionsDone = (Array.isArray(career.missionsHistory)
-    ? career.missionsHistory : []).map((m) => ({
+    ? career.missionsHistory : []).filter((m) => {
+      const key = `${m.season}|${m.label || m.type}|${m.clubName || ""}`;
+      if (missionsSeen.has(key)) return false;
+      missionsSeen.add(key);
+      return true;
+    }).map((m) => ({
       season: m.season, label: seasonLabelOf(career, m.season),
       title: m.label || m.type, clubName: m.clubName || "",
       progress: m.progress, target: m.target }));
@@ -450,8 +490,10 @@ export function computeManagerPalmares(career, leagues) {
   for (const club of clubs) {
     club.current = club.clubId === myId &&
       club.toSeason === career.season;
-    club.titles = leagueTitles.filter((t) => t.clubId === club.clubId).length +
-      simulatedTrophies.filter((t) => t.clubId === club.clubId).length;
+    club.titles = club.clubId
+      ? leagueTitles.filter((t) => t.clubId === club.clubId).length +
+        simulatedTrophies.filter((t) => t.clubId === club.clubId).length
+      : 0;
   }
 
   leagueTitles.sort((a, b) => b.season - a.season);

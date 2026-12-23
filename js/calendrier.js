@@ -143,15 +143,14 @@ export function buildLeagueFixtures(options) {
     }));
     cycle++;
   }
-  const maxMatchday = existing.reduce((max, m) =>
-    Math.max(max, Number.parseInt(m.matchday, 10) || 0), 0);
-  let matchday = Math.max(existing.length, maxMatchday) + 1;
+  // Journées bornées à la saison : un match saisi à la main avec une
+  // journée aberrante (ex. 99) ne repousse plus tout le calendrier
+  // généré en journées 100+, dates des années suivantes. On complète
+  // après les matchs existants, dans les 20 journées de la saison ;
+  // le nettoyage d'ordre renumérote proprement si besoin.
+  let matchday = existing.length + 1;
   const fixtures = [];
-  for (const item of queue) {
-    if (fixtures.length >= missing) break;
-    const key = `${item.club.id}|${item.venue}`;
-    if (taken.has(key)) continue;
-    taken.add(key);
+  const pushFixture = (item) => {
     fixtures.push({
       opponent: item.club.nom,
       opponentLeagueId: league.id,
@@ -165,6 +164,21 @@ export function buildLeagueFixtures(options) {
       generated: true,
     });
     matchday++;
+  };
+  for (const item of queue) {
+    if (fixtures.length >= missing) break;
+    const key = `${item.club.id}|${item.venue}`;
+    if (taken.has(key)) continue;
+    taken.add(key);
+    pushFixture(item);
+  }
+  // Très petit championnat : toutes les combinaisons adversaire+lieu
+  // sont épuisées avant d'atteindre la cible. On recommence un cycle
+  // plutôt que de livrer une saison incomplète en silence.
+  let guard = 0;
+  while (fixtures.length < missing && queue.length && guard < missing + queue.length) {
+    pushFixture(queue[guard % queue.length]);
+    guard++;
   }
   return fixtures;
 }
@@ -200,11 +214,21 @@ export function cleanUpcomingOrder(matches, options = {}) {
 export function moveUpcomingMatch(matches, matchId, direction, options = {}) {
   const playedCount = options.playedCount || 0;
   const seasonStartYear = options.seasonStartYear || 2026;
+  // Échec sans effet de bord : si le déplacement est impossible, les
+  // journées/dates d'origine sont restaurées (avant, le nettoyage
+  // interne mutait le calendrier même quand rien ne bougeait).
+  const snapshot = (matches || []).map((m) =>
+    ({ m, matchday: m.matchday, date: m.date }));
   const upcoming = cleanUpcomingOrder(matches,
     { playedCount, seasonStartYear });
   const index = upcoming.findIndex((m) => m.id === matchId);
   const swapWith = index + (direction < 0 ? -1 : 1);
-  if (index < 0 || swapWith < 0 || swapWith >= upcoming.length) return false;
+  if (index < 0 || swapWith < 0 || swapWith >= upcoming.length) {
+    for (const { m, matchday, date } of snapshot) {
+      m.matchday = matchday; m.date = date;
+    }
+    return false;
+  }
   [upcoming[index], upcoming[swapWith]] =
     [upcoming[swapWith], upcoming[index]];
   upcoming.forEach((m, i) => {
@@ -454,7 +478,7 @@ function potOf(pots, id) {
 // Déterministe : mêmes données, même cérémonie, rejouable à volonté.
 export function competitionCeremony(comp) {
   if (!comp) return null;
-  const participants = comp.participants || [];
+  const participants = [...new Set(comp.participants || [])];
   const pots = drawPots(participants);
   const firstRound = (comp.rounds && comp.rounds[0]) || { label: "", matches: [] };
   const drawSteps = firstRound.matches.map((m, i) => ({
@@ -527,7 +551,10 @@ export function annualPlayerScore(candidate) {
     + Math.max(0, 34 - (candidate.clubGa ?? 34)) * (group === "gardien" ? 1.1
       : group === "defenseur" ? 0.8 : 0.25)
     + (candidate.trophies || 0) * 9
-    + (candidate.clubRank === 1 ? 8 : candidate.clubRank <= 4 ? 4 : 0);
+    // Rang inconnu (null) : aucun bonus. Avant, null <= 4 valait vrai
+    // et offrait +4 à un joueur sans classement.
+    + (candidate.clubRank === 1 ? 8
+      : candidate.clubRank != null && candidate.clubRank <= 4 ? 4 : 0);
   return Math.round((offensive + team) * 10) / 10;
 }
 function category(id, icon, label, ranked, nomineeCount = 3) {
@@ -542,12 +569,21 @@ function category(id, icon, label, ranked, nomineeCount = 3) {
 // coaches : entraîneurs des clubs du championnat (Dawells inclus).
 export function computeAnnualAwards(options) {
   const { season, candidates = [], coaches = [] } = options || {};
-  const scored = candidates
+  const scoredAll = candidates
     .filter((c) => c && c.name)
     .map((c) => ({ ...c, group: groupOf(c.pos),
       score: annualPlayerScore(c) }))
     .sort((a, b) => b.score - a.score || (b.goals || 0) - (a.goals || 0) ||
       a.name.localeCompare(b.name));
+  // Un même joueur présent deux fois dans le pool (base + stats) ne
+  // prend pas deux places de nominé : on garde sa meilleure ligne.
+  const seenKeys = new Set();
+  const scored = scoredAll.filter((c) => {
+    const key = c.key || c.name;
+    if (seenKeys.has(key)) return false;
+    seenKeys.add(key);
+    return true;
+  });
   const byGroup = (group) => scored.filter((c) => c.group === group);
   const coachRanked = [...coaches]
     .filter((c) => c && c.name)
@@ -557,7 +593,8 @@ export function computeAnnualAwards(options) {
       score: Math.round(((c.points || 0)
         + ((c.points || 0) - (c.clubForce || 2.5) * 11) * 0.8
         + (c.trophies || 0) * 12
-        + (c.rank === 1 ? 10 : c.rank <= 4 ? 5 : 0)) * 10) / 10,
+        + (c.rank === 1 ? 10
+          : c.rank != null && c.rank <= 4 ? 5 : 0)) * 10) / 10,
     }))
     .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
   // Équipe de l'année en 4-3-3, joueurs distincts.

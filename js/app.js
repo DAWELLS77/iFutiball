@@ -73,6 +73,12 @@ export function ensureLogic() {
         competitionCeremony, computeAnnualAwards,
         SEASON_TARGET_MATCHES } = calendrier);
       logicReady = true;
+    }).catch((err) => {
+      // Un échec de chargement (réseau coupé au mauvais moment) ne
+      // doit pas condamner la session : sans ce reset, la promesse
+      // rejetée était resservie à chaque écran jusqu'au rechargement.
+      logicPromise = null;
+      throw err;
     });
   }
   return logicPromise;
@@ -179,7 +185,7 @@ export function initPresseLogos() {
         PRESSE_LOGO_COVERAGE = mod.PRESSE_LOGO_COVERAGE || null;
         presseLogoAtlasUrl = await base64BlobUrl(mod.PRESSE_LOGO_ATLAS);
         loadAtlasImage(presseLogoAtlasUrl, () => { presseLogosReady = true; scheduleAtlasRender(); });
-      } catch { presseLogosReady = false; }
+      } catch { presseLogosReady = false; presseLogosPromise = null; }
     })();
   }
   return presseLogosPromise;
@@ -356,13 +362,29 @@ export function pumpPortraitQueue() {
       job.entry.waiters.splice(0).forEach((fn) => { try { fn(); } catch { /* écran parti */ } });
       done();
     };
-    img.onerror = () => { job.entry.ready = false; done(); };
+    img.onerror = () => {
+      // Échec : on oublie l'entrée pour qu'un prochain écran retente,
+      // et on réveille les écrans en attente au lieu de les laisser
+      // pendus (avant, l'atlas raté était caché pour la session).
+      portraitAtlases.delete(job.leagueId);
+      job.entry.waiters.splice(0).forEach((fn) => { try { fn(); } catch { /* écran parti */ } });
+      done();
+    };
     img.src = job.entry.url;
-  }).catch(() => { job.entry.ready = false; done(); });
+  }).catch(() => {
+    portraitAtlases.delete(job.leagueId);
+    job.entry.waiters.splice(0).forEach((fn) => { try { fn(); } catch { /* écran parti */ } });
+    done();
+  });
 }
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Couleur injectée dans un style inline : uniquement du #rrggbb.
+// Une couleur de club/manager venue d'un import ou d'une ancienne
+// sauvegarde ne doit pas pouvoir sortir de l'attribut style.
+export const safeColor = (c, fallback = "#0066ff") =>
+  /^#[0-9a-f]{6}$/i.test(String(c || "")) ? String(c) : fallback;
 
 export function showToast(message) {
   toast.textContent = message;
@@ -374,7 +396,7 @@ export function showToast(message) {
 export let persistInFlight = null;
 export let persistAgain = false;
 export async function persist() {
-  if (!career) return;
+  if (!career) return false;
   // v17 : fusionner les sauvegardes rapprochées (chaque action en
   // déclenchait une, JSON + IndexedDB + localStorage synchrones).
   if (persistInFlight) { persistAgain = true; return persistInFlight; }
@@ -386,6 +408,7 @@ export async function persist() {
     } while (persistAgain);
     const time = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
     saveIndicator.textContent = ok ? `Sauvegardé ✓ ${time}` : "Sauvegarde impossible";
+    return ok;
   })().finally(() => { persistInFlight = null; });
   return persistInFlight;
 }
@@ -424,7 +447,7 @@ export function crestHtml(club, size) {
   }
   // Repli : écusson généré maison (club libre ou logo manquant).
   const shape = club.plain ? "plain" : CREST_SHAPES[crestSeed(club.seed || club.initials) % CREST_SHAPES.length];
-  const style = `background:${crestBackground(club.color, shape)}${size ? `;width:${size}px;height:${size}px` : ""}`;
+  const style = `background:${crestBackground(safeColor(club.color), shape)}${size ? `;width:${size}px;height:${size}px` : ""}`;
   return `<div class="crest crest-${shape}" style="${style}" aria-hidden="true"><span>${esc(club.initials)}</span></div>`;
 }
 
@@ -549,7 +572,7 @@ export function careerLeagueLabel() {
 export function coachAvatarHtml(coach, size) {
   const px = size || 64;
   if (coach.custom && coach.portrait) {
-    return `<img class="crest coach-avatar coach-custom-portrait" src="${coach.portrait}" width="${px}" height="${px}" alt="Portrait de ${esc(coach.nom)}">`;
+    return `<img class="crest coach-avatar coach-custom-portrait" src="${esc(coach.portrait)}" width="${px}" height="${px}" alt="Portrait de ${esc(coach.nom)}">`;
   }
   const portraitIndex = PORTRAIT_INDEX[coach.id];
   if (portraitIndex !== undefined && portraitsReady && portraitAtlasUrl) {
@@ -559,7 +582,7 @@ export function coachAvatarHtml(coach, size) {
     return `<div class="crest coach-avatar coach-portrait" style="${style}" role="img" aria-label="Portrait de ${esc(coach.nom)}"></div>`;
   }
   // Repli : avatar généré initiales + couleur (atlas pas encore prêt).
-  const style = `background:linear-gradient(150deg, ${coach.couleur}, #05070d 170%)${size ? `;width:${size}px;height:${size}px` : ""}`;
+  const style = `background:linear-gradient(150deg, ${safeColor(coach.couleur)}, #05070d 170%)${size ? `;width:${size}px;height:${size}px` : ""}`;
   return `<div class="crest coach-avatar" style="${style}" aria-hidden="true">${esc(initialsFromName(coach.nom))}</div>`;
 }
 export function coachInfoHtml(coach, text) {
@@ -639,16 +662,28 @@ export function statsRow(stats) {
 }
 
 /* ---------- Feuille du bas ---------- */
+let sheetReturnFocus = null;
 export function openSheet(title, bodyHtml) {
+  if (sheet.hidden) sheetReturnFocus = document.activeElement;
   sheetTitle.textContent = title;
   sheetBody.innerHTML = bodyHtml;
   sheet.hidden = false;
   sheetBackdrop.hidden = false;
+  // Feuille modale : le focus entre dedans (bouton fermer), sinon le
+  // clavier/lecteur d'écran reste sur l'écran derrière. Les feuilles
+  // avec champ (code d'effacement) reposent le focus ensuite.
+  const closeBtn = document.getElementById("sheet-close");
+  if (closeBtn) closeBtn.focus({ preventScroll: true });
 }
 export function closeSheet() {
+  const wasOpen = !sheet.hidden;
   sheet.hidden = true;
   sheetBackdrop.hidden = true;
   sheetBody.innerHTML = "";
+  if (wasOpen && sheetReturnFocus && document.contains(sheetReturnFocus)) {
+    sheetReturnFocus.focus({ preventScroll: true });
+  }
+  sheetReturnFocus = null;
 }
 sheetBackdrop.addEventListener("click", closeSheet);
 export const sheetClose = document.getElementById("sheet-close");
@@ -838,9 +873,18 @@ export function preseasonSummaryHtml() {
 export async function ensureAnnualAwards() {
   if (!career || !logicReady || !computeAnnualAwards) return null;
   ensureWorld();
+  // Empreinte des résultats : éditer/annuler un score après la
+  // cérémonie figée invalide les lauréats (recalcul), au lieu de
+  // garder un palmarès devenu faux.
+  const fingerprint = (career.matches || [])
+    .filter((m) => m.played)
+    .map((m) => `${m.id}:${m.scoreFor}-${m.scoreAgainst}:${m.scorersText || ""}`)
+    .join("|");
   const stored = (career.annualAwards || [])
     .find((a) => a.season === career.season);
-  if (stored) return { awards: stored, stored: true };
+  if (stored && stored.fingerprint === fingerprint) {
+    return { awards: stored, stored: true };
+  }
   const mod = await ensurePlayers();
   const world = career.world;
   const leagueId = career.club.clubId
@@ -856,7 +900,7 @@ export async function ensureAnnualAwards() {
     }
   }
   const tally = mod
-    ? computeScorers(career, mod, 1, Math.max(1, world.round))
+    ? computeScorers(career, mod, 1, Math.min(SEASON_TARGET_MATCHES, Math.max(1, world.round)))
     : { scorers: [], assisters: [] };
   const statsByKey = new Map();
   for (const entry of [...(tally.scorers || []), ...(tally.assisters || [])]) {
@@ -886,10 +930,16 @@ export async function ensureAnnualAwards() {
   // Tous les clubs du championnat à égalité, le sien compris sans
   // aucun bonus : la neutralité commence par le pool de candidats.
   if (mod) {
+    // Pool cohérent avec le mercato : mon club = mon effectif actuel
+    // (recrues comprises), et mes joueurs sont exclus des autres
+    // clubs (un acheté ne reste pas candidat chez son ancien club,
+    // un vendu ne reste pas candidat chez moi).
+    const myKeys = new Set((career.squad || []).map((pl) => pl.key));
     for (const row of rows) {
-      for (const player of mod.squadOf(row.clubId) || []) {
-        addCandidate(player, row.clubId);
-      }
+      const pool = row.clubId === career.club.clubId
+        ? (career.squad || [])
+        : (mod.squadOf(row.clubId) || []).filter((pl) => !myKeys.has(pl.key));
+      for (const player of pool) addCandidate(player, row.clubId);
     }
   }
   // Buteurs saisis / collection hors base : éligibles par leurs stats.
@@ -917,8 +967,9 @@ export async function ensureAnnualAwards() {
     candidates, coaches, provisional: !seasonDone,
   });
   if (seasonDone) {
-    career.annualAwards = [...(career.annualAwards || []), awards]
-      .slice(-20);
+    awards.fingerprint = fingerprint;
+    career.annualAwards = [...(career.annualAwards || [])
+      .filter((a) => a.season !== career.season), awards].slice(-20);
     await persist();
     return { awards, stored: true };
   }
@@ -1181,8 +1232,15 @@ export async function ensureWindowContent() {
   }));
   if (win.open) {
     const allClubs = LEAGUES.flatMap((l) => l.clubs.map((c) => ({ club: c, league: l })));
+    // Ni le joueur protégé par le propriétaire, ni un joueur ayant
+    // déjà une offre en attente (doublons d'une fenêtre à l'autre).
+    const excluded = new Set([
+      ...(m.protectedPlayerKey ? [m.protectedPlayerKey] : []),
+      ...(m.offers || []).map((o) => o.playerKey),
+    ]);
     m.offers.push(...generateIncomingOffers({
-      squad: career.squad, myClub: club, myLeague: league, allClubs,
+      squad: career.squad.filter((pl) => !excluded.has(pl.key)),
+      myClub: club, myLeague: league, allClubs,
       positions: mod ? mod.POSITIONS : [], seed: `${career.id}-${wid}`,
     }));
   }
@@ -1215,7 +1273,17 @@ export const MARKET_KEY = "ifutiball-marche-entraineur";
 export function loadMarket() {
   try {
     const raw = JSON.parse(localStorage.getItem(MARKET_KEY) || "null");
-    if (raw && Array.isArray(raw.refused)) return raw;
+    if (raw && Array.isArray(raw.refused)) {
+      // Types forcés : un marché importé/abîmé avec des chaînes
+      // cassait les compteurs (simulatedSeasons += 1 concaténait).
+      return {
+        refused: raw.refused.filter((k) => typeof k === "string").slice(0, 500),
+        simulatedSeasons: Number.isFinite(raw.simulatedSeasons)
+          ? Math.max(0, Math.trunc(raw.simulatedSeasons)) : 0,
+        yearOffset: Number.isFinite(raw.yearOffset)
+          ? Math.max(0, Math.trunc(raw.yearOffset)) : 0,
+      };
+    }
   } catch { /* stockage indisponible */ }
   return { refused: [], simulatedSeasons: 0, yearOffset: 0 };
 }
@@ -1256,8 +1324,12 @@ export function roleBadgesHtml(player) {
 export function vestiaireSummaryHtml() {
   if (!career || !logicReady) return "";
   const v = career.vestiaire || {};
-  const styleT = findStyleTerrain(career.coachStyle && career.coachStyle.terrain);
-  const styleH = findStyleHors(career.coachStyle && career.coachStyle.horsTerrain);
+  const rawT = career.coachStyle && career.coachStyle.terrain;
+  const rawH = career.coachStyle && career.coachStyle.horsTerrain;
+  const styleT = COACH_STYLES_TERRAIN.some((x) => x.id === rawT)
+    ? findStyleTerrain(rawT) : null;
+  const styleH = COACH_STYLES_HORS.some((x) => x.id === rawH)
+    ? findStyleHors(rawH) : null;
   const subT = findSubTactic(career.coachStyle && career.coachStyle.subTactic);
   const subP = findSubPhilosophy(career.coachStyle && career.coachStyle.subPhilosophy);
   const personal = [subT, subP].filter((x) => x.id !== "aucune");
@@ -1269,8 +1341,8 @@ export function vestiaireSummaryHtml() {
   return `<section class="card">
     <h2 style="margin-top:0">🗳️ Vestiaire & identité</h2>
     ${managerIdentityHtml()}
-    <p style="margin:8px 0 0">Base du manager : ${styleT.icon} <strong>${esc(styleT.nom)}</strong> · ${styleH.icon} <strong>${esc(styleH.nom)}</strong><br>
-    <span class="club-meta">${esc(styleT.effet || styleT.desc || "")} ${esc(styleH.effet || styleH.desc || "")}</span>
+    ${styleT && styleH ? `<p style="margin:8px 0 0">Base du manager : ${styleT.icon} <strong>${esc(styleT.nom)}</strong> · ${styleH.icon} <strong>${esc(styleH.nom)}</strong><br>
+    <span class="club-meta">${esc(styleT.effet || styleT.desc || "")} ${esc(styleH.effet || styleH.desc || "")}</span>` : `<p style="margin:8px 0 0">Base du manager : <strong>style non renseigné</strong> (ancienne sauvegarde ou import).` }
     ${personal.length ? `<br>Ta couche personnelle : ${personal.map((x) => `${x.icon} <strong>${esc(x.nom)}</strong>`).join(" · ")}<br>
     <span class="club-meta">${personal.map((x) => esc(x.effet)).join(" ")}</span>` : ""}</p>
     <p class="club-meta" style="margin:8px 0 0">Jalousie : <strong>${Math.round(v.jealousy || 0)} %</strong> — ${jealousyLabel(v.jealousy || 0)}
@@ -1484,7 +1556,8 @@ export function viewHome() {
         </div>
       </div>
       ${career.coachId && findCoach(career.coachId) ? `<div class="coach-home">${coachCardHtml(findCoach(career.coachId))}</div>` : ""}
-      ${career.club.clubId && clubAnywhere(career.club.clubId) ? honoursHtml(clubAnywhere(career.club.clubId).league, clubAnywhere(career.club.clubId).club, 40) : ""}
+      ${(() => { const found = career.club.clubId ? clubAnywhere(career.club.clubId) : null;
+        return found ? honoursHtml(found.league, found.club, 40) : ""; })()}
       ${statsRow(stats)}
     </section>
     ${dashAlertsHtml()}
@@ -1556,8 +1629,18 @@ export function confirmSheet(title, text, onConfirm, confirmLabel) {
     error.textContent = input.value.length === 4 && !ok ? "Code incorrect." : "";
   });
   document.getElementById("c-no").addEventListener("click", closeSheet);
-  yes.addEventListener("click", () => {
-    if (deletionCodeMatches(code, input.value)) onConfirm();
+  let confirmed = false;
+  const confirm = () => {
+    // Un double tap ne doit pas appliquer deux fois l'effacement /
+    // l'import destructif.
+    if (confirmed || !deletionCodeMatches(code, input.value)) return;
+    confirmed = true;
+    yes.disabled = true;
+    onConfirm();
+  };
+  yes.addEventListener("click", confirm);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); confirm(); }
   });
   setTimeout(() => input.focus({ preventScroll: true }), 60);
 }
@@ -1576,6 +1659,11 @@ export function importCareerFlow() {
     if (!file) return;
     let bundle;
     try {
+      // Taille vérifiée AVANT lecture : charger un fichier énorme en
+      // mémoire sur A15 pour le refuser ensuite ne sert à rien.
+      if (file.size > 25 * 1024 * 1024) {
+        throw new Error("Fichier trop gros pour iFutiball (25 Mo maximum). Rien n'a été importé.");
+      }
       bundle = parseImportedBundle(await file.text());
     } catch (err) {
       openSheet("Import impossible", `
@@ -1589,40 +1677,64 @@ export function importCareerFlow() {
     const imported = bundle.career;
     const importedPortraits = bundle.customPortraits;
     const importedManagers = bundle.customManagers;
+    let applying = false;
     const apply = async () => {
-      if (imported) {
-        career = imported;
-        ensureBudget(); ensureWorld();
-      }
-      if (Object.keys(importedPortraits).length) {
-        customPortraits = await replaceCustomPortraits(importedPortraits);
-      }
-      if (importedManagers.length) {
-        const merged = sanitizeCustomManagers([...importedManagers, ...customManagers]);
-        const saved = await saveCustomManagers(merged);
-        if (saved) customManagers = saved;
-      } else if (imported && imported.managerProfile && imported.managerProfile.custom) {
-        const recovered = coachFromProfile(imported.managerProfile);
-        if (recovered && !customManagers.some((c) => c.id === recovered.id)) {
-          const saved = await saveCustomManagers([recovered, ...customManagers]);
-          if (saved) customManagers = saved;
+      if (applying) return;
+      applying = true;
+      const problems = [];
+      try {
+        if (imported) {
+          career = imported;
+          ensureBudget(); ensureWorld();
         }
+        if (Object.keys(importedPortraits).length) {
+          customPortraits = await replaceCustomPortraits(importedPortraits);
+        }
+        if (importedManagers.length) {
+          const merged = sanitizeCustomManagers([...importedManagers, ...customManagers]);
+          const saved = await saveCustomManagers(merged);
+          if (saved) customManagers = saved;
+          else problems.push("managers créés non enregistrés (stockage plein ?)");
+        } else if (imported && imported.managerProfile && imported.managerProfile.custom) {
+          const recovered = coachFromProfile(imported.managerProfile);
+          if (recovered && !customManagers.some((c) => c.id === recovered.id)) {
+            const saved = await saveCustomManagers([recovered, ...customManagers]);
+            if (saved) customManagers = saved;
+            else problems.push("manager de la carrière non enregistré");
+          }
+        }
+        applyImportedSettings(bundle.settings);
+        if (career && !(await persist())) {
+          problems.push("carrière importée mais sauvegarde impossible sur cet appareil");
+        }
+      } catch (_) {
+        problems.push("une partie de l'import a échoué");
       }
-      applyImportedSettings(bundle.settings);
-      if (career) await persist();
       closeSheet();
       location.hash = "#/accueil"; render();
-      showToast(imported ? `Carrière importée : ${career.club.name} ✓`
+      // Jamais de faux succès : si un morceau n'a pas pu être
+      // enregistré, on le dit au lieu d'afficher ✓.
+      showToast(problems.length
+        ? `Import partiel : ${problems.join(" ; ")}`
+        : imported ? `Carrière importée : ${career.club.name} ✓`
         : "Données importées ✓");
     };
+    const currentMarket = loadMarket();
+    const mergedManagerIds = new Set(
+      [...importedManagers, ...customManagers].map((m) => m.id));
+    // La bibliothèque est plafonnée à 100 managers : au-delà, la
+    // fusion en laisserait tomber en silence, c'est destructif.
+    const managersOverflow = mergedManagerIds.size > 100;
     const destructive = Boolean(imported && career) ||
       (Object.keys(importedPortraits).length && Object.keys(customPortraits).length) ||
       importedManagers.some((m) => customManagers.some((c) => c.id === m.id &&
         JSON.stringify(c) !== JSON.stringify(m))) ||
+      managersOverflow ||
       Boolean(bundle.settings.coachMarket &&
         JSON.stringify(bundle.settings.coachMarket) !==
-          JSON.stringify(loadMarket()) &&
-        (loadMarket().refused || []).length);
+          JSON.stringify(currentMarket) &&
+        (currentMarket.refused.length ||
+         currentMarket.simulatedSeasons || currentMarket.yearOffset));
     const lines = [
       summary.hasCareer
         ? `🏟️ Carrière : <strong>${esc(summary.clubName)}</strong>` +
@@ -1637,6 +1749,9 @@ export function importCareerFlow() {
       `🖼️ Portraits personnalisés : ${summary.customPortraits}` +
         (summary.customPortraits ? " — remplacent les tiens" : ""),
       summary.hasSettings ? "⚙️ Préférences locales incluses" : "",
+      managersOverflow
+        ? `⚠️ Bibliothèque de managers plafonnée à 100 : ${mergedManagerIds.size - 100} manager(s) ne pourront pas être gardés après fusion.`
+        : "",
       `📦 Format schéma ${summary.sourceSchemaVersion}` +
         (summary.appVersion ? ` · exporté depuis iFutiball ${esc(summary.appVersion)}` : "") +
         (summary.exportedAt ? ` · ${esc(summary.exportedAt.slice(0, 10))}` : ""),
@@ -1747,8 +1862,10 @@ function navPanelHtml(section) {
         <span class="soon-badge">Bientôt disponible</span>
       </button>`;
     }
+    // Paramètre exact : sur #/vestiaire?dossards-list, seul l'item
+    // « Numéros de maillot » est actif, pas aussi « Vestiaire ».
     const active = item.route === routeName &&
-      (!item.param || item.param === routeParam);
+      (item.param || "") === (routeParam || "");
     return `<a class="fm-nav-item${active ? " active" : ""}" href="${esc(navItemHref(item))}" data-route="${esc(item.route)}">
       <span class="fm-nav-item-icon" aria-hidden="true">${esc(item.icon || "•")}</span>
       <span class="fm-nav-item-text"><strong>${esc(item.label)}</strong><small>${esc(item.desc || "")}</small></span>
@@ -1784,6 +1901,7 @@ export function buildNav() {
     btn.addEventListener("click", () => toggleNavSection(btn.dataset.section)));
   updateNavActive();
 }
+let lastNavSection = null;
 export function updateNavActive() {
   if (!fmNavBar) return;
   const [name, param] = (location.hash.replace("#/", "") || "accueil").split("?");
@@ -1794,6 +1912,17 @@ export function updateNavActive() {
     if (on) btn.setAttribute("aria-current", "page");
     else btn.removeAttribute("aria-current");
   });
+  // Barre défilante mobile : la rubrique active (ex. Plus, tout au
+  // bout) peut être hors écran après une navigation par lien rapide.
+  // On la ramène dans la barre, uniquement quand elle change, sans
+  // animation (pas de clignotement, pas de saut de page).
+  if (activeSection !== lastNavSection) {
+    lastNavSection = activeSection;
+    const btn = fmNavBar.querySelector(`[data-section="${activeSection}"]`);
+    if (btn && fmNavBar.scrollWidth > fmNavBar.clientWidth) {
+      btn.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
 }
 document.addEventListener("click", (e) => {
   if (fmNav && openNavSectionId && !fmNav.contains(e.target)) closeNavPanel();
@@ -1813,6 +1942,20 @@ export function render() {
     return;
   }
   const routeKey = `${name}?${param || ""}`;
+  // Sous-catégorie ancrée du même écran (Capitaine, Numéros,
+  // Sélections) : l'écran est déjà rendu, on défile jusqu'à la
+  // section sans tout reconstruire (fluidité + pas de clignotement).
+  if (param && lastRouteKey && lastRouteKey.split("?")[0] === name &&
+      placeholderRouteKey !== routeKey) {
+    const anchor = document.getElementById(param);
+    if (anchor && app.contains(anchor)) {
+      lastRouteKey = routeKey;
+      closeNavPanel();
+      updateNavActive();
+      anchor.scrollIntoView();
+      return;
+    }
+  }
   const sameScreen = routeKey === lastRouteKey;
   // Correctif clignotement (2026-12-22) : l'animation d'entrée
   // (screen-in) ne joue qu'à l'arrivée sur un écran, une seule fois.
@@ -1832,7 +1975,9 @@ export function render() {
   let savedFields = null, savedFocus = null;
   if (sameScreen) {
     savedFields = [...app.querySelectorAll("input[id], select[id], textarea[id]")]
-      .map((el) => [el.id, el.type === "checkbox" ? el.checked : el.value]);
+      .filter((el) => el.type !== "file")
+      .map((el) => [el.id, el.type === "checkbox" || el.type === "radio"
+        ? el.checked : el.value]);
     if (document.activeElement && app.contains(document.activeElement)) {
       savedFocus = document.activeElement.id || null;
     }
@@ -1854,6 +1999,11 @@ export function render() {
       const [current] = (location.hash.replace("#/", "") || "accueil").split("?");
       if (current === name) render();
     }).catch(() => {
+      // Ne pas écraser l'écran actuel si Dawells a navigué ailleurs
+      // pendant le chargement raté.
+      const [current] = (location.hash.replace("#/", "") || "accueil").split("?");
+      if (current !== name) return;
+      placeholderRouteKey = null;
       app.innerHTML = `<section class="card empty">Écran impossible à charger. Vérifie ta connexion puis réessaie.<br>
         <button class="btn btn-primary btn-small" type="button" onclick="location.reload()">🔄 Réessayer</button></section>`;
     });
@@ -1864,7 +2014,7 @@ export function render() {
     for (const [id, value] of savedFields) {
       const el = document.getElementById(id);
       if (!el || !app.contains(el)) continue;
-      if (el.type === "checkbox") el.checked = value;
+      if (el.type === "checkbox" || el.type === "radio") el.checked = value;
       else if (el.value !== value && document.activeElement !== el) el.value = value;
       else if (savedFocus === id) el.value = value;
     }
@@ -1876,12 +2026,12 @@ export function render() {
   updateNavActive();
   if (!sameScreen) {
     closeNavPanel();
-    if (name === "monde" && param === "selections") {
-      // Ancre Sélections : après le rendu, pas avant (étape 9).
-      document.getElementById("selections")?.scrollIntoView();
-    } else {
-      window.scrollTo(0, 0);
-    }
+    // Ancre de sous-catégorie (sélections, capitaine, dossards…) :
+    // après le rendu, pas avant (étape 9). scroll-margin-top en CSS
+    // compense les barres collantes.
+    const anchor = param ? document.getElementById(param) : null;
+    if (anchor && app.contains(anchor)) anchor.scrollIntoView();
+    else window.scrollTo(0, 0);
   } else if (scrollY > 0) {
     // Re-rendu du même écran (atlas prêt, recherche, action) : on ne
     // renvoie pas Dawells en haut de page ni ne ferme son menu.
@@ -1894,9 +2044,16 @@ buildNav();
 window.addEventListener("hashchange", render);
 
 (async () => {
-  const portraitsPromise = loadCustomPortraits().catch(() => ({}));
-  customManagers = await loadCustomManagers().catch(() => []);
-  career = await loadCareer();
+  // Les trois lectures de démarrage en parallèle : avant, managers
+  // puis carrière s'attendaient l'un l'autre avant le premier rendu.
+  const [loadedManagers, loadedCareer, loadedPortraits] = await Promise.all([
+    loadCustomManagers().catch(() => []),
+    loadCareer().catch(() => null),
+    loadCustomPortraits().catch(() => ({})),
+  ]);
+  customManagers = loadedManagers;
+  career = loadedCareer;
+  customPortraits = loadedPortraits;
   if (career && career.managerProfile && career.managerProfile.custom &&
       !customManagers.some((c) => c.id === career.coachId)) {
     const recovered = coachFromProfile(career.managerProfile);
@@ -1928,10 +2085,12 @@ window.addEventListener("hashchange", render);
     // logique au repos (voir loadLogicIdle), pour ne pas retarder
     // le premier rendu.
   }
-  customPortraits = await portraitsPromise;
   if (career) {
-    const time = new Date(career.updatedAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-    saveIndicator.textContent = `Sauvegardé ✓ ${time}`;
+    const savedAt = new Date(career.updatedAt);
+    if (!Number.isNaN(savedAt.getTime())) {
+      const time = savedAt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+      saveIndicator.textContent = `Sauvegardé ✓ ${time}`;
+    }
   }
   render();
   initAtlasesWhenIdle();
