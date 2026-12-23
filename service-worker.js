@@ -34,7 +34,7 @@
 // de contrat joueur par joueur, refus définitif, négociation après
 // la première saison).
 // Garder CACHE_VERSION en accord avec js/version.js.
-const CACHE_VERSION = "ifutiball-v35";
+const CACHE_VERSION = "ifutiball-v36";
 // Cache données PERSISTANT (étape 7, lenteur A15) : les gros fichiers
 // de données (atlas logos/portraits, base joueurs) vivent ici et ne
 // sont PAS purgés à chaque nouvelle version. Servis en
