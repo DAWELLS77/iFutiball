@@ -5,6 +5,11 @@
 // démarrage (voir js/error-journal.js pour la politique d'écran).
 import { installErrorJournal, recordError, setErrorPhase, getErrorPhase,
   showFatalErrorScreen } from "./error-journal.js";
+// Plein écran exact (v43, Dawells) : verrou d'agrandissement
+// désactivable dans Réglages, appliqué avant le premier rendu
+// (le script inline d'index.html a déjà posé la classe).
+import { initDisplayMode } from "./display-mode.js";
+initDisplayMode();
 import {
   CLUB_COLORS, CLUB_SUGGESTIONS, DIFFICULTIES,
   createCareer, createMatch, computeStats, matchOutcome,

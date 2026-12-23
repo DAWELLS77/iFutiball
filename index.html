@@ -2,7 +2,27 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <script>
+    // Plein écran exact (v43) : le choix persisté est appliqué avant
+    // le premier rendu, aucun flash zoomé/décalé. Défaut verrouillé ;
+    // désactivé dans Réglages = viewport libre, zoom normal.
+    // Même clé et mêmes contenus que js/display-mode.js.
+    (function () {
+      var exact = true;
+      try {
+        var raw = localStorage.getItem("ifutiball-affichage-v1");
+        var parsed = raw ? JSON.parse(raw) : null;
+        if (parsed && typeof parsed.exact === "boolean") exact = parsed.exact;
+      } catch (e) { /* stockage indisponible : défaut verrouillé */ }
+      document.documentElement.classList.toggle("ifutiball-exact", exact);
+      document.documentElement.classList.toggle("ifutiball-zoom-libre", !exact);
+      if (!exact) {
+        document.querySelector('meta[name="viewport"]').setAttribute(
+          "content", "width=device-width, initial-scale=1, viewport-fit=cover");
+      }
+    })();
+  </script>
   <title>iFutiball — Master League</title>
   <meta name="description" content="iFutiball, ta Master League sur mobile : carrière, mercato en euros, monde vivant, coupes, Europe et sélections simulées. Sauvegarde automatique.">
   <meta name="theme-color" content="#071426">
@@ -18,6 +38,7 @@
        Garder cette liste alignée sur la fermeture statique de
        js/app.js (vérifiée par tests-bugs-socle.mjs). -->
   <link rel="modulepreload" href="js/error-journal.js">
+  <link rel="modulepreload" href="js/display-mode.js">
   <link rel="modulepreload" href="js/model.js">
   <link rel="modulepreload" href="js/data-coaches.js">
   <link rel="modulepreload" href="js/data-leagues.js">

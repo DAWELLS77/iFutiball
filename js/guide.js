@@ -230,7 +230,11 @@ export function stopGuide(status) {
   active = null;
   if (typeof window !== "undefined") {
     window.removeEventListener("resize", onResize);
+    window.removeEventListener("orientationchange", onResize);
     window.removeEventListener("scroll", onResize, true);
+    if (window.visualViewport) {
+      window.visualViewport.removeEventListener("resize", onResize);
+    }
   }
   if (root && root.parentNode) root.parentNode.removeChild(root);
   if (status) {
@@ -264,7 +268,13 @@ export function startGuide({ hasCareer = false, fromStep = 0 } = {}) {
     ring: root.querySelector(".guide-ring"),
     card: root.querySelector(".guide-card"), onResize };
   window.addEventListener("resize", onResize);
+  // Rotation et plein écran exact (v43) : le surlignage suit
+  // l'élément réel après rotation ou bascule du réglage.
+  window.addEventListener("orientationchange", onResize);
   window.addEventListener("scroll", onResize, true);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", onResize);
+  }
   goToStep(fromStep);
   return true;
 }

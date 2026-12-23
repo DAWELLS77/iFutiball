@@ -7,6 +7,7 @@ import { clearJournal, formatJournalExport, loadJournal, recordError }
   from "./error-journal.js";
 import { guideDefaultEnabled, loadGuideState, setGuideEnabled, startGuide }
   from "./guide.js";
+import { exactDisplayEnabled, setExactDisplay } from "./display-mode.js";
 
 export function viewStats() {
   if (!career) { viewNeedCareer("📊 Statistiques", "Victoires, buts et série en cours apparaîtront dès ta première carrière créée."); return; }
@@ -363,6 +364,19 @@ export function viewSettings() {
       <button class="btn btn-ghost" id="s-guide-redo" type="button">🧭 Refaire le guide</button>
     </section>
     <section class="card settings-row">
+      <strong>📱 Plein écran exact</strong>
+      <small>L'app épouse exactement l'écran de ton appareil :
+      aucun débordement, ni trop gros ni trop petit, et
+      l'agrandissement au pincement ou au double-tap est verrouillé
+      pour ne pas décaler le jeu. Désactive-le si tu préfères
+      zoomer librement, par exemple pour mieux lire.</small>
+      <label class="guide-toggle-row">
+        <input type="checkbox" id="s-display-toggle"
+          ${exactDisplayEnabled() ? "checked" : ""}>
+        <span>Plein écran exact / verrouiller l'agrandissement</span>
+      </label>
+    </section>
+    <section class="card settings-row">
       <strong>🌍 Mise à jour mercato réel</strong>
       <small>Transferts confirmés du monde réel, appliqués à ta carrière
       après aperçu. Ton club et tes joueurs sont protégés. Vérification
@@ -484,6 +498,14 @@ export function viewSettings() {
   const guideRedo = document.getElementById("s-guide-redo");
   if (guideRedo) guideRedo.addEventListener("click", () =>
     startGuide({ hasCareer: Boolean(career) }));
+  const displayToggle = document.getElementById("s-display-toggle");
+  if (displayToggle) displayToggle.addEventListener("change", () => {
+    // Effet immédiat, sans rechargement ni toucher à la carrière.
+    setExactDisplay(displayToggle.checked);
+    showToast(displayToggle.checked
+      ? "📱 Plein écran exact activé"
+      : "📱 Zoom libre activé");
+  });
   bindMercatoReelButtons(app);
   document.getElementById("s-import").addEventListener("click", importCareerFlow);
   fillSecurityCard();

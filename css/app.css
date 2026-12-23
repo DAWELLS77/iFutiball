@@ -1324,3 +1324,154 @@ button.list-row { width: 100%; background: transparent; border-top: 0; border-le
 @media (prefers-reduced-motion: reduce) {
   .guide-ring, .guide-bar span { transition: none; }
 }
+
+/* ============================================================
+   Plein écran exact (v43, Dawells 2026-12-23) : l'app épouse
+   l'appareil, aucun débordement, ni trop gros ni trop petit.
+   Classe posée sur <html> par index.html puis js/display-mode.js ;
+   désactivée dans Réglages, tout ce bloc s'éteint et le zoom
+   navigateur redevient libre (accessibilité).
+   ============================================================ */
+html.ifutiball-exact {
+  /* Échelle bornée selon la largeur réelle : 15px sur très petit
+     écran, ~15,7px à 360px (A15), 17px maximum sur grand écran.
+     Les rem de toute l'app suivent, cartes comprises. */
+  font-size: clamp(15px, 4.35vw, 17px);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+  overscroll-behavior-x: none;
+}
+html.ifutiball-exact body {
+  width: 100%;
+  max-width: 100%;
+  /* Hauteur réelle du navigateur mobile : svh puis dvh en repli
+     progressif, jamais de bande vide sous l'app. */
+  min-height: 100svh;
+  min-height: 100dvh;
+  font-size: 1rem;
+  overflow-x: clip;
+  overscroll-behavior-x: none;
+  /* Défilement à un doigt libre, pincement/double-tap zoom refusés
+     (le meta viewport verrouillé fait le reste). */
+  touch-action: pan-x pan-y;
+}
+html.ifutiball-exact .app,
+html.ifutiball-exact .fm-nav,
+html.ifutiball-exact .sheet,
+html.ifutiball-exact .guide-card,
+html.ifutiball-exact .fm-nav-panel {
+  touch-action: pan-x pan-y;
+}
+/* Zones sûres : encoche et barres système respectées partout. */
+html.ifutiball-exact .topbar {
+  padding-top: calc(8px + env(safe-area-inset-top, 0px));
+  padding-left: max(14px, env(safe-area-inset-left, 0px));
+  padding-right: max(14px, env(safe-area-inset-right, 0px));
+}
+html.ifutiball-exact .fm-nav {
+  top: env(safe-area-inset-top, 0px);
+}
+html.ifutiball-exact .fm-nav-bar,
+html.ifutiball-exact .fm-subnav {
+  padding-left: max(8px, env(safe-area-inset-left, 0px));
+  padding-right: max(8px, env(safe-area-inset-right, 0px));
+}
+html.ifutiball-exact .app {
+  width: 100%;
+  padding-left: max(14px, env(safe-area-inset-left, 0px));
+  padding-right: max(14px, env(safe-area-inset-right, 0px));
+  padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+}
+html.ifutiball-exact .sheet {
+  width: min(640px, 100%);
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 12px);
+  padding-left: max(18px, env(safe-area-inset-left, 0px));
+  padding-right: max(18px, env(safe-area-inset-right, 0px));
+}
+html.ifutiball-exact .fm-nav-panel {
+  width: min(640px, 100%);
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 124px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+html.ifutiball-exact .guide-card {
+  left: max(12px, env(safe-area-inset-left, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px)
+    - env(safe-area-inset-bottom, 0px) - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+html.ifutiball-exact .toast {
+  max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px)
+    - env(safe-area-inset-right, 0px));
+}
+/* Aucun écran ne défile de côté : les grilles et rangées lourdes
+   (Monde, Mercato, Vestiaire, cérémonies, conférences en feuille)
+   se replient dans la largeur réelle au lieu de la dépasser. */
+html.ifutiball-exact .card,
+html.ifutiball-exact .table-card {
+  max-width: 100%;
+}
+html.ifutiball-exact .table-card {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+html.ifutiball-exact .stat-row,
+html.ifutiball-exact .segmented {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+html.ifutiball-exact .segmented { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+html.ifutiball-exact .segmented.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+html.ifutiball-exact .nominees {
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+}
+html.ifutiball-exact .team-of-year {
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+}
+html.ifutiball-exact .standing-row {
+  grid-template-columns: 30px minmax(0, 1fr) 28px 42px 42px 86px;
+}
+html.ifutiball-exact .bracket-match,
+html.ifutiball-exact .schedule-row,
+html.ifutiball-exact .real-fixture-head {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+html.ifutiball-exact .chip,
+html.ifutiball-exact .money,
+html.ifutiball-exact .match-score {
+  max-width: 100%;
+}
+html.ifutiball-exact img,
+html.ifutiball-exact video,
+html.ifutiball-exact canvas,
+html.ifutiball-exact svg {
+  max-width: 100%;
+}
+/* Champs de saisie : jamais sous 16px, sinon le navigateur zoome
+   tout seul au focus et décale l'app. */
+html.ifutiball-exact input[type="text"],
+html.ifutiball-exact input[type="date"],
+html.ifutiball-exact input[type="number"],
+html.ifutiball-exact input[type="search"],
+html.ifutiball-exact select,
+html.ifutiball-exact textarea {
+  font-size: max(16px, 1rem);
+  max-width: 100%;
+}
+@media (max-width: 520px) {
+  html.ifutiball-exact .standing-row {
+    grid-template-columns: 24px minmax(0, 1fr) 22px 36px 96px;
+  }
+  html.ifutiball-exact .card { padding: 16px 14px; }
+}
+/* Rotation / paysage téléphone : le contenu utilise la largeur
+   sans devenir énorme, le guide et les feuilles restent entiers. */
+@media (orientation: landscape) and (max-height: 500px) {
+  html.ifutiball-exact .app { max-width: 860px; padding-top: 12px; }
+  html.ifutiball-exact .guide-card { max-width: 640px; }
+  html.ifutiball-exact .sheet { max-height: calc(100dvh - 8px); }
+}
