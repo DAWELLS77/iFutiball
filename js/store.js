@@ -18,6 +18,7 @@
 // « tombe » datée qui empêche toute résurrection.
 
 import { normalizeCareer } from "./model.js";
+import { validateCareer } from "./career-validation.js";
 import { sanitizeCustomManagers } from "./data-coaches.js";
 import { exportPlayerDataJson, parseImportedBundle, sanitizePortraits }
   from "./data-transfer.js";
@@ -124,6 +125,23 @@ function lsWriteJson(key, value) {
 const metaTime = (meta, field) =>
   meta && typeof meta[field] === "string" ? meta[field] : "";
 
+// Lot C (v40) : validation des frontières au chargement. La copie
+// brute passe par validateCareer (réparations douces listées, jamais
+// de perte silencieuse) avant normalizeCareer. Carrière saine :
+// zéro réparation, comportement inchangé. Le dernier rapport est
+// exposé pour diagnostic (console + écrans éventuels).
+export let lastCareerValidation = null;
+function checkedCareer(raw) {
+  if (!raw) return null;
+  const report = validateCareer(raw);
+  lastCareerValidation = report;
+  if (report.repairs.length) {
+    console.warn("[iFutiball] Carrière réparée au chargement :",
+      report.repairs);
+  }
+  return report.ok ? normalizeCareer(report.career) : null;
+}
+
 export async function loadCareer() {
   // Étape 9 : comparer les deux copies par updatedAt — si IndexedDB a
   // échoué une fois, la copie localStorage plus récente ne doit pas
@@ -142,7 +160,7 @@ export async function loadCareer() {
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error || new Error("idb-abort"));
     });
-    fromIdb = normalizeCareer(read.career);
+    fromIdb = checkedCareer(read.career);
     idbMeta = read.meta;
   } catch (_) { /* repli ci-dessous */ }
   const lsMeta = lsReadJson(LS_CAREER_META_KEY);
@@ -160,7 +178,7 @@ export async function loadCareer() {
   if (lsMaybeNewer) {
     try {
       const text = localStorage.getItem(LS_KEY);
-      if (text) fromLs = normalizeCareer(JSON.parse(text));
+      if (text) fromLs = checkedCareer(JSON.parse(text));
     } catch (_) { /* stockage indisponible */ }
   }
   const newest = [fromIdb, fromLs].filter(Boolean)

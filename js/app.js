@@ -1,5 +1,10 @@
 // iFutiball — interface : accueil, création de carrière, ligues eFootball,
 // mon calendrier, saisie des résultats, statistiques, réglages.
+// Filet joueur (lot A) : PREMIER import, évalué avant tous les
+// autres modules — il installe le journal d'erreurs global dès le
+// démarrage (voir js/error-journal.js pour la politique d'écran).
+import { installErrorJournal, recordError, setErrorPhase, getErrorPhase,
+  showFatalErrorScreen } from "./error-journal.js";
 import {
   CLUB_COLORS, CLUB_SUGGESTIONS, DIFFICULTIES,
   createCareer, createMatch, computeStats, matchOutcome,
@@ -17,6 +22,26 @@ import { LEAGUES, findLeague, findClub, searchClubs, starsLabel, totalClubs, lea
 // Refonte FM (Dawells, 2026-12-22) : rubriques horizontales +
 // « Bientôt disponible » automatique, module pur sans DOM.
 import { NAV_SECTIONS, navItemIsSoon, navSectionForRoute, navItemHref } from "./navigation.js";
+// Déjà dans la fermeture statique via store.js : aucun octet de
+// démarrage en plus, sert aux sauvegardes automatiques (lot A).
+import { buildExportPayload } from "./data-transfer.js";
+
+// Filet joueur : callbacks du journal global. Erreur bénigne ou
+// d'arrière-plan = toast doux (une fois par 30 s max), jamais
+// d'écran bloquant ; écran d'erreur seulement si l'app est cassée
+// (démarrage/rendu), décidé dans error-journal.js.
+let lastSoftErrorToastAt = 0;
+installErrorJournal({
+  onHome: () => { location.hash = "#/accueil"; render(); },
+  onSoftError: () => {
+    const now = Date.now();
+    if (now - lastSoftErrorToastAt < 30000) return;
+    lastSoftErrorToastAt = now;
+    try {
+      showToast("⚠️ Petit souci noté dans Réglages → Sécurité & journal. Ta carrière est intacte.");
+    } catch (_) { /* toast pas encore prêt */ }
+  },
+});
 // v17 découpage (demande Dawells : « créer un fichier pour alléger les
 // charges de chaque fichier ») : les gros modules de logique et les
 // écrans sont chargés à la demande. L'accueil ne charge que le socle
@@ -570,6 +595,35 @@ export async function persist() {
     return ok;
   })().finally(() => { persistInFlight = null; });
   return persistInFlight;
+}
+
+// Sauvegarde automatique rotative (lot A, 3 emplacements, voir
+// js/backups-auto.js chargé à la demande : zéro octet au démarrage).
+// Ne lève JAMAIS : renvoie { ok, ... }. Politique d'échec, par
+// action (documentée aussi dans le rapport du lot) :
+// - mercato réel + quotidienne : on continue, échec journalisé ;
+// - import destructif, effacement carrière/manager, restauration
+//   qui écrase : l'appelant ANNULE l'action si ok est faux, pour ne
+//   jamais détruire sans filet (export manuel toujours possible).
+export async function takeAutoBackup(reason) {
+  try {
+    if (!career && !customManagers.length &&
+        !Object.keys(customPortraits).length) {
+      return { ok: true, skipped: true };
+    }
+    const payload = buildExportPayload({
+      career, customPortraits, customManagers,
+      settings: exportableSettings(),
+    });
+    const mod = await import("./backups-auto.js");
+    return await mod.takeAutoBackup(payload, reason);
+  } catch (err) {
+    recordError({ kind: "error", name: "SauvegardeAuto",
+      message: `Sauvegarde automatique (${reason}) impossible : ` +
+        `${(err && err.message) || err}`,
+      route: location.hash });
+    return { ok: false, reason: "stockage" };
+  }
 }
 
 // Écussons générés maison (aucun logo officiel) : forme et motif déterministes
@@ -2046,6 +2100,24 @@ export function importCareerFlow() {
       if (applying) return;
       applying = true;
       const problems = [];
+      // Filet joueur : sauvegarde automatique AVANT import. Si
+      // l'import écrase des données actuelles et que la sauvegarde
+      // échoue, on annule tout (rien n'a encore été touché) plutôt
+      // que détruire sans filet ; export manuel reste possible.
+      const backup = await takeAutoBackup("avant-import");
+      if (!backup.ok && destructive) {
+        applying = false;
+        openSheet("Import annulé pour protéger tes données", `
+          <p class="lead">La sauvegarde automatique de tes données
+          actuelles a échoué (stockage plein ou indisponible), donc
+          l'import qui les remplacerait est annulé. Rien n'a été
+          modifié. Exporte d'abord tes données depuis Réglages, ou
+          libère de l'espace, puis réessaie.</p>
+          <button class="btn btn-primary" id="imp-backup-close" type="button">Compris</button>`);
+        document.getElementById("imp-backup-close")
+          .addEventListener("click", closeSheet);
+        return;
+      }
       try {
         if (imported) {
           career = imported;
@@ -2395,12 +2467,28 @@ export function render() {
     }
   }
   const route = routes[name];
-  if (route.view) {
+  if (route.view || loadedScreens.has(name)) {
     placeholderRouteKey = null;
-    route.view(param);
-  } else if (loadedScreens.has(name)) {
-    placeholderRouteKey = null;
-    loadedScreens.get(name)(param);
+    // Filet joueur : un écran qui plante au rendu donne l'écran
+    // d'erreur propre (Recharger / Retour accueil), jamais une
+    // page blanche ou figée. La carrière n'est pas touchée.
+    const prevPhase = getErrorPhase();
+    setErrorPhase("render");
+    let renderOk = true;
+    try {
+      if (route.view) route.view(param);
+      else loadedScreens.get(name)(param);
+    } catch (err) {
+      renderOk = false;
+      const { entry } = recordError({ kind: "error",
+        name: err && err.name, message: err && err.message,
+        stack: err && err.stack, route: name, phase: "render" });
+      showFatalErrorScreen(entry);
+    } finally {
+      setErrorPhase(prevPhase);
+    }
+    if (!renderOk) { lastRouteKey = routeKey; return; }
+    if (prevPhase === "boot") setErrorPhase("ready");
   } else {
     placeholderRouteKey = routeKey;
     // Écran pas encore chargé : placeholder léger, puis rendu dès
@@ -2410,7 +2498,11 @@ export function render() {
       loadedScreens.set(name, mod[route.fn]);
       const [current] = (location.hash.replace("#/", "") || "accueil").split("?");
       if (current === name) render();
-    }).catch(() => {
+    }).catch((err) => {
+      recordError({ kind: "rejection", name: err && err.name,
+        message: `Écran ${name} impossible à charger : ` +
+          `${(err && err.message) || err}`,
+        stack: err && err.stack, route: name });
       // Ne pas écraser l'écran actuel si Dawells a navigué ailleurs
       // pendant le chargement raté.
       const [current] = (location.hash.replace("#/", "") || "accueil").split("?");
@@ -2541,6 +2633,19 @@ if (typeof MutationObserver !== "undefined") {
   if ("requestIdleCallback" in window) {
     requestIdleCallback(autoMercatoReel, { timeout: 5000 });
   } else setTimeout(autoMercatoReel, 1500);
+  // Filet joueur : sauvegarde automatique du jour, au repos après
+  // le premier rendu, seulement si une carrière existe et que la
+  // dernière sauvegarde date de plus de 24 h. Jamais bloquante,
+  // échec journalisé en silence.
+  const autoDailyBackup = () => {
+    if (!career) return;
+    import("./backups-auto.js").then(async (mod) => {
+      if (await mod.dailyBackupDue()) await takeAutoBackup("quotidienne");
+    }).catch(() => {});
+  };
+  if ("requestIdleCallback" in window) {
+    requestIdleCallback(autoDailyBackup, { timeout: 6000 });
+  } else setTimeout(autoDailyBackup, 2000);
   // Logique lourde au repos : les résumés de l'accueil apparaissent
   // ensuite sans retarder le premier affichage.
   const loadLogicIdle = () => ensureLogic().then(async () => {

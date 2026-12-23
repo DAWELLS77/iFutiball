@@ -2,7 +2,9 @@
 import { APP_CACHE_VERSION, APP_VERSION } from "./version.js";
 import { checkForAppUpdate, currentCacheVersion, UPDATE_STATES } from "./app-update.js";
 import { bindMercatoReelButtons, mercatoReelStatusHtml } from "./screen-mercato-reel.js";
-import { COACHES, LEAGUES, PATHS, TROPHY_TARGETS, app, career, closeSheet, coachAvatarHtml, coachCurrentClub, coachInfoHtml, coachProfile, coachesByPath, computeStats, confirmSheet, customManagers, customPortraits, deleteCareer, deleteCustomManager, esc, evaluateMissions, exportCareerJson, exportableSettings, findCoach, findPath, findScenario, importCareerFlow, persist, playstyleLabel, render, renewMissions, replaceCustomPortraits, saveIndicator, managerIdentityHtml, searchCoaches, seasonLabel, setCareer, setCustomPortraits, showToast, statsRow, viewNeedCareer } from "./app.js";
+import { COACHES, LEAGUES, PATHS, TROPHY_TARGETS, app, applyImportedSettings, career, closeSheet, coachAvatarHtml, coachCurrentClub, coachInfoHtml, coachProfile, coachesByPath, computeStats, confirmSheet, customManagers, customPortraits, deleteCareer, deleteCustomManager, ensureBudget, ensureWorld, esc, evaluateMissions, exportCareerJson, exportableSettings, findCoach, findPath, findScenario, importCareerFlow, persist, playstyleLabel, render, renewMissions, replaceCustomPortraits, saveCustomManagers, saveIndicator, managerIdentityHtml, searchCoaches, seasonLabel, setCareer, setCustomManagers, setCustomPortraits, showToast, statsRow, takeAutoBackup, viewNeedCareer } from "./app.js";
+import { clearJournal, formatJournalExport, loadJournal, recordError }
+  from "./error-journal.js";
 
 export function viewStats() {
   if (!career) { viewNeedCareer("📊 Statistiques", "Victoires, buts et série en cours apparaîtront dès ta première carrière créée."); return; }
@@ -75,6 +77,14 @@ export function viewCoaches() {
         confirmSheet("Effacer ce manager créé ?",
           `${coach.nom} sera retiré de ta liste de managers choisissables. Une carrière en cours qui l'incarne gardera son identité verrouillée. Cette action est définitive.`,
           async () => {
+            // Filet joueur : sauvegarde avant effacement, annulation
+            // si elle échoue (jamais détruire sans filet).
+            const backup = await takeAutoBackup("avant-effacement-manager");
+            if (!backup.ok) {
+              closeSheet();
+              showToast("Effacement annulé : sauvegarde automatique impossible (stockage plein ?). Exporte tes données d'abord.");
+              return;
+            }
             if (await deleteCustomManager(coach.id)) {
               closeSheet(); render(); showToast(`${coach.nom} effacé`);
             } else showToast("Effacement impossible sur cet appareil");
@@ -169,6 +179,158 @@ export function viewMissions() {
   }
 }
 
+// Sécurité & journal (lot A) : sauvegardes automatiques rotatives
+// (restauration en un tap, code 4 chiffres si elle écrase la
+// carrière actuelle) + journal d'erreurs local partageable.
+// Rempli en asynchrone : la liste ne bloque jamais les Réglages.
+async function fillSecurityCard() {
+  const body = document.getElementById("s-securite-body");
+  if (!body) return;
+  let backups = [];
+  let labels = {};
+  try {
+    const mod = await import("./backups-auto.js");
+    labels = mod.BACKUP_REASON_LABELS;
+    backups = await mod.listAutoBackups();
+  } catch (_) { /* liste vide, journal ci-dessous quand même */ }
+  if (!document.getElementById("s-securite-body")) return;
+  const journal = loadJournal();
+  const last = journal[journal.length - 1];
+  const fmtWhen = (iso) => {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? iso
+      : d.toLocaleString("fr-FR", { day: "numeric", month: "short",
+        hour: "2-digit", minute: "2-digit" });
+  };
+  body.innerHTML = `
+    ${backups.length ? `<ul class="plain-list">${backups.map((b) => `
+      <li><strong>${esc(b.clubName || "Sans carrière")}</strong>${b.season ? ` · saison ${b.season}` : ""}
+        <small class="club-meta">${esc(fmtWhen(b.at))} · ${esc(labels[b.reason] || "Sauvegarde automatique")}${b.sansPortraits ? " · sans portraits (trop gros)" : ""}</small>
+        <button class="btn btn-ghost btn-small" type="button"
+          data-restore-backup="${b.id}">↩️ Restaurer</button></li>`).join("")}
+      </ul>`
+    : `<small>Aucune sauvegarde automatique pour l'instant : la première
+      sera prise au prochain démarrage avec une carrière, ou avant un
+      import, un mercato réel ou un effacement.</small>`}
+    <small>Journal d'erreurs : <strong>${journal.length}</strong> entrée${journal.length > 1 ? "s" : ""}${last ? ` · dernier souci le ${esc(fmtWhen(last.at))} (écran ${esc(last.route)})` : " · aucun souci enregistré 🎉"}</small>
+    <button class="btn btn-ghost" id="s-journal-share" type="button">📤 Partager le journal</button>
+    ${journal.length ? `<button class="btn btn-ghost" id="s-journal-clear" type="button">🧹 Vider le journal</button>` : ""}`;
+  body.querySelectorAll("[data-restore-backup]").forEach((btn) =>
+    btn.addEventListener("click", () =>
+      restoreAutoBackup(Number(btn.dataset.restoreBackup))));
+  const shareBtn = document.getElementById("s-journal-share");
+  if (shareBtn) shareBtn.addEventListener("click", shareJournal);
+  const clearBtn = document.getElementById("s-journal-clear");
+  if (clearBtn) clearBtn.addEventListener("click", () => {
+    clearJournal();
+    showToast("Journal vidé ✓");
+    fillSecurityCard();
+  });
+}
+
+async function shareJournal() {
+  const text = formatJournalExport(loadJournal());
+  const name = `ifutiball-journal-${new Date().toISOString().slice(0, 10)}.txt`;
+  try {
+    const file = new File([text], name, { type: "text/plain" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file],
+        title: "Journal d'erreurs iFutiball" });
+      showToast("Journal partagé ✓");
+      return;
+    }
+    if (navigator.share) {
+      await navigator.share({ title: "Journal d'erreurs iFutiball", text });
+      showToast("Journal partagé ✓");
+      return;
+    }
+    throw new Error("partage natif indisponible");
+  } catch (err) {
+    if (err && err.name === "AbortError") return; // annulé par Dawells
+    try {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      showToast("Journal téléchargé ✓");
+    } catch (_) {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast("Journal copié ✓");
+      } catch (__) {
+        showToast("Partage du journal impossible sur cet appareil");
+      }
+    }
+  }
+}
+
+// Restauration d'une sauvegarde automatique : même validation que
+// l'import (checksum, migrations). Code 4 chiffres si elle écrase
+// la carrière/portraits/managers actuels ; sauvegarde de l'état
+// actuel prise juste avant (rotation), annulation si elle échoue
+// alors qu'on écrase quelque chose.
+async function restoreAutoBackup(id) {
+  let bundle, meta, plan;
+  try {
+    const mod = await import("./backups-auto.js");
+    ({ bundle, meta } = await mod.getAutoBackupBundle(id));
+    plan = mod.planRestore(bundle, {
+      hasCareer: Boolean(career),
+      hasPortraits: Boolean(Object.keys(customPortraits).length),
+      hasManagers: Boolean(customManagers.length),
+    });
+  } catch (err) {
+    recordError({ kind: "error", name: "Restauration",
+      message: (err && err.message) || "Restauration impossible",
+      route: "reglages" });
+    showToast((err && err.message) || "Restauration impossible");
+    return;
+  }
+  const apply = async () => {
+    const backup = await takeAutoBackup("avant-restauration");
+    if (!backup.ok && plan.needsCode) {
+      closeSheet();
+      showToast("Restauration annulée : sauvegarde de l'état actuel impossible (stockage plein ?). Rien n'a été modifié.");
+      return;
+    }
+    const problems = [];
+    try {
+      if (bundle.career) {
+        setCareer(bundle.career);
+        ensureBudget(); ensureWorld();
+      }
+      if (Object.keys(bundle.customPortraits).length) {
+        setCustomPortraits(
+          await replaceCustomPortraits(bundle.customPortraits));
+      }
+      if (bundle.customManagers.length) {
+        const saved = await saveCustomManagers(bundle.customManagers);
+        if (saved) setCustomManagers(saved);
+        else problems.push("managers non enregistrés (stockage plein ?)");
+      }
+      applyImportedSettings(bundle.settings);
+      if (career && !(await persist())) {
+        problems.push("sauvegarde impossible sur cet appareil");
+      }
+    } catch (_) {
+      problems.push("une partie de la restauration a échoué");
+    }
+    closeSheet();
+    location.hash = "#/accueil"; render();
+    showToast(problems.length
+      ? `Restauration partielle : ${problems.join(" ; ")}`
+      : `Sauvegarde restaurée : ${meta.clubName || "données"} ✓`);
+  };
+  const when = new Date(meta.at).toLocaleString("fr-FR",
+    { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  if (plan.needsCode) {
+    confirmSheet("Restaurer cette sauvegarde ?",
+      `La sauvegarde du ${when} (${meta.clubName || "sans carrière"}${meta.season ? `, saison ${meta.season}` : ""}) remplacera ${plan.overwritesCareer ? `ta carrière actuelle (${career.club.name})` : "des données actuelles"}. L'état actuel sera d'abord gardé en sauvegarde automatique.`,
+      apply, "Oui, restaurer");
+  } else apply();
+}
+
 export function viewSettings() {
   const hasData = Boolean(career || customManagers.length ||
     Object.keys(customPortraits).length);
@@ -194,6 +356,13 @@ export function viewSettings() {
       ${mercatoReelStatusHtml()}
       <button class="btn btn-primary" type="button" data-mercato-reel>
         ⬇️ Télécharger la mise à jour mercato réel</button>
+    </section>
+    <section class="card settings-row" id="s-securite">
+      <strong>🛡️ Sécurité & journal</strong>
+      <small>Sauvegardes automatiques sur cet appareil (3 dernières,
+      avant import, mercato réel ou effacement, plus une par jour) et
+      journal des soucis techniques, sans aucune donnée de carrière.</small>
+      <div id="s-securite-body"><small>Chargement…</small></div>
     </section>
     ${hasData ? `
     <section class="card settings-row">
@@ -230,7 +399,7 @@ export function viewSettings() {
     ${career ? `
     <section class="card settings-row">
       <strong>Supprimer ma carrière</strong>
-      <small>Efface définitivement ${esc(career.club.name)}, son calendrier et les portraits joueurs personnalisés de cet appareil. Tes managers créés restent dans ta bibliothèque.</small>
+      <small>Efface ${esc(career.club.name)}, son calendrier et les portraits joueurs personnalisés de cet appareil. Tes managers créés restent dans ta bibliothèque. Une sauvegarde automatique est gardée juste avant (restaurable ci-dessus, dans Sécurité & journal).</small>
       <button class="btn btn-danger" id="s-delete" type="button">🗑️ Supprimer la carrière</button>
     </section>` : ""}
     <p class="lead" style="text-align:center">iFutiball — Master League · ${APP_VERSION}</p>`;
@@ -295,11 +464,20 @@ export function viewSettings() {
   });
   bindMercatoReelButtons(app);
   document.getElementById("s-import").addEventListener("click", importCareerFlow);
+  fillSecurityCard();
   const del = document.getElementById("s-delete");
   if (del) del.addEventListener("click", () => confirmSheet(
     "Supprimer ta carrière ?",
-    `${career.club.name}, son calendrier, tous ses résultats et les portraits joueurs personnalisés seront effacés de cet appareil. Tes managers créés resteront choisissables. Cette action est définitive.`,
+    `${career.club.name}, son calendrier, tous ses résultats et les portraits joueurs personnalisés seront effacés de cet appareil. Tes managers créés resteront choisissables. Une sauvegarde automatique sera gardée juste avant : tu pourras la restaurer dans Réglages → Sécurité & journal.`,
     async () => {
+      // Filet joueur : sauvegarde avant effacement. Si elle échoue,
+      // on annule plutôt que détruire sans filet.
+      const backup = await takeAutoBackup("avant-effacement-carriere");
+      if (!backup.ok) {
+        closeSheet();
+        showToast("Effacement annulé : sauvegarde automatique impossible (stockage plein ?). Exporte tes données d'abord.");
+        return;
+      }
       await deleteCareer();
       setCustomPortraits({});
       await replaceCustomPortraits({});

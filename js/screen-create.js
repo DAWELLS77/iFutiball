@@ -19,6 +19,7 @@ import {
   findSubPhilosophy, findSubTactic, initialsFromName, leaguesByDivision,
   loadMarket, marketKeyOf, openSheet, pendingClub, persist, playstyleLabel,
   render, saveMarket, setCareer, setPendingClub, showToast, starsLabel,
+  takeAutoBackup,
   OWNER_TYPES,
 } from "./app.js";
 import { mountVolunteerPicker } from "./screen-volontaires.js";
@@ -359,6 +360,14 @@ export function viewCustomManager() {
       confirmSheet("Effacer ce manager créé ?",
         `${coach.nom} sera retiré de ta liste de managers choisissables. Une carrière en cours qui l'incarne gardera son identité verrouillée. Cette action est définitive.`,
         async () => {
+          // Filet joueur : sauvegarde avant effacement, annulation
+          // si elle échoue (jamais détruire sans filet).
+          const backup = await takeAutoBackup("avant-effacement-manager");
+          if (!backup.ok) {
+            closeSheet();
+            showToast("Effacement annulé : sauvegarde automatique impossible (stockage plein ?). Exporte tes données d'abord.");
+            return;
+          }
           if (await deleteCustomManager(coach.id)) {
             if (createDraft && createDraft.coachId === coach.id) {
               applyCoachPrefillToDraft(createDraft,
@@ -652,6 +661,12 @@ export function viewCreate() {
       "Effacer ce manager créé ?",
       `${coach.nom} sera retiré de ta liste de managers choisissables. Cette action est définitive.`,
       async () => {
+        const backup = await takeAutoBackup("avant-effacement-manager");
+        if (!backup.ok) {
+          closeSheet();
+          showToast("Effacement annulé : sauvegarde automatique impossible (stockage plein ?). Exporte tes données d'abord.");
+          return;
+        }
         if (await deleteCustomManager(coach.id)) {
           applyCoachPrefillToDraft(draft, findCoach("guardiola") || COACHES[0]);
           closeSheet(); render(); showToast(`${coach.nom} effacé`);

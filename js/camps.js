@@ -1798,6 +1798,140 @@ export function buildConference(career, kind, context = {}) {
   };
 }
 
+// Flux séquentiel d'une conférence (demande Dawells 2026-12-23 :
+// « les questions viennent l'une après l'autre, pas juste une
+// liste »). Logique d'état pure, aucun DOM : l'écran affiche une
+// seule question, la réponse (ou le passage) la verrouille et fait
+// arriver la suivante. Les effets restent appliqués en UNE fois à
+// la fin par applyConferenceAnswers, exactement comme avant : mêmes
+// questions tirées, mêmes effets, skip sans punition, anti-rejeu
+// inchangé. Une réponse verrouillée ne se rejoue ni ne se modifie.
+export function conferenceFlowKey(kind, matchId) {
+  return matchId ? `${kind}:${matchId}` : null;
+}
+
+export function createConferenceFlow(conference) {
+  const total = conference && Array.isArray(conference.questions)
+    ? conference.questions.length : 0;
+  return {
+    conference: conference || null,
+    key: conference ? conferenceFlowKey(conference.kind, conference.matchId) : null,
+    total,
+    index: 0, // prochaine question à poser
+    answers: [], // une entrée par question résolue : réponse ou null (passée)
+    done: total === 0,
+    submitted: false, // effets déjà appliqués : plus rien ne passe
+  };
+}
+
+// Question courante + progression affichable, ou null si terminé.
+export function conferenceFlowCurrent(flow) {
+  if (!flow || flow.done || flow.index >= flow.total) return null;
+  return {
+    index: flow.index,
+    total: flow.total,
+    question: flow.conference.questions[flow.index],
+    label: `Question ${flow.index + 1}/${flow.total}`,
+    progress: flow.total ? (flow.index + 1) / flow.total : 1,
+  };
+}
+
+function normalizeConferenceAnswer(question, answer) {
+  if (!question || !answer || typeof answer !== "object") return null;
+  // Texte libre prioritaire sur le choix, comme l'ancien envoi groupé.
+  const free = answer.freeText && String(answer.freeText).trim()
+    ? String(answer.freeText).trim() : null;
+  if (free) return { freeText: free };
+  if (answer.choiceId
+      && question.choices.some((c) => c.id === answer.choiceId)) {
+    return { choiceId: answer.choiceId };
+  }
+  return null;
+}
+
+function advanceConferenceFlow(flow, entry) {
+  flow.answers.push(entry);
+  flow.index += 1;
+  flow.done = flow.index >= flow.total;
+  return { ok: true, done: flow.done, index: flow.index };
+}
+
+// Répond à la question courante et la verrouille. Double-clic,
+// réponse à une question déjà passée ou choix inconnu : refusés
+// sans avancer, donc sans effet possible en double.
+export function answerConferenceFlow(flow, answer) {
+  const current = conferenceFlowCurrent(flow);
+  if (!current || flow.submitted) return { ok: false, reason: "done" };
+  const normalized = normalizeConferenceAnswer(current.question, answer);
+  if (!normalized) return { ok: false, reason: "invalid" };
+  return advanceConferenceFlow(flow, normalized);
+}
+
+// Passe la question courante, sans punition, et enchaîne.
+export function skipConferenceFlowQuestion(flow) {
+  if (!conferenceFlowCurrent(flow) || flow.submitted) {
+    return { ok: false, reason: "done" };
+  }
+  return advanceConferenceFlow(flow, null);
+}
+
+// Passe toutes les questions restantes (ancien « Passer la
+// conférence » en un tap, conservé).
+export function skipConferenceFlowRemaining(flow) {
+  let last = { ok: false, reason: "done" };
+  while (conferenceFlowCurrent(flow) && !flow.submitted) {
+    last = skipConferenceFlowQuestion(flow);
+  }
+  return last;
+}
+
+// Réponses à donner à applyConferenceAnswers : tableau aligné sur
+// les questions (null = passée), ou [] si tout a été passé — c'est
+// le signal « conférence passée sans punition » historique.
+export function conferenceFlowAnswers(flow) {
+  if (!flow || !flow.answers.some(Boolean)) return [];
+  return flow.answers.slice();
+}
+
+export function conferenceFlowSummary(flow) {
+  const answered = flow ? flow.answers.filter(Boolean).length : 0;
+  const resolved = flow ? flow.answers.length : 0;
+  return {
+    total: flow ? flow.total : 0,
+    answered,
+    skipped: resolved - answered,
+    remaining: flow ? Math.max(0, flow.total - flow.index) : 0,
+    done: Boolean(flow && flow.done),
+  };
+}
+
+// Verrou d'envoi : un seul appel gagne, les suivants (double-clic,
+// réouverture) sont refusés avant même applyConferenceAnswers.
+export function markConferenceFlowSubmitted(flow) {
+  if (!flow || flow.submitted || !flow.done) return false;
+  flow.submitted = true;
+  return true;
+}
+
+// Reprise après fermeture au milieu : reconstruit le flux depuis un
+// instantané { answers, submitted }. Chaque réponse est revalidée
+// contre sa question ; à la première entrée invalide on tronque là,
+// la reprise repart donc toujours sur une question non répondue.
+export function restoreConferenceFlow(conference, snapshot) {
+  const flow = createConferenceFlow(conference);
+  const saved = snapshot && Array.isArray(snapshot.answers)
+    ? snapshot.answers : [];
+  for (let i = 0; i < Math.min(saved.length, flow.total); i++) {
+    if (saved[i] === null) { advanceConferenceFlow(flow, null); continue; }
+    const normalized = normalizeConferenceAnswer(
+      flow.conference.questions[i], saved[i]);
+    if (!normalized) break;
+    advanceConferenceFlow(flow, normalized);
+  }
+  if (snapshot && snapshot.submitted && flow.done) flow.submitted = true;
+  return flow;
+}
+
 // Applique les réponses du coach. Réponse libre : ton détecté
 // simplement (mots-clés), effets doux — le coach écrit ce qu'il
 // veut, on ne joue jamais à sa place. Skip = aucune punition.

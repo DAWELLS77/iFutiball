@@ -1,7 +1,7 @@
 // iFutiball — écran mise à jour mercato réel (chargé à la demande).
 // Aperçu avant application, conflits protégés, historique, annulation.
 import { career, closeSheet, clubAnywhere, esc, formatEUR, openSheet,
-  persist, render, showToast } from "./app.js";
+  persist, render, showToast, takeAutoBackup } from "./app.js";
 import { ensurePlayers, playersModule } from "./app.js";
 import { applyMercatoReel, ensureMercatoReel, fetchMercatoReelUpdate,
   mercatoReelTypeLabel, mercatoWindowStatus, previewMercatoReel,
@@ -153,6 +153,10 @@ function showPreview(preview, mod) {
   if (apply) apply.addEventListener("click", async () => {
     apply.disabled = true;
     try {
+      // Filet joueur : sauvegarde automatique avant application.
+      // Échec non bloquant ici (l'application reste annulable via
+      // l'historique mercato réel) : journalisé, on continue.
+      await takeAutoBackup("avant-mercato-reel");
       const res = applyMercatoReel(career, preview, mod);
       await persist();
       closeSheet();

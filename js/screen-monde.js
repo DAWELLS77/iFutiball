@@ -245,91 +245,241 @@ export async function viewCeremony() {
     }
   });
 }
-// Étape 11 : conférence de presse avant ET après chaque match
-// (Dawells), rapide, skippable sans punition. Questions des
-// journalistes récurrents, réponses du coach en 3 choix + libre.
+// Étape 11 + flux séquentiel (Dawells, 2026-12-23 : « les
+// questions viennent l'une après l'autre, pas juste une liste ») :
+// conférence de presse avant ET après chaque match, une seule
+// question affichée à la fois, progression Question 1/2 puis 2/2,
+// réponse en 3 choix ou libre, passage sans punition question par
+// question. Les effets sont appliqués en une fois à la fin, comme
+// avant (mêmes questions, mêmes effets, anti-rejeu camps.js).
+//
+// Fermeture au milieu (✕, fond, Échap) : la conférence en cours est
+// gardée en mémoire de session et rouvrir le même match reprend à
+// la question non répondue, mêmes questions, réponses déjà données
+// verrouillées, aucun effet appliqué avant la fin. Si l'app est
+// rechargée avant la fin, rien n'a été appliqué ni compté : la
+// conférence repart proprement, sans double effet possible.
+let pendingConference = null; // { key, careerRef, conference, flow, round }
+let conferenceOpening = false; // anti double tap d'ouverture
+
 export function conferenceSheet(kind, match, options = {}) {
+  if (conferenceOpening) return;
+  conferenceOpening = true;
+  // camps.js chargé à la demande (déjà en mémoire via ensureLogic
+  // dans le parcours normal) : rien de plus au démarrage ni à
+  // l'ouverture de l'écran Monde.
+  import("./camps.js").then((campsMod) => {
+    runConferenceSheet(campsMod, kind, match, options);
+  }).catch(() => {
+    showToast("🎙️ Conférence indisponible pour l'instant, réessaie dans un instant");
+  }).finally(() => { conferenceOpening = false; });
+}
+
+function runConferenceSheet(C, kind, match, options) {
   const camps = ensureCamps(career);
   const round = career.world ? career.world.round : playedThisSeason();
-  const dir = camps.direction;
-  let prog = null;
-  if (dir.blockObjective) {
-    const seasonMatches = seasonMatchesChronological();
-    const start = dir.blockObjective.blockIndex * 5;
-    prog = blockProgress(dir.blockObjective, seasonMatches.slice(start, start + 5));
+  const key = C.conferenceFlowKey(kind, match.id);
+  const title = kind === "avant"
+    ? "🎙️ Conférence d'avant-match" : "🎙️ Conférence d'après-match";
+  const reducedMotion = typeof window !== "undefined" && window.matchMedia
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // Déjà tenue pour ce match : on le dit tout de suite, sans retirer
+  // de questions ni brûler la mémoire anti-répétition.
+  if (key && camps.conferences.answered.includes(key)) {
+    if (pendingConference && pendingConference.key === key) {
+      pendingConference = null;
+    }
+    openSheet(title, `
+      <section class="card" style="text-align:center">
+        <p style="font-size:2rem;margin:8px 0">🎙️</p>
+        <p><strong>Conférence déjà tenue pour ce match.</strong></p>
+        <p class="club-meta">Les journalistes ont déjà leurs réponses, coach. Leurs citations sont dans le fil presse.</p>
+      </section>
+      <button class="btn btn-primary" type="button" id="conf-close">Fermer</button>`);
+    document.getElementById("conf-close").addEventListener("click", closeSheet);
+    return;
   }
-  const conference = buildConference(career, kind, {
-    round: kind === "avant" ? round + 1 : round,
-    matchId: match.id,
-    opponent: match.opponent,
-    venue: match.venue,
-    outcome: options.outcome || matchOutcome(match),
-    score: `${match.scoreFor}–${match.scoreAgainst}`,
-    blockProgress: prog,
-  });
-  const answers = conference.questions.map(() => null);
-  openSheet(kind === "avant" ? "🎙️ Conférence d'avant-match" : "🎙️ Conférence d'après-match", `
-    <p class="lead">${kind === "avant"
-      ? `Avant ${esc(career.club.name)} – ${esc(match.opponent)} : les journalistes ont leurs questions.`
-      : `Après le match contre ${esc(match.opponent)} : les journalistes attendent tes réponses.`}</p>
-    <p class="club-meta">3 choix par question, ou ta réponse libre. Tu peux aussi passer : aucune punition.</p>
-    ${conference.questions.map((q, i) => `
-      <section class="card">
+
+  // Reprise de la conférence en cours du même match, sinon nouveau
+  // tirage (une conférence abandonnée d'un autre match est close
+  // proprement : aucun effet n'avait été appliqué).
+  let session = pendingConference;
+  const resumed = Boolean(session && session.key === key
+    && session.careerRef === career && !session.flow.done
+    && !session.flow.submitted);
+  if (!resumed) {
+    const dir = camps.direction;
+    let prog = null;
+    if (dir.blockObjective) {
+      const seasonMatches = seasonMatchesChronological();
+      const start = dir.blockObjective.blockIndex * 5;
+      prog = blockProgress(dir.blockObjective,
+        seasonMatches.slice(start, start + 5));
+    }
+    const conference = buildConference(career, kind, {
+      round: kind === "avant" ? round + 1 : round,
+      matchId: match.id,
+      opponent: match.opponent,
+      venue: match.venue,
+      outcome: options.outcome || matchOutcome(match),
+      score: `${match.scoreFor}–${match.scoreAgainst}`,
+      blockProgress: prog,
+    });
+    session = {
+      key, careerRef: career, conference,
+      flow: C.createConferenceFlow(conference), round,
+    };
+    pendingConference = session;
+  }
+  const { conference, flow } = session;
+  let busy = false; // anti double tap pendant la transition/fin
+
+  const progressHtml = (current) => `
+    <div style="margin:0 0 14px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+        <strong>${esc(current.label)}</strong>
+        <span aria-hidden="true" style="letter-spacing:4px">${
+          Array.from({ length: current.total }, (_, i) =>
+            `<span style="color:${i <= current.index ? "var(--jaune, #ffd600)" : "var(--line, #334)"}">●</span>`).join("")}</span>
+      </div>
+      <div role="progressbar" aria-label="${esc(current.label)}"
+        aria-valuemin="0" aria-valuemax="${current.total}"
+        aria-valuenow="${current.index + 1}"
+        style="height:6px;border-radius:3px;background:var(--line, #223);margin-top:8px;overflow:hidden">
+        <div style="height:100%;border-radius:3px;background:var(--jaune, #ffd600);width:${Math.round(current.progress * 100)}%;transition:width .25s ease"></div>
+      </div>
+    </div>`;
+
+  const finish = async () => {
+    if (busy || !C.markConferenceFlowSubmitted(flow)) return;
+    busy = true;
+    const summary = C.conferenceFlowSummary(flow);
+    const res = applyConferenceAnswers(career, conference,
+      C.conferenceFlowAnswers(flow), session.round);
+    pendingConference = null;
+    try { await persist(); } catch { /* la sauvegarde auto réessaiera */ }
+    try { render(); } catch { /* l'écran derrière se rafraîchira à la fermeture */ }
+    const deltas = res.deltas || {};
+    const deltaRows = [
+      ["📣 Fans", deltas.fansDelta], ["🏛️ Direction", deltas.directionDelta],
+      ["🗳️ Vestiaire", deltas.vestiaireDelta], ["📰 Presse", deltas.presseDelta],
+    ].filter(([, v]) => v);
+    openSheet(title, `
+      <section class="card" id="conf-end" style="text-align:center">
+        <p style="font-size:2rem;margin:8px 0">🎙️</p>
+        <p><strong>${summary.answered
+          ? "Merci, coach. Les journalistes repartent avec leurs citations."
+          : "Conférence passée, sans punition. Tu enchaînes, coach."}</strong></p>
+        <p class="club-meta">${summary.answered} réponse${summary.answered > 1 ? "s" : ""}${
+          summary.skipped ? ` · ${summary.skipped} question${summary.skipped > 1 ? "s" : ""} passée${summary.skipped > 1 ? "s" : ""}` : ""}</p>
+        ${deltaRows.length ? `<p style="margin:10px 0">${deltaRows.map(([label, v]) =>
+          `<span class="chip ${v > 0 ? "chip--blue" : "chip--gold"}">${label} ${v > 0 ? "↗" : "↘"}</span>`).join(" ")}</p>` : ""}
+        ${(res.messages || []).map((m) =>
+          `<p style="margin:6px 0">${esc(m)}</p>`).join("")}
+      </section>
+      <button class="btn btn-primary" type="button" id="conf-close">Fermer</button>`);
+    document.getElementById("conf-close").addEventListener("click", closeSheet);
+    animateIn(document.getElementById("conf-end"));
+  };
+
+  const animateIn = (el) => {
+    if (!el || reducedMotion || !el.animate) return;
+    el.animate(
+      [{ opacity: 0, transform: "translateY(10px)" },
+       { opacity: 1, transform: "translateY(0)" }],
+      { duration: 240, easing: "ease-out" });
+  };
+
+  const advance = () => {
+    busy = false;
+    if (flow.done) { finish(); return; }
+    drawQuestion(false);
+  };
+
+  // Verrouille la réponse, montre le choix un court instant, puis
+  // la question suivante arrive. Double tap : busy bloque tout.
+  const resolve = (action, chosenBtn) => {
+    if (busy) return;
+    const res = action();
+    if (!res.ok) return;
+    busy = true;
+    sheetBody.querySelectorAll("button, input").forEach((el) => {
+      if (el !== chosenBtn) el.disabled = true;
+    });
+    if (chosenBtn) {
+      chosenBtn.classList.remove("btn-ghost");
+      chosenBtn.classList.add("btn-primary");
+    }
+    setTimeout(advance, reducedMotion ? 0 : 380);
+  };
+
+  const drawQuestion = (firstDraw) => {
+    const current = C.conferenceFlowCurrent(flow);
+    if (!current) { finish(); return; }
+    const q = current.question;
+    openSheet(title, `
+      <p class="lead" style="margin-bottom:10px">${kind === "avant"
+        ? `Avant ${esc(career.club.name)} – ${esc(match.opponent)} : les journalistes ont leurs questions, une par une.`
+        : `Après le match contre ${esc(match.opponent)} : les journalistes attendent tes réponses, une par une.`}</p>
+      ${firstDraw && resumed && flow.index > 0
+        ? `<p class="club-meta">↩️ On reprend la conférence : ta réponse précédente est déjà notée, il reste ${flow.total - flow.index} question${flow.total - flow.index > 1 ? "s" : ""}.</p>` : ""}
+      ${progressHtml(current)}
+      <section class="card" id="conf-question">
         <div class="presse-row">
           ${q.mediaId ? presseLogoHtml(q.mediaId, q.mediaNom, 96) : ""}
           <div class="club-info">
             <strong>${esc(q.journaliste)}</strong>
             <small class="club-meta">${esc(q.mediaNom)}</small>
-            <small>« ${esc(q.question)} »</small>
           </div>
         </div>
-        <div class="match-actions" style="flex-direction:column;align-items:stretch">
-          ${q.choices.map((c) => `
-            <button class="btn btn-ghost conf-choice" type="button"
-              data-q="${i}" data-choice="${esc(c.id)}">${esc(c.label)}</button>`).join("")}
-        </div>
-        <div class="field">
-          <label for="conf-free-${i}">Ou ta réponse libre</label>
-          <input id="conf-free-${i}" type="text" placeholder="Avec tes mots, coach">
-        </div>
-      </section>`).join("")}
-    <button class="btn btn-primary" type="button" id="conf-send">🎙️ Envoyer mes réponses</button>
-    <button class="btn btn-ghost" type="button" id="conf-skip">Passer la conférence (sans punition)</button>`);
-  sheetBody.querySelectorAll(".conf-choice").forEach((btn) =>
-    btn.addEventListener("click", () => {
-      const i = Number(btn.dataset.q);
-      answers[i] = { choiceId: btn.dataset.choice };
-      sheetBody.querySelectorAll(`.conf-choice[data-q="${i}"]`).forEach((b) =>
-        b.classList.toggle("btn-primary", b === btn));
-    }));
-  let confBusy = false; // anti double tap envoi/passage
-  document.getElementById("conf-skip").addEventListener("click", async () => {
-    if (confBusy) return;
-    confBusy = true;
-    const res = applyConferenceAnswers(career, conference, [], round);
-    await persist();
-    closeSheet();
-    showToast(res.messages[0]);
-    render();
-  });
-  document.getElementById("conf-send").addEventListener("click", async () => {
-    if (confBusy) return;
-    confBusy = true;
-    conference.questions.forEach((q, i) => {
-      const free = document.getElementById(`conf-free-${i}`).value.trim();
-      if (free) answers[i] = { freeText: free };
-    });
-    const given = answers.filter(Boolean);
-    const res = applyConferenceAnswers(career, conference,
-      given.length ? answers : [], round);
-    await persist();
-    closeSheet();
-    render();
-    showToast(res.messages[0] || "🎙️ Conférence terminée");
-    if (res.messages[1]) setTimeout(() => showToast(res.messages[1]), 2600);
-  });
-}
+        <p tabindex="-1" id="conf-question-text"
+          style="font-size:1.12rem;line-height:1.45;margin:14px 0 4px">« ${esc(q.question)} »</p>
+      </section>
+      <div class="match-actions" style="flex-direction:column;align-items:stretch">
+        ${q.choices.map((c) => `
+          <button class="btn btn-ghost conf-choice" type="button"
+            style="min-height:54px;text-align:left"
+            data-choice="${esc(c.id)}">${esc(c.label)}</button>`).join("")}
+      </div>
+      <div class="field">
+        <label for="conf-free">Ou ta réponse libre</label>
+        <input id="conf-free" type="text" placeholder="Avec tes mots, coach"
+          autocomplete="off" enterkeyhint="send">
+      </div>
+      <button class="btn btn-primary" type="button" id="conf-free-send" disabled>🎙️ Répondre avec mes mots</button>
+      <button class="btn btn-ghost" type="button" id="conf-skip-one">⏭️ Passer cette question (sans punition)</button>
+      ${flow.total - flow.index > 1
+        ? `<button class="btn btn-ghost btn-small" type="button" id="conf-skip-all">Passer toute la conférence (sans punition)</button>` : ""}`);
+    animateIn(document.getElementById("conf-question"));
+    const questionText = document.getElementById("conf-question-text");
+    if (questionText) questionText.focus({ preventScroll: true });
 
+    sheetBody.querySelectorAll(".conf-choice").forEach((btn) =>
+      btn.addEventListener("click", () =>
+        resolve(() => C.answerConferenceFlow(flow,
+          { choiceId: btn.dataset.choice }), btn)));
+    const freeInput = document.getElementById("conf-free");
+    const freeSend = document.getElementById("conf-free-send");
+    freeInput.addEventListener("input", () => {
+      freeSend.disabled = !freeInput.value.trim();
+    });
+    const sendFree = () => resolve(
+      () => C.answerConferenceFlow(flow, { freeText: freeInput.value }),
+      freeSend);
+    freeSend.addEventListener("click", sendFree);
+    freeInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); sendFree(); }
+    });
+    document.getElementById("conf-skip-one").addEventListener("click", (e) =>
+      resolve(() => C.skipConferenceFlowQuestion(flow), e.currentTarget));
+    const skipAll = document.getElementById("conf-skip-all");
+    if (skipAll) skipAll.addEventListener("click", (e) =>
+      resolve(() => C.skipConferenceFlowRemaining(flow), e.currentTarget));
+  };
+
+  drawQuestion(true);
+}
 // Fin de match : ton score, puis les scores finaux des autres
 // équipes de ton championnat — dévoilés uniquement maintenant.
 export async function endMatchSheet(match, effectMessages = []) {
