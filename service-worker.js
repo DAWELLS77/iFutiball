@@ -10,8 +10,9 @@
 // (script vérifié avec updateViaCache:"none" dans index.html,
 // précache frais, skipWaiting, rechargement unique). Aucun mélange
 // de versions : un cache = une version.
-// - Le précache d'installation contourne le cache HTTP (« reload ») pour
-//   ne jamais précacher des fichiers périmés.
+// - Le précache d'installation revalide le cache HTTP (« no-cache »)
+//   pour ne jamais précacher des fichiers périmés, sans re-télécharger
+//   en entier les fichiers inchangés.
 // - skipWaiting + clients.claim : le nouveau SW prend le contrôle dès
 //   l'installation ; le script inline de index.html écoute
 //   controllerchange et recharge une fois (voir index.html).
@@ -33,7 +34,7 @@
 // de contrat joueur par joueur, refus définitif, négociation après
 // la première saison).
 // Garder CACHE_VERSION en accord avec js/version.js.
-const CACHE_VERSION = "ifutiball-v34";
+const CACHE_VERSION = "ifutiball-v35";
 // Cache données PERSISTANT (étape 7, lenteur A15) : les gros fichiers
 // de données (atlas logos/portraits, base joueurs) vivent ici et ne
 // sont PAS purgés à chaque nouvelle version. Servis en
@@ -59,6 +60,7 @@ const OPTIONAL = [
   "js/data-transfer.js",
   "js/app-update.js",
   "js/model.js",
+  "js/defaults.js",
   "js/store.js",
   "js/data-leagues.js",
   "js/data-coaches.js",
@@ -91,19 +93,27 @@ const OPTIONAL = [
   "js/screen-palmares.js",
   // v28 : nouveau logo officiel (blason or), nouvelles adresses pour
   // ne jamais resservir l'ancien logo depuis le cache precedent.
+  // Chasse aux bugs socle : seules les icônes réellement affichées par
+  // l'app sont précachées. Les icônes d'installation du manifeste
+  // (icon-or*.svg, icon-512.png, icon-maskable-512.png, ~422 Ko) sont
+  // récupérées par le navigateur au moment de l'installation, jamais
+  // par l'app hors-ligne : les précacher gonflait chaque première
+  // installation sur A15 sans aucun bénéfice. Elles restent dans le
+  // manifeste et sur le disque, rien n'est supprimé.
   "icons/logo-or.svg",
   "icons/logo-or-small.svg",
-  "icons/icon-or.svg",
-  "icons/icon-or-maskable.svg",
   "icons/icon-192.png",
-  "icons/icon-512.png",
-  "icons/icon-maskable-512.png",
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_VERSION).then(async (cache) => {
-      const fresh = (url) => new Request(url, { cache: "reload" });
+      // « no-cache » revalide auprès du serveur (ETag/Last-Modified de
+      // GitHub Pages) : fichier inchangé = 304 sans corps, fichier
+      // changé = copie fraîche. Avant, « reload » re-téléchargeait
+      // tout le précache en entier à chaque version, même ce que la
+      // page venait de télécharger pour s'afficher.
+      const fresh = (url) => new Request(url, { cache: "no-cache" });
       try {
         await cache.addAll(CRITICAL.map(fresh));
       } catch (err) {
@@ -140,6 +150,17 @@ self.addEventListener("activate", (event) => {
       .then((keys) => Promise.all(keys
         .filter((k) => k !== CACHE_VERSION && k !== DATA_CACHE)
         .map((k) => caches.delete(k))))
+      // Nettoyage : d'anciennes versions ont pu ranger
+      // js/data-transfer.js (du code, pas des données) dans le cache
+      // données persistant ; il n'y a plus rien à y faire.
+      .then(() => caches.open(DATA_CACHE))
+      .then(async (cache) => {
+        const keys = await cache.keys();
+        await Promise.all(keys
+          .filter((r) => new URL(r.url).pathname.endsWith("/js/data-transfer.js"))
+          .map((r) => cache.delete(r)));
+      })
+      .catch(() => {})
       .then(() => self.clients.claim())
   );
 });
@@ -153,11 +174,17 @@ self.addEventListener("fetch", (event) => {
   // v17 : page et code cache-first (lancement immédiat sur A15 même
   // réseau lent ou coupé). La fraîcheur vient du nouveau service
   // worker, qui précache la nouvelle version puis recharge une fois.
+  // Attention au piège de nom : js/data-transfer.js est du CODE
+  // (export/import), pas un atlas de données. Sans l'exception
+  // ci-dessous, il tombait dans le cache données persistant et une
+  // ancienne version pouvait être resservie jusqu'à 6 h après une
+  // mise à jour, en mélange avec le reste du nouveau code.
   if (request.mode === "navigate" || url.pathname.endsWith("index.html") ||
       /\.(?:js|css)$/.test(url.pathname) &&
         (!url.pathname.includes("/js/data-") ||
          url.pathname.endsWith("/js/data-leagues.js") ||
-         url.pathname.endsWith("/js/data-coaches.js")) ||
+         url.pathname.endsWith("/js/data-coaches.js") ||
+         url.pathname.endsWith("/js/data-transfer.js")) ||
       url.pathname.endsWith("manifest.webmanifest")) {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_VERSION);
@@ -168,7 +195,11 @@ self.addEventListener("fetch", (event) => {
       if (res.ok) cache.put(key, res.clone());
       return res;
     })().catch(async () =>
-      (await caches.match("index.html")) ||
+      // Hors-ligne sans copie : la coquille pour une navigation,
+      // jamais du HTML à la place d'un module JS (erreur d'analyse
+      // illisible) — un 504 propre que les chargeurs savent gérer.
+      (request.mode === "navigate"
+        ? await caches.match("index.html") : null) ||
       new Response("", { status: 504 })));
     return;
   }
@@ -200,6 +231,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   // Images et icônes : cache d'abord, réseau en repli (et mise en cache).
+  // Hors-ligne sans copie : 504 propre plutôt qu'une promesse rejetée.
   event.respondWith(
     caches.match(request).then((hit) => hit || fetch(request).then((res) => {
       if (res.ok) {
@@ -207,6 +239,6 @@ self.addEventListener("fetch", (event) => {
         caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy));
       }
       return res;
-    }))
+    })).catch(() => new Response("", { status: 504 }))
   );
 });

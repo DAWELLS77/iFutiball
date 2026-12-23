@@ -2,5 +2,5 @@
 // À bumper à chaque publication, en même temps que CACHE_VERSION
 // dans service-worker.js (le SW classique ne peut pas importer ce
 // module ; tests-mise-a-jour-export.mjs vérifie qu'ils concordent).
-export const APP_VERSION = "v34";
-export const APP_CACHE_VERSION = "ifutiball-v34";
+export const APP_VERSION = "v35";
+export const APP_CACHE_VERSION = "ifutiball-v35";
