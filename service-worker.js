@@ -51,7 +51,7 @@
 // activable/désactivable, chargé à la demande) + correctif menu
 // Plus (entrée de rubrique appartenant à la rubrique).
 // Garder CACHE_VERSION en accord avec js/version.js.
-const CACHE_VERSION = "ifutiball-v41";
+const CACHE_VERSION = "ifutiball-v42";
 // Cache données PERSISTANT (étape 7, lenteur A15) : les gros fichiers
 // de données (atlas logos/portraits, base joueurs) vivent ici et ne
 // sont PAS purgés à chaque nouvelle version. Servis en
