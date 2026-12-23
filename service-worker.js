@@ -43,8 +43,12 @@
 // v39 : mise à jour mercato réel téléchargeable, aperçu et
 // application protégée à une carrière en cours, vérification
 // automatique seulement pendant les fenêtres de mercato réel.
+// v40 : chantier anti-bugs (filet erreur + journal, sauvegardes
+// automatiques rotatives, validation de carrière, budget
+// performance et vérificateur de publication, fuzz/invariants,
+// conférences de presse question par question).
 // Garder CACHE_VERSION en accord avec js/version.js.
-const CACHE_VERSION = "ifutiball-v39";
+const CACHE_VERSION = "ifutiball-v40";
 // Cache données PERSISTANT (étape 7, lenteur A15) : les gros fichiers
 // de données (atlas logos/portraits, base joueurs) vivent ici et ne
 // sont PAS purgés à chaque nouvelle version. Servis en
@@ -63,6 +67,11 @@ const CRITICAL = ["./", "index.html", "manifest.webmanifest"];
 const OPTIONAL = [
   "css/app.css",
   "js/app.js",
+  // v40 anti-bugs : filet erreur/journal, sauvegardes auto,
+  // validation de carrière au chargement.
+  "js/error-journal.js",
+  "js/backups-auto.js",
+  "js/career-validation.js",
   // Refonte FM : rubriques horizontales + Bientôt disponible.
   "js/navigation.js",
   "js/deletion-code.js",
