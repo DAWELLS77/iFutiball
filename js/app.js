@@ -743,7 +743,10 @@ export function careerHonoursForClub(clubId) {
   let champions = null;
   if (world.completed || world.pendingReview) {
     champions = world.pendingReview ? world.pendingReview.champions : {};
-    if (!world.pendingReview) {
+    // v42 : standings est paresseux, l'accueil peut appeler ceci
+    // avant ensureLogic() ; le titre de la saison finie s'ajoute au
+    // re-rendu après chargement au repos.
+    if (!world.pendingReview && logicReady) {
       for (const league of LEAGUES) {
         const top = standings(world, LEAGUES, league.id)[0];
         if (top) champions[league.id] = top.clubId;
@@ -936,9 +939,20 @@ export function effectiveLeague(league) {
   return { ...league, clubs: ids.map((id) => clubAnywhere(id)?.club).filter(Boolean) };
 }
 export function currentLeagueOfClub(clubId) {
-  if (career && career.world) {
-    const lid = clubLeagueId(career.world, clubId);
-    if (lid) return findLeague(lid);
+  // Correctif v42 (plantage accueil Dawells, « clubLeagueId is not
+  // a function ») : l'accueil se rend AVANT ensureLogic(), donc le
+  // binding paresseux clubLeagueId (world.js) est encore undefined.
+  // La ligue effective se lit directement dans les compositions du
+  // monde, sans module différé : même résultat que
+  // world.clubLeagueId, disponible dès le premier rendu.
+  if (career && career.world && clubId) {
+    for (const [leagueId, ids] of
+      Object.entries(career.world.compositions || {})) {
+      if (Array.isArray(ids) && ids.includes(clubId)) {
+        const league = findLeague(leagueId);
+        if (league) return league;
+      }
+    }
   }
   return clubAnywhere(clubId)?.league || null;
 }
@@ -1261,7 +1275,11 @@ export function worldSummaryHtml() {
   </section>`;
 }
 export function internationalClashHtml(match) {
-  if (!career || !match || match.played) return "";
+  // Même motif v42 : appelé par l'accueil synchrone avant
+  // ensureLogic() ; internationalClashForMatch est paresseux.
+  // L'accueil se re-rend après le chargement au repos, l'alerte
+  // apparaît alors si elle existe.
+  if (!career || !match || match.played || !logicReady) return "";
   ensureWorld();
   const clash = internationalClashForMatch(career, LEAGUES, match);
   if (!clash.players.length && !clash.potentialPlayers.length) return "";
